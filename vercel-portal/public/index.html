@@ -354,12 +354,27 @@
       <!-- RESOURCE CODEX -->
       <section class="page" id="tab-codex">
         <div class="page-header">
-          <div><h2>Giant Resource Codex</h2><p>Every map resource + custom Caballus creature drops, harvesters &amp; linked tames.</p></div>
+          <div><h2 id="codexTitle">Giant Resource Codex</h2><p id="codexSubtitle">Every map resource, custom Caballus creature drops &amp; all 17 ARK cooking recipes.</p></div>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="codexModeRes" onclick="setCodexMode('resources')">Resources</button>
+            <button class="btn btn-sm" id="codexModeSoups" onclick="setCodexMode('soups')">Soups &amp; Recipes</button>
+          </div>
         </div>
         <div class="card mb">
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
             <input id="codexSearch" class="input" placeholder="Search resource (Mutagel, Venom, Fungal Wood, Metal...)" style="flex:1; min-width:220px;" oninput="renderCodex()">
+            <div id="recipeBatchWrap" style="display:none; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span class="muted" style="font-size:12px;">Batch:</span>
+              <button class="btn btn-sm" onclick="setRecipeBatch(1)">x1</button>
+              <button class="btn btn-sm" onclick="setRecipeBatch(5)">x5</button>
+              <button class="btn btn-sm" onclick="setRecipeBatch(10)">x10</button>
+              <button class="btn btn-sm" onclick="setRecipeBatch(25)">x25</button>
+              <input id="recipeBatch" class="input mono" type="number" min="1" max="500" value="1" oninput="recipeBatch=Math.max(1,Math.min(500,parseInt(this.value,10)||1));renderCodex();" style="width:64px; padding:5px 8px; font-size:12px;">
+            </div>
             <div class="chip-list" id="codexFilters" style="margin-top:0;"></div>
+          </div>
+          <div id="soupTipBanner" style="display:none; margin-top:10px; font-size:12px; color:var(--muted); background:#10141d; border:1px solid var(--border); border-radius:8px; padding:8px 11px;">
+            <strong style="color:var(--accent);">Cooking Pot Tip:</strong> Use <strong>Thatch</strong> or <strong>Sparkpowder</strong> as fuel (Wood creates Charcoal which turns berries into Dye!). An irrigated <strong>Industrial Cooker</strong> auto-supplies Water and cooks far faster.
           </div>
         </div>
         <div class="grid grid-2" id="codexGrid"></div>
@@ -376,7 +391,7 @@ const D = window.ARK_DATA;
 let activeServer = null;
 let pendingUnlockId = null;
 let hmMode = 'creatures', hmFilter = 'all', hmLayer = 'all', hmSelId = null, hmHover = null, hmScoutPin = null;
-let codexFilter = 'all';
+let codexFilter = 'all', codexMode = 'resources', recipeBatch = 1;
 
 function toast(msg, kind = 'ok') {
   const el = document.createElement('div');
@@ -1330,7 +1345,9 @@ function renderDododex() {
     if (kibbleRec) {
       const kChips = kibbleRec.mats.map(([q, n, rid]) => rid
         ? `<span class="chip" onclick="jumpToResource('${rid}')">${imgTag((D.getResourceById(rid)||{}).img,'ark-thumb-xs',n)}<strong>${q}x</strong> ${n}</span>`
-        : `<span class="chip" style="cursor:default;"><strong>${q}x</strong> ${n}</span>`).join('');
+        : ((n === 'Focal Chili' || n === 'Lazarus Chowder')
+          ? `<span class="chip" style="border-color:rgba(250,204,21,0.45);color:#fde047;" onclick="jumpToSoup('${n}')"><strong>${q}x</strong> ${n} &#8599;</span>`
+          : `<span class="chip" style="cursor:default;"><strong>${q}x</strong> ${n}</span>`)).join('');
       html += `<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">${imgTag(kibbleRec.img,'ark-thumb-sm',kibbleRec.name)}<div><h3 style="margin:0;">${kibbleRec.name} Recipe</h3><div class="muted" style="font-size:11px;">${kibbleRec.egg}</div></div></div><div class="chip-list">${kChips}</div></div>`;
     }
     html += '</div>';
@@ -1406,15 +1423,91 @@ function loadBreedTimer(mode) {
   toast(`Loaded ${lbl}: ${D.formatDuration(sec)}`, 'ok');
 }
 
-// --- RESOURCE CODEX ---
+// --- RESOURCE CODEX & SOUPS / RECIPES ---
+function setCodexMode(mode, keepFilter) {
+  codexMode = mode;
+  if (!keepFilter) codexFilter = 'all';
+  const br = document.getElementById('codexModeRes');
+  const bs = document.getElementById('codexModeSoups');
+  if (br) br.className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
+  if (bs) bs.className = 'btn btn-sm ' + (mode === 'soups' ? 'btn-primary' : '');
+  const bw = document.getElementById('recipeBatchWrap');
+  if (bw) bw.style.display = mode === 'soups' ? 'flex' : 'none';
+  const tip = document.getElementById('soupTipBanner');
+  if (tip) tip.style.display = mode === 'soups' ? 'block' : 'none';
+  const srch = document.getElementById('codexSearch');
+  if (srch) srch.placeholder = mode === 'soups'
+    ? 'Search soup, brew, effect or ingredient (Battle Tartare, Honey, Oxygen...)'
+    : 'Search resource (Mutagel, Venom, Fungal Wood, Metal...)';
+  const ttl = document.getElementById('codexTitle');
+  if (ttl) ttl.textContent = mode === 'soups' ? 'ARK Soups, Brews & Recipes' : 'Giant Resource Codex';
+  renderCodexFilters();
+  renderCodex();
+}
+function setRecipeBatch(n) {
+  recipeBatch = Math.max(1, Math.min(500, parseInt(n, 10) || 1));
+  const inp = document.getElementById('recipeBatch');
+  if (inp) inp.value = recipeBatch;
+  renderCodex();
+}
+function jumpToSoup(soupName) {
+  switchTab('codex');
+  setCodexMode('soups');
+  const srch = document.getElementById('codexSearch');
+  if (srch) srch.value = soupName || '';
+  renderCodex();
+}
 function renderCodexFilters() {
-  const f = [['all','All'],['drop','Custom Creature Drops'],['map','Map Nodes'],['craft','Crafted']];
+  const f = codexMode === 'soups'
+    ? [['all',`All (${(D.SOUP_RECIPES||[]).length})`],['soups','Soups & Stews'],['brews','Brews & Tonics'],['utility','Boss & Utility']]
+    : [['all','All'],['drop','Custom Creature Drops'],['map','Map Nodes'],['craft','Crafted']];
   document.getElementById('codexFilters').innerHTML = f.map(([k,lbl]) =>
     `<span class="chip ${codexFilter===k?'active':''}" onclick="codexFilter='${k}';renderCodexFilters();renderCodex();">${lbl}</span>`
   ).join('');
 }
 function renderCodex() {
   const q = (document.getElementById('codexSearch').value || '').toLowerCase().trim();
+  if (codexMode === 'soups') {
+    const items = (D.SOUP_RECIPES || []).filter(r => {
+      if (codexFilter !== 'all' && r.category !== codexFilter) return false;
+      if (q) {
+        const hay = [r.name, r.effect, r.tip, r.station, ...(r.mats || []).map(m => m[1])].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const batch = Math.max(1, recipeBatch || 1);
+    document.getElementById('codexGrid').innerHTML = items.map(r => {
+      const catCls = r.category === 'soups' ? 'warn' : (r.category === 'brews' ? 'info' : 'ok');
+      const mChips = (r.mats || []).map(([qty, name, rid]) => {
+        const isWater = name === 'Water';
+        const scaled = isWater ? (batch > 1 ? `1x Water <span class="muted">(per batch)</span>` : `1x Water`) : `<strong>${(qty * batch).toLocaleString()}x</strong> ${name}`;
+        if (rid) {
+          const resObj = D.getResourceById(rid);
+          return `<span class="chip" onclick="jumpToResource('${rid}')" title="View on Heatmap">${resObj?imgTag(resObj.img,'ark-thumb-xs',name):''}${scaled}</span>`;
+        }
+        return `<span class="chip" style="cursor:default;">${scaled}</span>`;
+      }).join('');
+      return `<div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            ${imgTag(r.img,'ark-thumb-md',r.name)}
+            <div>
+              <strong style="font-size:15px;display:block;">${r.name}</strong>
+              <div class="muted" style="font-size:11px;margin-top:2px;">${r.station}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <span class="pill ${catCls}">${r.duration}</span>
+          </div>
+        </div>
+        <div style="font-size:12.5px;margin-bottom:6px;color:var(--text);"><strong>Effect:</strong> ${r.effect}</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${r.tip}</div>
+        <div class="chip-list" style="margin-top:0;">${mChips}</div>
+      </div>`;
+    }).join('') || '<div class="card"><span class="muted">No matching recipes.</span></div>';
+    return;
+  }
   const items = D.RESOURCES.filter(r => {
     if (codexFilter !== 'all' && r.category !== codexFilter) return false;
     if (q && !r.name.toLowerCase().includes(q) && !r.whereToGet.toLowerCase().includes(q) && !r.tip.toLowerCase().includes(q)) return false;
