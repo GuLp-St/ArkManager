@@ -1170,15 +1170,16 @@ $Running = $true
 $Pending = $null
 
 while ($Running -and $Listener.IsListening) {
+    try { Invoke-Watchdog } catch { }
+
     if ($null -eq $Pending) {
         try {
             $Pending = $Listener.BeginGetContext($null, $null)
         } catch { break }
     }
 
-    $signaled = $Pending.AsyncWaitHandle.WaitOne(5000)
+    $signaled = $Pending.AsyncWaitHandle.WaitOne(2000)
     if (-not $signaled) {
-        try { Invoke-Watchdog } catch { }
         continue
     }
 
@@ -1360,6 +1361,7 @@ while ($Running -and $Listener.IsListening) {
             }
             $script:IntentionalStop = $false
             Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $StartBat + '"')) -WorkingDirectory $RootDir
+            $script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
             Send-Json -Response $res -Data @{ ok = $true; message = "Server launch initiated!" }
             continue
         }
@@ -1391,6 +1393,7 @@ while ($Running -and $Listener.IsListening) {
                 [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "SaveWorld")
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
+                $script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
                 Send-Json -Response $res -Data @{ ok = $true; message = "Broadcast sent, saved world, and sent DoExit via RCON." }
             } catch {
                 Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = $_.Exception.Message }
@@ -1439,6 +1442,7 @@ while ($Running -and $Listener.IsListening) {
             }
             $script:IntentionalStop = $false
             Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $StartBat + '"')) -WorkingDirectory $RootDir
+            $script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
             Send-Json -Response $res -Data @{ ok = $true; message = if ($backupFirst) { "Saved, backed up, and restarting server!" } else { "Saved and restarting server!" } }
             continue
         }
