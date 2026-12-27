@@ -182,6 +182,7 @@ $KnownMods = @{
     "1967741708" = "Lethals Reusables"
     "1428596566" = "Auto Engrams!"
     "2859999627" = "Player finder (Tribe Nametags)"
+    "566885854"  = "Death Helper (Corpse Beacon)"
     "761535755"  = "Ultra Stacks"
     "889745138"  = "Awesome Teleporters!"
     "751991809"  = "Death Recovery Mod (v1.13)"
@@ -208,7 +209,7 @@ $GameRateKeys = @(
     "BabyMatureSpeedMultiplier","BabyCuddleIntervalMultiplier","BabyImprintAmountMultiplier",
     "BabyFoodConsumptionSpeedMultiplier","LayEggIntervalMultiplier","CropGrowthSpeedMultiplier",
     "PerLevelStatsMultiplier_Player[7]","PerLevelStatsMultiplier_Player[11]",
-    "PerLevelStatsMultiplier_DinoTamed[7]","bDisableStructurePlacementCollision","bAllowUnlimitedRespecs"
+    "PerLevelStatsMultiplier_DinoTamed[7]","bDisableStructurePlacementCollision","bAllowUnlimitedRespecs","bUseCorpseLocator"
 )
 
 $ConfigKeys = @(
@@ -1581,6 +1582,7 @@ while ($Running -and $Listener.IsListening) {
                     @{ id = "1967741708"; name = "Lethals Reusables" },
                     @{ id = "1428596566"; name = "Auto Engrams!" },
                     @{ id = "2859999627"; name = "Player finder (Tribe Nametags)" },
+                    @{ id = "566885854";  name = "Death Helper (Corpse Beacon)" },
                     @{ id = "761535755";  name = "Ultra Stacks" },
                     @{ id = "889745138";  name = "Awesome Teleporters!" },
                     @{ id = "751991809";  name = "Death Recovery Mod (v1.13)" },

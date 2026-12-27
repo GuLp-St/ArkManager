@@ -25,7 +25,7 @@ set "MAP_MOD_ID=1679826889"
 
 REM Optional: Comma-separated Steam Workshop Mod IDs (no spaces)
 REM Example: set "MOD_IDS=731604991,1404697612"
-set "MOD_IDS=731604991,1609138312,1404697612,1967741708,1428596566,2859999627,761535755"
+set "MOD_IDS=731604991,1609138312,1404697612,1967741708,1428596566,2859999627,566885854,761535755"
 
 REM Optional: Password required to join the server (leave blank for none)
 set "SERVER_PASSWORD="
@@ -52,3 +52,4 @@ set "USE_BATTLEYE=true"
 REM Steam branch (leave blank for default live branch)
 REM Set to "preaquatica" only if you and all players use the pre-Aquatica beta.
 set "STEAM_BRANCH="
+

@@ -80,6 +80,9 @@
   .ark-thumb-md { width: 42px; height: 42px; object-fit: contain; border-radius: 9px; background: #0c1018; border: 1px solid rgba(255,255,255,0.1); padding: 3px; flex-shrink: 0; }
   .ark-thumb-lg { width: 56px; height: 56px; object-fit: contain; border-radius: 11px; background: #0c1018; border: 1px solid rgba(255,255,255,0.12); padding: 4px; flex-shrink: 0; }
   .ark-thumb-xs { width: 17px; height: 17px; object-fit: contain; border-radius: 3px; vertical-align: middle; flex-shrink: 0; }
+  .ark-icon-creature { filter: invert(1) brightness(1.12) contrast(1.06) drop-shadow(0 0 2px rgba(56,189,248,0.45)); background: transparent !important; border-color: transparent !important; padding: 1px !important; }
+  .heat-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+  .heat-bar { width: 92px; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #1d4ed8 0%, #06b6d4 22%, #22c55e 44%, #facc15 64%, #f97316 80%, #ef4444 92%, #fef08a 100%); border: 1px solid rgba(255,255,255,0.18); }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
   th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
@@ -232,7 +235,7 @@
           <div class="btn-row">
             <button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHmMode('creatures')">Creatures</button>
             <button class="btn btn-sm" id="hmModeResources" onclick="setHmMode('resources')">Resources</button>
-            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="hmShowBoxes" checked onchange="drawHeatmap()"> Spawn Boxes</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="hmShowBoxes" onchange="drawHeatmap()"> Show Boxes / Nodes</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="hmPins" checked onchange="drawHeatmap()"> Caves &amp; Pins</label>
           </div>
         </div>
@@ -240,7 +243,7 @@
           <div class="card">
             <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12px;" class="muted">
               <span id="hmHover">Hover map for Lat / Lon &amp; biome</span>
-              <span><span style="color:#60a5fa;">Low</span> &rarr; <span style="color:#facc15;">Med</span> &rarr; <span style="color:#ef4444;">High</span></span>
+              <span class="heat-legend">Low <span class="heat-bar"></span> Peak</span>
             </div>
             <div style="max-width:600px; margin:0 auto;">
               <canvas id="heatmapCanvas" width="600" height="600" style="width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--border);background:#0b1d2e;cursor:crosshair;"></canvas>
@@ -506,10 +509,110 @@ const hmMapImg = new Image();
 let hmMapReady = false;
 hmMapImg.onload = () => { hmMapReady = true; drawHeatmap(); };
 hmMapImg.src = '/caballus-map.jpg';
-function imgTag(src, cls, alt) {
+function imgTag(src, cls, alt, isCreature) {
   if (!src) return '';
   const safeAlt = String(alt || '').replace(/"/g, '&quot;');
-  return `<img src="${src}" alt="${safeAlt}" class="${cls}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`;
+  const fullCls = isCreature ? (cls + ' ark-icon-creature') : cls;
+  return `<img src="${src}" alt="${safeAlt}" class="${fullCls}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`;
+}
+
+// Precomputed 256-entry thermal RGBA lookup table (blue -> cyan -> green -> yellow -> orange -> red -> white-hot)
+const HEAT_LUT = (function () {
+  const stops = [
+    [0.00, [29, 78, 216, 0]],
+    [0.10, [29, 78, 216, 105]],
+    [0.28, [6, 182, 212, 145]],
+    [0.46, [34, 197, 94, 168]],
+    [0.64, [250, 204, 21, 188]],
+    [0.80, [249, 115, 22, 204]],
+    [0.92, [239, 68, 68, 218]],
+    [1.00, [254, 240, 138, 232]]
+  ];
+  const lut = new Uint8ClampedArray(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    let a = stops[0], b = stops[stops.length - 1];
+    for (let s = 0; s < stops.length - 1; s++) {
+      if (t >= stops[s][0] && t <= stops[s + 1][0]) { a = stops[s]; b = stops[s + 1]; break; }
+    }
+    const f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0;
+    lut[i * 4]     = Math.round(a[1][0] + (b[1][0] - a[1][0]) * f);
+    lut[i * 4 + 1] = Math.round(a[1][1] + (b[1][1] - a[1][1]) * f);
+    lut[i * 4 + 2] = Math.round(a[1][2] + (b[1][2] - a[1][2]) * f);
+    lut[i * 4 + 3] = i < 12 ? 0 : Math.round(a[1][3] + (b[1][3] - a[1][3]) * f);
+  }
+  return lut;
+})();
+
+const HM_GRID = 150;
+const hmOffCanvas = document.createElement('canvas');
+hmOffCanvas.width = HM_GRID;
+hmOffCanvas.height = HM_GRID;
+
+function renderDensityLayer(ctx, W, H, grid) {
+  let maxVal = 0;
+  for (let i = 0; i < grid.length; i++) if (grid[i] > maxVal) maxVal = grid[i];
+  if (maxVal <= 0.001) return;
+  const octx = hmOffCanvas.getContext('2d');
+  const img = octx.createImageData(HM_GRID, HM_GRID);
+  const d = img.data;
+  for (let i = 0; i < grid.length; i++) {
+    const raw = grid[i] / maxVal;
+    if (raw <= 0.04) continue;
+    const v = Math.min(1, Math.pow(raw, 0.78));
+    const idx = Math.min(255, Math.floor(v * 255)) * 4;
+    const p = i * 4;
+    d[p]     = HEAT_LUT[idx];
+    d[p + 1] = HEAT_LUT[idx + 1];
+    d[p + 2] = HEAT_LUT[idx + 2];
+    d[p + 3] = HEAT_LUT[idx + 3];
+  }
+  octx.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(hmOffCanvas, 0, 0, W, H);
+  ctx.restore();
+}
+
+function addGaussianPoint(grid, lon, lat, weight, sigma) {
+  const gx = (lon / 100) * HM_GRID;
+  const gy = (lat / 100) * HM_GRID;
+  const r = Math.ceil(sigma * 3);
+  const inv2s2 = 1 / (2 * sigma * sigma);
+  const x0 = Math.max(0, Math.floor(gx - r)), x1 = Math.min(HM_GRID - 1, Math.ceil(gx + r));
+  const y0 = Math.max(0, Math.floor(gy - r)), y1 = Math.min(HM_GRID - 1, Math.ceil(gy + r));
+  for (let y = y0; y <= y1; y++) {
+    const dy = y - gy;
+    const row = y * HM_GRID;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - gx;
+      const g = Math.exp(-(dx * dx + dy * dy) * inv2s2);
+      grid[row + x] += weight * g;
+    }
+  }
+}
+
+function addBoxDensity(grid, x1, y1, x2, y2, weight) {
+  const bx1 = (x1 / 100) * HM_GRID, by1 = (y1 / 100) * HM_GRID;
+  const bx2 = (x2 / 100) * HM_GRID, by2 = (y2 / 100) * HM_GRID;
+  const sigma = 2.8;
+  const pad = Math.ceil(sigma * 2.5);
+  const inv2s2 = 1 / (2 * sigma * sigma);
+  const ix0 = Math.max(0, Math.floor(bx1 - pad)), ix1 = Math.min(HM_GRID - 1, Math.ceil(bx2 + pad));
+  const iy0 = Math.max(0, Math.floor(by1 - pad)), iy1 = Math.min(HM_GRID - 1, Math.ceil(by2 + pad));
+  for (let y = iy0; y <= iy1; y++) {
+    const dy = y < by1 ? by1 - y : (y > by2 ? y - by2 : 0);
+    const row = y * HM_GRID;
+    for (let x = ix0; x <= ix1; x++) {
+      const dx = x < bx1 ? bx1 - x : (x > bx2 ? x - bx2 : 0);
+      if (dx === 0 && dy === 0) {
+        grid[row + x] += weight;
+      } else {
+        grid[row + x] += weight * Math.exp(-(dx * dx + dy * dy) * inv2s2);
+      }
+    }
+  }
 }
 function initHeatmapCanvas() {
   if (hmCanvasBound) return;
@@ -587,7 +690,7 @@ function renderHmList() {
     const tag = hmMode === 'creatures' ? (it.rarity || '') : it.category;
     const cls = (it.rare || it.category === 'drop') ? 'warn' : 'ok';
     return `<div onclick="selectHmItem('${it.id}')" style="cursor:pointer;padding:7px 10px;border-radius:8px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'rgba(56,189,248,0.14)':'#10141d'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;">${imgTag(it.img,'ark-thumb',it.name)}<span style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">${imgTag(it.img,'ark-thumb',it.name,hmMode==='creatures')}<span style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</span></div>
       <span class="pill ${cls}">${tag}</span>
     </div>`;
   }).join('');
@@ -612,7 +715,7 @@ function selectHmItem(id) {
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;">
-          ${imgTag(c.img,'ark-thumb-lg',c.name)}
+          ${imgTag(c.img,'ark-thumb-lg',c.name,true)}
           <div>
             <strong style="font-size:16px;display:block;">${c.name}</strong>
             <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap;">${srcBadge}<span class="pill">${c.source==='dlc'?'Added Game.ini':'Caballus Native'}</span></div>
@@ -635,8 +738,8 @@ function selectHmItem(id) {
     const rBadge = ov.mode === 'nodes'
       ? `<span class="pill ok">${ov.rawCount} real map nodes</span>`
       : (ov.mode === 'drop_boxes' ? `<span class="pill">${ov.rawCount} dropper container boxes</span>` : `<span class="pill">Biome fallback</span>`);
-    const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
-    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
+    const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -681,7 +784,7 @@ function drawHeatmap() {
   ctx.clearRect(0, 0, W, H);
   if (hmMapReady) {
     ctx.drawImage(hmMapImg, 0, 0, W, H);
-    ctx.fillStyle = 'rgba(8, 12, 20, 0.14)';
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.22)';
     ctx.fillRect(0, 0, W, H);
   } else {
     const bg = ctx.createRadialGradient(W*0.5, H*0.5, W*0.1, W*0.5, H*0.5, W*0.7);
@@ -689,94 +792,68 @@ function drawHeatmap() {
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   }
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1;
-  ctx.font = '10px Consolas, monospace'; ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+  ctx.font = '10px Consolas, monospace'; ctx.fillStyle = 'rgba(255,255,255,0.65)';
   for (let i = 10; i < 100; i += 10) {
     const p = i / 100 * W;
     ctx.beginPath(); ctx.moveTo(p,0); ctx.lineTo(p,H); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0,p); ctx.lineTo(W,p); ctx.stroke();
-    ctx.fillText(String(i), p+3, 12); ctx.fillText(String(i), 3, p-3);
+    if (!hmMapReady) { ctx.fillText(String(i), p+3, 12); ctx.fillText(String(i), 3, p-3); }
   }
 
   const showBoxesEl = document.getElementById('hmShowBoxes');
-  const showBoxes = !showBoxesEl || showBoxesEl.checked;
+  const showBoxes = !!(showBoxesEl && showBoxesEl.checked);
   const md = window.CABALLUS_MAP_DATA;
+  const grid = new Float32Array(HM_GRID * HM_GRID);
 
-  function drawBoxes(boxes) {
+  function drawBoxesOverlay(boxes) {
+    if (!showBoxes) return;
     boxes.forEach(([x1,y1,x2,y2,u]) => {
-      const cx = ((x1 + x2) / 2) / 100 * W;
-      const cy = ((y1 + y2) / 2) / 100 * H;
-      const bw = Math.max(1.8, x2 - x1) / 100 * W;
-      const bh = Math.max(1.8, y2 - y1) / 100 * H;
-      const rad = Math.min(82, Math.max(18, Math.max(bw, bh) * 0.85));
-      const g = ctx.createRadialGradient(cx,cy,2,cx,cy,rad);
-      if (u) {
-        g.addColorStop(0,'rgba(192,132,252,0.58)');
-        g.addColorStop(0.55,'rgba(139,92,246,0.28)');
-        g.addColorStop(1,'rgba(139,92,246,0)');
-      } else {
-        g.addColorStop(0,'rgba(239,68,68,0.55)');
-        g.addColorStop(0.45,'rgba(250,204,21,0.36)');
-        g.addColorStop(0.8,'rgba(56,189,248,0.16)');
-        g.addColorStop(1,'rgba(56,189,248,0)');
-      }
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
+      const px = x1 / 100 * W, py = y1 / 100 * H;
+      const pw = Math.max(4, (x2 - x1) / 100 * W);
+      const ph = Math.max(4, (y2 - y1) / 100 * H);
+      ctx.fillStyle = u ? 'rgba(192,132,252,0.14)' : 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = u ? 'rgba(216,180,254,0.9)' : 'rgba(255,255,255,0.78)';
+      ctx.lineWidth = 1.1;
+      if (u) ctx.setLineDash([4,3]); else ctx.setLineDash([]);
+      ctx.fillRect(px, py, pw, ph);
+      ctx.strokeRect(px, py, pw, ph);
     });
-    if (showBoxes) {
-      boxes.forEach(([x1,y1,x2,y2,u]) => {
-        const px = x1 / 100 * W, py = y1 / 100 * H;
-        const pw = Math.max(4, (x2 - x1) / 100 * W);
-        const ph = Math.max(4, (y2 - y1) / 100 * H);
-        ctx.fillStyle = u ? 'rgba(192,132,252,0.16)' : 'rgba(56,189,248,0.15)';
-        ctx.strokeStyle = u ? 'rgba(216,180,254,0.88)' : 'rgba(56,189,248,0.82)';
-        ctx.lineWidth = 1.2;
-        if (u) ctx.setLineDash([4,3]); else ctx.setLineDash([]);
-        ctx.fillRect(px, py, pw, ph);
-        ctx.strokeRect(px, py, pw, ph);
-      });
-      ctx.setLineDash([]);
-    }
-  }
-
-  function drawZoneFallback(zones) {
-    zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => {
-      const cx = bl.lon/100*W, cy = bl.lat/100*H, rad = bl.r/100*W;
-      const g = ctx.createRadialGradient(cx,cy,2,cx,cy,rad);
-      g.addColorStop(0,`rgba(239,68,68,${0.72*bl.w})`); g.addColorStop(0.4,`rgba(250,204,21,${0.48*bl.w})`);
-      g.addColorStop(0.75,`rgba(56,189,248,${0.22*bl.w})`); g.addColorStop(1,'rgba(56,189,248,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
-    }));
+    ctx.setLineDash([]);
   }
 
   const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelId);
   if (sel) {
     if (hmMode === 'creatures') {
       const boxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel) : [];
-      if (boxes.length) drawBoxes(boxes); else drawZoneFallback(sel.zones);
+      if (boxes.length) {
+        boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
+        renderDensityLayer(ctx, W, H, grid);
+        drawBoxesOverlay(boxes);
+      } else {
+        sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
+        renderDensityLayer(ctx, W, H, grid);
+      }
     } else {
       const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel) : { mode:'fallback' };
       if (ov.mode === 'nodes') {
-        const maxN = Math.max(1, ...ov.nodes.map(p => p[2] || 1));
-        ov.nodes.forEach(([lon, lat, n]) => {
-          const cx = lon/100*W, cy = lat/100*H;
-          const wt = Math.min(1, 0.35 + 0.65 * Math.sqrt((n || 1) / maxN));
-          const rad = 11 + wt * 22;
-          const g = ctx.createRadialGradient(cx,cy,1,cx,cy,rad);
-          g.addColorStop(0,`rgba(239,68,68,${0.75*wt})`);
-          g.addColorStop(0.45,`rgba(250,204,21,${0.5*wt})`);
-          g.addColorStop(1,'rgba(56,189,248,0)');
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
-        });
-        ov.nodes.forEach(([lon, lat, n]) => {
-          const cx = lon/100*W, cy = lat/100*H;
-          ctx.beginPath(); ctx.arc(cx, cy, Math.min(5.2, 2.3 + Math.sqrt(n || 1) * 0.45), 0, Math.PI*2);
-          ctx.fillStyle = '#fde047'; ctx.fill();
-          ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 1; ctx.stroke();
-        });
+        ov.nodes.forEach(([lon, lat, n]) => addGaussianPoint(grid, lon, lat, Math.pow(n || 1, 0.85), 5.0));
+        renderDensityLayer(ctx, W, H, grid);
+        if (showBoxes) {
+          ov.nodes.forEach(([lon, lat, n]) => {
+            const cx = lon/100*W, cy = lat/100*H;
+            ctx.beginPath(); ctx.arc(cx, cy, Math.min(4.8, 2.0 + Math.sqrt(n || 1) * 0.42), 0, Math.PI*2);
+            ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+          });
+        }
       } else if (ov.mode === 'drop_boxes') {
-        drawBoxes(ov.boxes);
+        ov.boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
+        renderDensityLayer(ctx, W, H, grid);
+        drawBoxesOverlay(ov.boxes);
       } else {
-        drawZoneFallback(sel.zones);
+        sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
+        renderDensityLayer(ctx, W, H, grid);
       }
     }
   }
@@ -834,7 +911,7 @@ function renderDododex() {
 
   let html = `<div class="card mb">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:10px;">
-      <div style="display:flex; align-items:center; gap:14px;">${imgTag(c.img,'ark-thumb-lg',c.name)}<div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div></div>
+      <div style="display:flex; align-items:center; gap:14px;">${imgTag(c.img,'ark-thumb-lg',c.name,true)}<div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div></div>
       <button class="btn btn-primary btn-sm" onclick="jumpToHeatmap('creatures','${c.id}')">Show on Heatmap</button>
     </div>
     <div class="chip-list mb">${zChips}<span class="pill">Saddle: ${c.saddleLvl ? 'Lv ' + c.saddleLvl : 'None'}</span><span class="pill">Hatch/Gest: ${breed.hatchStr}</span><span class="pill">Mature: ${breed.matureStr}</span></div>
@@ -889,9 +966,9 @@ function renderCodex() {
     return true;
   });
   document.getElementById('codexGrid').innerHTML = items.map(r => {
-    const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
-    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
-    const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
+    const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
+    const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
     return `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">${imgTag(r.img,'ark-thumb-md',r.name)}<strong style="font-size:15px;">${r.name}</strong></div>
