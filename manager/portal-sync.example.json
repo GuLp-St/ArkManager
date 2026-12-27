@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "portalUrl": "",
+  "syncSecret": "",
+  "serverId": "my-ark-server",
+  "intervalSeconds": 30,
+  "connectAddress": "",
+  "notes": ""
+}

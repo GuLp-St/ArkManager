@@ -1,0 +1,490 @@
+(function () {
+  'use strict';
+
+  const BIOMES = {
+    grassland:  { label: 'Grasslands', color: '#2d5a34', pts: [[18,52],[46,48],[50,72],[36,86],[16,76]] },
+    steppe:     { label: 'Steppe / Coast', color: '#6b6f39', pts: [[12,72],[44,72],[64,80],[60,92],[18,90]] },
+    redwoods:   { label: 'Redwoods', color: '#1f442a', pts: [[26,20],[52,22],[50,48],[24,48]] },
+    redwood_w:  { label: 'Redwood Rivers', color: '#1d5668', pts: [[28,36],[46,38],[46,45],[28,43]] },
+    swamp:      { label: 'Swamp / Jungle', color: '#334d36', pts: [[42,56],[64,54],[66,76],[46,74]] },
+    snow:       { label: 'Snow / Tundra', color: '#a8c2d6', pts: [[12,10],[48,10],[46,26],[14,28]] },
+    mountain:   { label: 'Central / Griffin Mtns', color: '#5c5957', pts: [[44,24],[66,24],[68,46],[46,48]] },
+    desert:     { label: 'Desert / Black Wideness', color: '#8a6b3d', pts: [[64,46],[88,48],[86,82],[62,80]] },
+    obsidian:   { label: 'Obsidian Island / Volcanic', color: '#3a2c2f', pts: [[70,12],[90,14],[90,42],[68,40]] },
+    ab_grotto:  { label: 'Aberration Glow Grotto', color: '#274d5f', pts: [[34,42],[52,42],[52,66],[34,66]] },
+    ocean:      { label: 'Open Ocean', color: '#123654', pts: [] },
+    deep_ocean: { label: 'Deep Ocean', color: '#0c233a', pts: [] }
+  };
+
+  const ZONES = {
+    grassland:  [{ lat:66, lon:32, r:16, w:0.9 }, { lat:74, lon:24, r:12, w:0.7 }],
+    steppe:     [{ lat:84, lon:36, r:16, w:0.9 }, { lat:82, lon:52, r:13, w:0.65 }],
+    redwoods:   [{ lat:34, lon:38, r:15, w:0.95 }, { lat:42, lon:32, r:12, w:0.7 }],
+    redwood_w:  [{ lat:40, lon:37, r:9,  w:0.95 }],
+    swamp:      [{ lat:65, lon:54, r:14, w:0.95 }, { lat:58, lon:48, r:10, w:0.65 }],
+    snow:       [{ lat:18, lon:26, r:15, w:0.95 }, { lat:20, lon:40, r:11, w:0.7 }],
+    mountain:   [{ lat:35, lon:56, r:14, w:0.95 }, { lat:42, lon:50, r:10, w:0.65 }],
+    desert:     [{ lat:66, lon:76, r:16, w:0.95 }, { lat:76, lon:70, r:12, w:0.7 }],
+    obsidian:   [{ lat:26, lon:80, r:14, w:1.0 }, { lat:36, lon:78, r:10, w:0.75 }],
+    ab_grotto:  [{ lat:44, lon:47, r:11, w:0.95 }, { lat:58, lon:44, r:10, w:0.85 }],
+    ocean:      [{ lat:15, lon:60, r:14, w:0.6 }, { lat:50, lon:10, r:14, w:0.75 }, { lat:92, lon:72, r:14, w:0.7 }, { lat:60, lon:94, r:12, w:0.7 }],
+    deep_ocean: [{ lat:10, lon:8, r:14, w:0.9 }, { lat:92, lon:10, r:14, w:0.9 }, { lat:92, lon:90, r:14, w:0.9 }, { lat:10, lon:92, r:13, w:0.85 }]
+  };
+
+  const PINS = [
+    { lat:64.4, lon:44.0, name:'Ab Entrance (Tree Stump)', color:'#38bdf8' },
+    { lat:36.7, lon:47.5, name:'Underground Ocean Drop', color:'#38bdf8' },
+    { lat:39.0, lon:49.0, name:'Rock Drake Dome', color:'#c084fc' },
+    { lat:19.8, lon:61.3, name:'Redwood Tunnel Opening', color:'#4ade80' },
+    { lat:22.0, lon:80.0, name:'Obsidian Island / Magma', color:'#f97316' },
+    { lat:32.0, lon:20.0, name:'Wyvern Cave Area', color:'#ef4444' }
+  ];
+
+  const CONTAINER_TO_ZONE = {
+    'CaballusDinoSpawnEntriesGrassland_C': 'grassland',
+    'CaballusDinoSpawnEntriesSteppe_C': 'steppe',
+    'CaballusDinoSpawnEntriesRedwoods_C': 'redwoods',
+    'CaballusDinoSpawnEntries_RedwoodWater_C': 'redwood_w',
+    'DinoSpawnEntriesSwamp_C': 'swamp',
+    'DinoSpawnEntriesSnow_C': 'snow',
+    'CaballusDinoSpawnEntriesMountain_C': 'mountain',
+    'CaballusDinoSpawnEntriesObsidianIsland_2_C': 'obsidian',
+    'AB_DinoSpawnEntries_Leuchttiere_C': 'ab_grotto',
+    'DinoSpawnEntries_DeepWater_C': 'deep_ocean',
+    'DinoSpawnEntries_Ocean_C': 'ocean'
+  };
+
+  // Standard ARK KO weapons (damage & torpor at 100% weapon damage)
+  const WEAPONS = [
+    { id: 'shock_dart', name: 'Longneck + Shocking Tranq Dart', ammo: 'Shocking Tranq Dart', damage: 26, torpor: 442, dotTorpor: 0, fireSec: 4.5, underwater: false },
+    { id: 'tranq_dart', name: 'Longneck + Tranq Dart', ammo: 'Tranq Dart', damage: 26, torpor: 221, dotTorpor: 0, fireSec: 4.5, underwater: false },
+    { id: 'xbow_tranq', name: 'Crossbow + Tranq Arrow', ammo: 'Tranq Arrow', damage: 35, torpor: 157.5, dotTorpor: 0, fireSec: 2.3, underwater: true },
+    { id: 'bow_tranq', name: 'Bow + Tranq Arrow', ammo: 'Tranq Arrow', damage: 20, torpor: 90, dotTorpor: 0, fireSec: 2.0, underwater: false },
+    { id: 'harpoon_tranq', name: 'Harpoon + Tranq Spear Bolt', ammo: 'Tranq Spear Bolt', damage: 36, torpor: 216, dotTorpor: 0, fireSec: 3.0, underwater: true },
+    { id: 'slingshot', name: 'Slingshot', ammo: 'Stone', damage: 14, torpor: 24.5, dotTorpor: 0, fireSec: 1.5, underwater: false },
+    { id: 'club', name: 'Wooden Club (Melee %)', ammo: 'Melee', damage: 5, torpor: 18.75, dotTorpor: 0, fireSec: 0.7, underwater: false }
+  ];
+
+  // Standard ARK food affinity & food restoration values
+  const FOODS = {
+    kibble_extra:  { name: 'Extraordinary Kibble', aff: 400, food: 80, resId: 'res_kibble' },
+    kibble_except: { name: 'Exceptional Kibble', aff: 400, food: 80, resId: 'res_kibble' },
+    kibble_sup:    { name: 'Superior Kibble', aff: 400, food: 80, resId: 'res_kibble' },
+    kibble_reg:    { name: 'Regular Kibble', aff: 400, food: 80, resId: 'res_kibble' },
+    kibble_simple: { name: 'Simple Kibble', aff: 400, food: 80, resId: 'res_kibble' },
+    kibble_basic:  { name: 'Basic Kibble', aff: 400, food: 80, resId: 'res_kibble' },
+    mutton:        { name: 'Raw Mutton', aff: 187.5, food: 50, resId: null },
+    prime:         { name: 'Raw Prime Meat', aff: 150, food: 50, resId: null },
+    prime_fish:    { name: 'Raw Prime Fish Meat', aff: 60, food: 25, resId: null },
+    raw_meat:      { name: 'Raw Meat', aff: 50, food: 50, resId: null },
+    raw_fish:      { name: 'Raw Fish Meat', aff: 20, food: 25, resId: null },
+    crops:         { name: 'Crops (Rockarrot/Savoroot/etc)', aff: 40, food: 40, resId: null },
+    mejo:          { name: 'Mejoberry', aff: 30, food: 30, resId: null },
+    berry:         { name: 'Other Berries', aff: 20, food: 20, resId: null },
+    sulfur:        { name: 'Sulfur', aff: 65, food: 25, resId: 'res_sulfur' },
+    chitin:        { name: 'Chitin', aff: 50, food: 20, resId: 'res_chitin' },
+    honey:         { name: 'Giant Bee Honey', aff: 150, food: 50, resId: 'res_honey' },
+    primal_crystal:{ name: 'Primal Crystal', aff: 300, food: 80, resId: 'res_primalc' },
+    crystal:       { name: 'Crystal', aff: 120, food: 50, resId: 'res_crystal' },
+    rare_flower:   { name: 'Rare Flower', aff: 100, food: 20, resId: 'res_rareflower' },
+    plant_z:       { name: 'Plant Species Z / Rare Shroom', aff: 65, food: 25, resId: 'res_rareshroom' },
+    element:       { name: 'Element', aff: 500, food: 100, resId: 'res_element' },
+    mutagel:       { name: 'Mutagel', aff: 350, food: 100, resId: 'res_mutagel' },
+    blood_pack:    { name: 'Blood Pack', aff: 100, food: 50, resId: 'res_bloodpack' },
+    fish_basket:   { name: 'Fish Basket', aff: 350, food: 100, resId: null },
+    stone:         { name: 'Stone (Gacha / Golem)', aff: 35, food: 20, resId: null },
+    owl_pellet:    { name: 'Snow Owl Pellet', aff: 250, food: 80, resId: null },
+    corpse:        { name: 'Fresh Dino Corpses', aff: 300, food: 100, resId: null },
+    spore:         { name: 'Aquatic Mushroom / Bio Toxin', aff: 150, food: 50, resId: null },
+    rotten:        { name: 'Spoiled Meat', aff: 100, food: 50, resId: null },
+    egg_magma:     { name: 'Magmasaur Egg', aff: 450, food: 80, resId: null }
+  };
+
+  // Narcotic items
+  const NARCS = {
+    biotoxin:   { name: 'Bio Toxin', torpor: 80, resId: 'res_biotoxin' },
+    narcotic:   { name: 'Narcotic', torpor: 40, resId: null },
+    narcoberry: { name: 'Narcoberry', torpor: 7.5, resId: null }
+  };
+
+  function getFoodsForCreature(c) {
+    if (c.specialFoods && c.specialFoods.length) return c.specialFoods;
+    const list = [];
+    if (c.kibble && FOODS[c.kibble]) list.push(c.kibble);
+    if (c.diet === 'carnivore') {
+      list.push('mutton', 'prime', 'raw_meat', 'prime_fish', 'raw_fish');
+    } else if (c.diet === 'herbivore') {
+      list.push('crops', 'mejo', 'berry');
+    } else if (c.diet === 'piscivore') {
+      list.push('prime_fish', 'raw_fish');
+    } else if (c.diet === 'omnivore') {
+      list.push('mutton', 'prime', 'raw_meat', 'crops', 'mejo');
+    } else if (c.diet === 'golem') {
+      list.push('sulfur');
+    }
+    return list;
+  }
+
+  // Comprehensive creature database (All 21 added DLC + major Caballus natives + core harvesters/tames)
+  const CREATURES = [
+    // --- Added DLC Creatures (synced with Game.ini custom spawns) ---
+    { id:'dlc_maewing', bp:'MilkGlider_Character_BP_C', name:'Maewing', source:'dlc', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:400, torporDrain:0.15, baseHp:450, hpPerLvl:90, headshot:1.0, baseAff:1200, affPerLvl:60, foodDrain:0.18, diet:'omnivore', kibble:'kibble_basic',
+      hatchMin:60, matureMin:2200, saddleLvl:19, zones:['grassland','steppe'], drops:[], note:'Glides across the map and nurses baby dinos automatically. Net it first so it cannot flee.' },
+    { id:'dlc_andrewsarchus', bp:'Andrewsarchus_Character_BP_C', name:'Andrewsarchus', source:'dlc', rare:false, rarity:'Common', tameType:'special',
+      specialFoods:['honey'], baseAff:1200, affPerLvl:60, foodDrain:0.2, headshot:1.0, hatchMin:120, matureMin:3000, saddleLvl:74, zones:['grassland','redwoods'], drops:[],
+      tameSteps:'Throw Giant Bee Honey near it, jump on its back when eating, and follow the left/right key prompts until tamed.', note:'Fast armored mount with minigun saddle (Lv 74). Immune to dismounting.' },
+    { id:'dlc_sinomacrops', bp:'Sinomacrops_Character_BP_C', name:'Sinomacrops', source:'dlc', rare:false, rarity:'Common', tameType:'passive',
+      specialFoods:['chitin'], baseAff:700, affPerLvl:35, foodDrain:0.25, headshot:1.0, hatchMin:90, matureMin:1800, saddleLvl:0, zones:['steppe','redwoods'], drops:[],
+      tameSteps:'Put Chitin in your last hotbar slot, crouch near it without armor movement spikes, and feed when it flies down.', note:'Shoulder jetpack glider that scares away bugs and cuts item weight by 50%.' },
+    { id:'dlc_cw_trop', bp:'CrystalWyvern_Character_BP_WS_C', name:'Tropical Crystal Wyvern', source:'dlc', rare:false, rarity:'Rare', tameType:'passive',
+      specialFoods:['primal_crystal','crystal'], baseAff:2200, affPerLvl:110, foodDrain:0.22, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:0, zones:['steppe'], drops:['res_primalc'],
+      tameSteps:'Wait for it to land (or grapple/stand on back) and passive-feed Primal Crystal (or regular Crystal at Lv 65+).', note:'Hydration speed buff near water. Drops Primal Crystal (3-8).' },
+    { id:'dlc_cw_blood', bp:'CrystalWyvern_Character_BP_Blood_C', name:'Blood Crystal Wyvern', source:'dlc', rare:true, rarity:'Rare', tameType:'passive',
+      specialFoods:['primal_crystal','crystal'], baseAff:2400, affPerLvl:120, foodDrain:0.22, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:0, zones:['swamp'], drops:['res_primalc'],
+      tameSteps:'Stand on its back or wait on the ground to feed Primal Crystal (much faster than regular Crystal).', note:'Life-steal breath attack. Drops Primal Crystal (3-8).' },
+    { id:'dlc_cw_ember', bp:'CrystalWyvern_Character_BP_Ember_C', name:'Ember Crystal Wyvern', source:'dlc', rare:true, rarity:'Rare', tameType:'passive',
+      specialFoods:['primal_crystal','crystal'], baseAff:2400, affPerLvl:120, foodDrain:0.22, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:0, zones:['obsidian'], drops:['res_primalc'],
+      tameSteps:'Feed Primal Crystal passively from behind/top while landed.', note:'Ramping fire breath damage. Drops Primal Crystal (3-8).' },
+    { id:'dlc_dinopithecus', bp:'Dinopithecus_Character_BP_C', name:'Dinopithecus', source:'dlc', rare:false, rarity:'Common', tameType:'passive',
+      specialFoods:['kibble_except','mutton','prime'], baseAff:1800, affPerLvl:90, foodDrain:0.22, headshot:1.0, hatchMin:240, matureMin:4200, saddleLvl:0, zones:['redwoods'], drops:[],
+      tameSteps:'Kill the smaller troop members around the glowing alpha, hurt the alpha below 85% HP, then feed when it bows.', note:'Strong climbing pack mount that throws poop grenades that disable tek/shields.' },
+    { id:'dlc_fjordhawk', bp:'Fjordhawk_Character_BP_C', name:'Fjordhawk', source:'dlc', rare:false, rarity:'Common', tameType:'special',
+      specialFoods:['corpse'], baseAff:900, affPerLvl:45, foodDrain:0.3, headshot:1.0, hatchMin:90, matureMin:1900, saddleLvl:0, zones:['redwoods','snow','mountain'], drops:[],
+      tameSteps:'Kill nearby sheep/dinos and let the Fjordhawk fly down to eat the corpses until tamed.', note:'Shoulder pet that brings your death bag straight back to your respawn point!' },
+    { id:'dlc_tropeo', bp:'Tropeognathus_Character_BP_C', name:'Tropeognathus', source:'dlc', rare:true, rarity:'Rare', tameType:'passive',
+      specialFoods:['kibble_except','mutton','prime'], baseAff:2100, affPerLvl:105, foodDrain:0.25, headshot:1.0, hatchMin:240, matureMin:4400, saddleLvl:65, zones:['redwoods','mountain'], drops:[],
+      tameSteps:'Trap it with a Chain Bola and feed Kibble/Mutton before it breaks free. Repeat until tamed.', note:'Jet-engine saddle (runs on Gasoline) with grenade launcher!' },
+    { id:'dlc_rhynio', bp:'Rhynio_Character_BP_C', name:'Rhyniognatha', source:'dlc', rare:true, rarity:'Ultra-Rare', tameType:'special',
+      specialFoods:['corpse'], baseAff:3000, affPerLvl:150, foodDrain:0.2, headshot:1.0, hatchMin:300, matureMin:6500, saddleLvl:90, zones:['redwoods','swamp'], drops:[],
+      tameSteps:'1) Kill a male for Rhyniognatha Pheromone. 2) Lower a female under 10% HP. 3) Feed pheromone to a large tame (Bronto/Giga/Rex) so she impregnates it. 4) Feed requested cravings during gestation.', note:'Ultimate sky-battleship mount; carries Rexes/Brontos and shoots resin.' },
+    { id:'dlc_shadowmane', bp:'LionfishLion_Character_BP_C', name:'Shadowmane', source:'dlc', rare:true, rarity:'Uncommon', tameType:'special',
+      specialFoods:['fish_basket'], baseAff:2200, affPerLvl:110, foodDrain:0.25, headshot:1.0, hatchMin:240, matureMin:4500, saddleLvl:0, zones:['redwood_w','swamp','ab_grotto'], drops:['res_mutagel'],
+      tameSteps:'Wait until daytime when it sleeps. Crouch slowly behind it (Cactus Broth/Ghillie helps) and feed filled Fish Baskets (0.5x+ fish work best).', note:'S-tier teleporter, swimmer, cloak & pack-buff mount. Drops Mutagel (5-15)!' },
+    { id:'dlc_amargasaurus', bp:'Amargasaurus_Character_BP_C', name:'Amargasaurus', source:'dlc', rare:false, rarity:'Uncommon', tameType:'special',
+      specialFoods:['kibble_extra','crops','mejo'], baseAff:2400, affPerLvl:120, foodDrain:0.2, headshot:1.0, hatchMin:300, matureMin:5200, saddleLvl:55, zones:['snow','mountain'], drops:[],
+      tameSteps:'Use thermal armor/Calien/Fria curry, stay beside it, and hunt wild creatures together until its bar fills to let you feed it.', note:'Fires hot/cold armor-melting spikes.' },
+    { id:'dlc_carcha', bp:'Carcha_Character_BP_C', name:'Carcharodontosaurus', source:'dlc', rare:true, rarity:'Ultra-Rare', tameType:'special',
+      specialFoods:['corpse'], baseAff:4000, affPerLvl:200, foodDrain:0.15, headshot:1.0, hatchMin:600, matureMin:14000, saddleLvl:96, zones:['mountain','obsidian'], drops:[],
+      tameSteps:'Kill high-drag-weight dinos (Rex, Yuty, Baby Rex) and drag corpses to it until trust fills, then ride it and kill wild dinos quickly.', note:'Rivals/beats Giga for clearing caves and meat runs.' },
+    { id:'dlc_voidwyrm', bp:'TekWyvern_Character_BP_C', name:'Voidwyrm', source:'dlc', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:['mutagel'], baseAff:2600, affPerLvl:130, foodDrain:0.2, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:0, zones:['obsidian'], drops:[],
+      tameSteps:'Lower its HP below 10%, grapple/ride its back, and feed Mutagel (farmed from Shadowmanes & Alphas).', note:'Tek wyvern with stunning plasma breath.' },
+    { id:'dlc_desmodus', bp:'Desmodus_Character_BP_C', name:'Desmodus', source:'dlc', rare:true, rarity:'Uncommon', tameType:'special',
+      specialFoods:['blood_pack'], baseAff:1600, affPerLvl:80, foodDrain:0.25, headshot:1.0, hatchMin:180, matureMin:3800, saddleLvl:74, zones:['obsidian','ab_grotto'], drops:[],
+      tameSteps:'Carry Blood Packs in your inventory and let the Desmodus grab you or a disposable tame (Moschops/Dodo) to drink blood.', note:'Can fly inside caves, turn invisible at night, and craft Sanguine Elixir (+30% tame/imprint!).' },
+    { id:'dlc_noglin', bp:'BrainSlug_Character_BP_C', name:'Noglin', source:'dlc', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:['corpse'], baseAff:1800, affPerLvl:90, foodDrain:0.25, headshot:1.0, hatchMin:200, matureMin:4200, saddleLvl:0, zones:['ab_grotto'], drops:[],
+      tameSteps:'Sacrifice 3-5 high-level tamed dinos (or Voidwyrms/Brontos) by letting the Noglin latch onto them until tamed.', note:'Mind-controls wild dinos or players briefly.' },
+    { id:'dlc_megachelon', bp:'GiantTurtle_Character_BP_C', name:'Megachelon', source:'dlc', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:['fish_basket'], baseAff:2800, affPerLvl:140, foodDrain:0.2, headshot:1.0, hatchMin:300, matureMin:6500, saddleLvl:45, zones:['deep_ocean'], drops:[],
+      tameSteps:'Lead a Parakeet Fish School swarm onto its belly and defend it from predators while it tames passively.', note:'Giant moving island base that generates Rare Flowers & Mushrooms.' },
+    { id:'dlc_astrocetus', bp:'SpaceWhale_Character_BP_C', name:'Astrocetus', source:'dlc', rare:true, rarity:'Ultra-Rare', tameType:'ko',
+      baseTorpor:4500, torporDrain:1.5, baseHp:6000, hpPerLvl:1200, headshot:1.0, baseAff:6000, affPerLvl:300, foodDrain:0.15, diet:'carnivore', kibble:'kibble_extra',
+      hatchMin:300, matureMin:11000, saddleLvl:94, zones:['deep_ocean'], drops:[], note:'Knock out with Cannon shots to the head (normal tranqs do almost nothing). Tek hyperdrive saddle.' },
+    { id:'dlc_astrodelphis', bp:'SpaceDolphin_Character_BP_C', name:'Astrodelphis', source:'dlc', rare:true, rarity:'Rare', tameType:'passive',
+      specialFoods:['element'], baseAff:1400, affPerLvl:70, foodDrain:0.25, headshot:1.0, hatchMin:180, matureMin:3800, saddleLvl:120, zones:['ocean'], drops:[],
+      tameSteps:'Pet it first when prompted, then passively feed Element when it stops blinking.', note:'Space fighter jet dolphin (Starwing saddle).' },
+    { id:'dlc_enforcer', bp:'Enforcer_Character_BP_C', name:'Enforcer', source:'dlc', rare:false, rarity:'Uncommon', tameType:'craft',
+      specialFoods:['element'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['mountain','obsidian'], drops:['res_el_dust'],
+      tameSteps:'Kill wild Enforcers to get higher-tier blueprints, then craft one at a City Terminal / Tek Replicator using Element Dust.', note:'Wall-climbing blink fighter; 4x damage vs Corrupted.' },
+    { id:'dlc_scout', bp:'Scout_Character_BP_C', name:'Scout', source:'dlc', rare:false, rarity:'Uncommon', tameType:'craft',
+      specialFoods:['element'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['mountain','obsidian'], drops:['res_el_dust'],
+      tameSteps:'Kill wild Scouts for blueprints & Element Dust, then craft a Scout Remote at a terminal.', note:'Remote recon drone that tags dinos and repairs Meks.' },
+
+    // --- Key Caballus Native DLC & Boss Creatures ---
+    { id:'nat_rockdrake', name:'Rock Drake', source:'native', rare:true, rarity:'Rare', tameType:'egg',
+      specialFoods:['venom'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:75, zones:['ab_grotto'], drops:[],
+      tameSteps:'Steal a fertilized egg from the Aberration Radiation Dome (~39/49). Babies ONLY eat Nameless Venom (dropped by Titanoboa, Seeker & Basilisk!).', note:'Cloaking glider that climbs vertical walls.' },
+    { id:'nat_reaper', name:'Reaper Queen', source:'native', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:['raw_meat'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:720, matureMin:4600, saddleLvl:0, zones:['ab_grotto'], drops:[],
+      tameSteps:'Use Charge Light to drop her shield, weaken below 2000 HP, turn Charge Light OFF so she glows pink and impregnates you!', note:'Massive HP/damage tank with tail spin knockback.' },
+    { id:'nat_magmasaur', name:'Magmasaur', source:'native', rare:true, rarity:'Rare', tameType:'egg',
+      specialFoods:['ambergris','sulfur'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:95, zones:['obsidian'], drops:[],
+      tameSteps:'Steal an egg from the Magma Cave. Babies eat Ambergris (or Sulfur; Ambergris dropped by Fire Wyvern & Deathworm!).', note:'Mobile smelting forge & #1 Metal/Stone harvester.' },
+    { id:'nat_managarmr', name:'Managarmr', source:'native', rare:true, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:1400, torporDrain:1.0, baseHp:825, hpPerLvl:165, headshot:1.0, baseAff:2800, affPerLvl:140, foodDrain:0.15, diet:'carnivore', kibble:'kibble_extra',
+      hatchMin:240, matureMin:5550, saddleLvl:66, zones:['snow'], drops:[], note:'Ice-breath dash predator. Freeze-trap with gates/nets before KO.' },
+    { id:'nat_snowowl', name:'Snow Owl', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:600, torporDrain:0.5, baseHp:325, hpPerLvl:65, headshot:1.0, baseAff:1800, affPerLvl:90, foodDrain:0.18, diet:'carnivore', kibble:'kibble_sup',
+      hatchMin:180, matureMin:3200, saddleLvl:61, zones:['snow'], drops:[], note:'Healing freeze, thermal vision, and drops Owl Pellets (for Gachas).' },
+    { id:'nat_velonasaur', name:'Velonasaur', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:550, torporDrain:0.4, baseHp:440, hpPerLvl:88, headshot:1.0, baseAff:1600, affPerLvl:80, foodDrain:0.18, diet:'carnivore', kibble:'kibble_reg',
+      hatchMin:150, matureMin:2800, saddleLvl:27, zones:['redwoods','desert'], drops:[], note:'Living machine-gun turret dino.' },
+    { id:'nat_gacha', name:'Gacha', source:'native', rare:true, rarity:'Uncommon', tameType:'passive',
+      specialFoods:['owl_pellet','stone'], baseAff:1400, affPerLvl:70, foodDrain:0.2, headshot:1.0, hatchMin:300, matureMin:7000, saddleLvl:38, zones:['ab_grotto','redwoods'], drops:[],
+      tameSteps:'Drop Snow Owl Pellets or Stone in front of it so it sits down and eats.', note:'Produces Gems, Black Pearls, Element Dust, Sap, & loot crystals!' },
+    { id:'nat_gasbags', name:'Gasbags', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:1400, torporDrain:0.2, baseHp:1200, hpPerLvl:240, headshot:1.0, baseAff:2200, affPerLvl:110, foodDrain:0.15, diet:'herbivore', kibble:'kibble_sup',
+      hatchMin:200, matureMin:4000, saddleLvl:43, zones:['desert','grassland'], drops:['res_gas'], note:'Massive flying cargo hauler. Drops Congealed & Condensed Gas!' },
+    { id:'nat_bloodstalker', name:'Bloodstalker', source:'native', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:['blood_pack'], baseAff:2000, affPerLvl:100, foodDrain:0.3, headshot:1.0, hatchMin:150, matureMin:2800, saddleLvl:0, zones:['redwoods','ab_grotto'], drops:[],
+      tameSteps:'Carry lots of Blood Packs and let it reel you in from the trees.', note:'Spider-Man web-swinging mount.' },
+    { id:'nat_ferox', name:'Ferox', source:'native', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:['element'], baseAff:1200, affPerLvl:60, foodDrain:0.25, headshot:1.0, hatchMin:240, matureMin:5000, saddleLvl:0, zones:['snow','ab_grotto'], drops:[],
+      tameSteps:'Feed Element passively to the small Ferox; run away while it transforms, then repeat.', note:'Cute shoulder pet that hulks out on Element.' },
+    { id:'nat_griffin', name:'Griffin', source:'native', rare:true, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:1500, torporDrain:0.75, baseHp:950, hpPerLvl:190, headshot:1.0, baseAff:3200, affPerLvl:160, foodDrain:0.25, diet:'carnivore', kibble:'kibble_extra',
+      hatchMin:0, matureMin:0, saddleLvl:0, zones:['mountain'], drops:[], note:'Dive-bomb speed flyer; lets you shoot weapons while riding.' },
+    { id:'nat_deino', name:'Deinonychus', source:'native', rare:false, rarity:'Uncommon', tameType:'egg',
+      specialFoods:['raw_meat'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:300, matureMin:2200, saddleLvl:32, zones:['grassland','redwoods'], drops:[],
+      tameSteps:'Steal fertilized eggs from nests in forested cliffs.', note:'Boss-melter with stacking bleed damage.' },
+    { id:'nat_firewyvern', name:'Fire Wyvern', source:'native', rare:true, rarity:'Rare', tameType:'egg',
+      specialFoods:['ambergris'], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:300, matureMin:5550, saddleLvl:0, zones:['obsidian'], drops:['res_ambergris'],
+      tameSteps:'Steal eggs from the volcanic Wyvern Cave. Also drops bonus Ambergris (3-8)!', note:'Classic apex fire wyvern.' },
+    { id:'nat_deathworm', name:'Deathworm', source:'native', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:[], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['desert'], drops:['res_ambergris','res_blackpearl','res_orgpoly'],
+      tameSteps:'Untameable boss-like mob. Hunt for Deathworm Horns, Black Pearls, Polymer, and bonus Ambergris (3-8)!', note:'Found under the sands of Black Wideness.' },
+    { id:'nat_phoenix', name:'Phoenix', source:'native', rare:true, rarity:'Ultra-Rare', tameType:'special',
+      specialFoods:['sulfur'], baseAff:2500, affPerLvl:125, foodDrain:0.2, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['desert'], drops:[],
+      tameSteps:'Only spawns during Superheat. Hit with fire/Flamethrower/Fire Wyvern breath to tame.', note:'Smelts ore inside inventory & poops Silica Pearls!' },
+    { id:'nat_basilisk', name:'Basilisk', source:'native', rare:true, rarity:'Rare', tameType:'passive',
+      specialFoods:['egg_magma'], baseAff:2800, affPerLvl:140, foodDrain:0.2, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:85, zones:['ab_grotto','obsidian'], drops:['res_venom'],
+      tameSteps:'Drop fertilized Rock Drake / Magmasaur / Voidwyrm eggs near it while hidden. Drops bonus Nameless Venom (3-6)!', note:'Massive burrowing serpent with poison spit.' },
+    { id:'nat_seeker', name:'Seeker', source:'native', rare:false, rarity:'Uncommon', tameType:'special',
+      specialFoods:[], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['ab_grotto'], drops:['res_venom'],
+      tameSteps:'Untameable. Hunt in Aberration Glow Grotto for bonus Nameless Venom (2-4).', note:'Spawns where Charge Light is active.' },
+    { id:'nat_boa', name:'Titanoboa', source:'native', rare:false, rarity:'Common', tameType:'passive',
+      specialFoods:['egg_magma'], baseAff:1200, affPerLvl:60, foodDrain:0.2, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['swamp','obsidian'], drops:['res_venom'],
+      tameSteps:'Drop fertilized eggs near it from above while staying undetected. Drops bonus Nameless Venom (1-3)!', note:'Great source of Nameless Venom on Caballus.' },
+    { id:'nat_alphas', name:'Alpha Rex / Carno / Raptor', source:'native', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:[], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['mountain','obsidian','grassland'], drops:['res_mutagel','res_mutagen'],
+      tameSteps:'Untameable apex bosses. Kill for huge XP, high-tier gear, and bonus Mutagel (10-50) + Mutagen (1-5)!', note:'Primary Mutagel & Mutagen farm on land.' },
+    { id:'nat_alpha_sea', name:'Alpha Mosa / Tuso', source:'native', rare:true, rarity:'Rare', tameType:'special',
+      specialFoods:[], baseAff:0, affPerLvl:0, foodDrain:0, headshot:1.0, hatchMin:0, matureMin:0, saddleLvl:0, zones:['deep_ocean'], drops:['res_mutagel','res_mutagen','res_blackpearl'],
+      tameSteps:'Untameable ocean bosses. Kill for Black Pearls + bonus Mutagel (25-50) & Mutagen (2-5)!', note:'Best deep-sea Mutagen & Black Pearl farm.' },
+
+    // --- Essential Core ARK Tames & Harvesters ---
+    { id:'core_rex', name:'Rex', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:1550, torporDrain:0.75, baseHp:1100, hpPerLvl:220, headshot:1.0, baseAff:3450, affPerLvl:172.5, foodDrain:0.18, diet:'carnivore', kibble:'kibble_except',
+      hatchMin:300, matureMin:5550, saddleLvl:74, zones:['grassland','mountain','obsidian'], drops:[], note:'Classic boss army fighter.' },
+    { id:'core_giga', name:'Giganotosaurus', source:'native', rare:true, rarity:'Ultra-Rare', tameType:'ko',
+      baseTorpor:10000, torporDrain:25.0, baseHp:80000, hpPerLvl:40, headshot:1.0, baseAff:12400, affPerLvl:620, foodDrain:0.16, diet:'carnivore', kibble:'kibble_except',
+      hatchMin:3000, matureMin:14400, saddleLvl:96, zones:['mountain','obsidian'], drops:[], note:'Bring 300-600+ Narcotics! Torpor drains brutally fast.' },
+    { id:'core_argy', name:'Argentavis', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:600, torporDrain:0.15, baseHp:365, hpPerLvl:73, headshot:3.0, baseAff:2000, affPerLvl:100, foodDrain:0.19, diet:'carnivore', kibble:'kibble_sup',
+      hatchMin:175, matureMin:3270, saddleLvl:62, zones:['mountain'], drops:[], note:'3x headshot multiplier! Mobile smithy & 50% weight reduction on Metal/Obsidian/Crystal.' },
+    { id:'core_anky', name:'Ankylosaurus', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:420, torporDrain:0.1, baseHp:700, hpPerLvl:140, headshot:1.0, baseAff:2200, affPerLvl:110, foodDrain:0.17, diet:'herbivore', kibble:'kibble_reg',
+      hatchMin:155, matureMin:2920, saddleLvl:36, zones:['mountain','obsidian'], drops:[], note:'#1 early/mid Metal, Crystal, Flint & Obsidian harvester.' },
+    { id:'core_doed', name:'Doedicurus', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:800, torporDrain:0.1, baseHp:850, hpPerLvl:170, headshot:1.0, baseAff:2000, affPerLvl:100, foodDrain:0.17, diet:'herbivore', kibble:'kibble_reg',
+      hatchMin:300, matureMin:3480, saddleLvl:34, zones:['grassland','redwoods'], drops:[], note:'#1 Stone harvester (rolls automatically when carrying low weight).' },
+    { id:'core_beaver', name:'Castoroides (Beaver)', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:350, torporDrain:0.5, baseHp:450, hpPerLvl:90, headshot:1.0, baseAff:2000, affPerLvl:100, foodDrain:0.18, diet:'herbivore', kibble:'kibble_reg',
+      hatchMin:110, matureMin:3680, saddleLvl:61, zones:['redwood_w'], drops:[], note:'Auto-harvests Wood & acts as mobile smithy.' },
+    { id:'core_theri', name:'Therizinosaur', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:925, torporDrain:1.2, baseHp:870, hpPerLvl:174, headshot:1.0, baseAff:3200, affPerLvl:160, foodDrain:0.18, diet:'herbivore', kibble:'kibble_except',
+      hatchMin:120, matureMin:6940, saddleLvl:69, zones:['grassland','redwoods'], drops:['res_fungal'], note:'Top Wood/Fiber/Berry harvester & Dragon boss killer! Drops bonus Fungal Wood (40-100).' },
+    { id:'core_thyla', name:'Thylacoleo', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:700, torporDrain:0.25, baseHp:700, hpPerLvl:140, headshot:1.0, baseAff:2200, affPerLvl:110, foodDrain:0.22, diet:'carnivore', kibble:'kibble_except',
+      hatchMin:240, matureMin:2920, saddleLvl:51, zones:['redwoods'], drops:['res_fungal'], note:'Best caving/bleed mount in ARK. Drops bonus Fungal Wood (30-75).' },
+    { id:'core_bary', name:'Baryonyx', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:400, torporDrain:0.1, baseHp:440, hpPerLvl:88, headshot:1.0, baseAff:2000, affPerLvl:100, foodDrain:0.18, diet:'piscivore', kibble:'kibble_reg',
+      hatchMin:120, matureMin:2780, saddleLvl:49, zones:['swamp','redwood_w'], drops:[], note:'King of water caves with stun tail-spin. Only eats fish!' },
+    { id:'core_yuty', name:'Yutyrannus', source:'native', rare:true, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:1550, torporDrain:0.65, baseHp:1100, hpPerLvl:220, headshot:1.0, baseAff:3450, affPerLvl:172.5, foodDrain:0.18, diet:'carnivore', kibble:'kibble_extra',
+      hatchMin:300, matureMin:11100, saddleLvl:80, zones:['snow'], drops:[], note:'Essential boss courage-roar buffer (+25% dmg / +20% defense).' },
+    { id:'core_basilo', name:'Basilosaurus', source:'native', rare:false, rarity:'Uncommon', tameType:'passive',
+      specialFoods:['kibble_except','mutton','prime','raw_meat'], baseAff:2500, affPerLvl:125, foodDrain:0.22, headshot:1.0, hatchMin:475, matureMin:5550, saddleLvl:60, zones:['ocean'], drops:['res_oil'],
+      tameSteps:'Passive-feed while it swims near the ocean surface (ignore the mantas or kill them first).', note:'Immune to jellyfish shock & tuso grab; passively generates Oil!' },
+    { id:'core_angler', name:'Anglerfish', source:'native', rare:false, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:900, torporDrain:0.25, baseHp:450, hpPerLvl:90, headshot:1.0, baseAff:1600, affPerLvl:80, foodDrain:0.2, diet:'carnivore', kibble:'kibble_reg',
+      hatchMin:300, matureMin:2200, saddleLvl:0, zones:['deep_ocean'], drops:[], note:'#1 Silica Pearl harvester in the entire game.' },
+    { id:'core_tuso', name:'Tusoteuthis', source:'native', rare:true, rarity:'Rare', tameType:'passive',
+      specialFoods:['res_blackpearl_food'], baseAff:3200, affPerLvl:160, foodDrain:0.25, headshot:1.0, hatchMin:300, matureMin:6200, saddleLvl:91, zones:['deep_ocean'], drops:['res_blackpearl'],
+      tameSteps:'Let it grab a high-HP tame (Turtle/Basilo), then swim to its beak and feed Black Pearls (50 per feed).', note:'Apex deep-sea monster with huge reach & heal.' },
+    { id:'core_pt', name:'Pteranodon', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:120, torporDrain:0.1, baseHp:210, hpPerLvl:42, headshot:3.0, baseAff:1200, affPerLvl:60, foodDrain:0.22, diet:'carnivore', kibble:'kibble_reg',
+      hatchMin:100, matureMin:2220, saddleLvl:38, zones:['steppe','grassland'], drops:[], note:'Bola + 1-2 Tranq Arrows to the head (3x headshot!). Fast starter flyer.' },
+    { id:'core_equus', name:'Equus / Unicorn', source:'native', rare:false, rarity:'Common', tameType:'passive',
+      specialFoods:['kibble_simple','crops','mejo'], baseAff:1100, affPerLvl:55, foodDrain:0.2, headshot:1.0, hatchMin:475, matureMin:3480, saddleLvl:20, zones:['grassland','steppe'], drops:[],
+      tameSteps:'Put Carrots/Kibble in last slot, mount it, and press E whenever it bucks.', note:'Caballus star mount — mobile mortar & pestle + KO kick!' },
+    { id:'core_spino', name:'Spinosaur', source:'native', rare:true, rarity:'Uncommon', tameType:'ko',
+      baseTorpor:850, torporDrain:1.5, baseHp:700, hpPerLvl:140, headshot:1.0, baseAff:3200, affPerLvl:160, foodDrain:0.18, diet:'piscivore', kibble:'kibble_except',
+      hatchMin:230, matureMin:4270, saddleLvl:71, zones:['redwood_w','swamp'], drops:[], note:'Huge hydration speed/damage buff in water. Prefers Prime Fish.' },
+    { id:'core_megatherium', name:'Megatherium', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:1000, torporDrain:0.15, baseHp:740, hpPerLvl:148, headshot:1.0, baseAff:2500, affPerLvl:125, foodDrain:0.18, diet:'omnivore', kibble:'kibble_sup',
+      hatchMin:295, matureMin:5550, saddleLvl:52, zones:['redwoods','snow'], drops:[], note:'Huge bug-killer buff; #1 Chitin/Keratin farmer & Broodmother boss killer.' },
+    { id:'core_golem', name:'Rock Elemental', source:'native', rare:true, rarity:'Rare', tameType:'ko',
+      baseTorpor:5000, torporDrain:1.0, baseHp:25000, hpPerLvl:1200, headshot:1.0, baseAff:4000, affPerLvl:200, foodDrain:0.15, diet:'golem', kibble:'kibble_extra',
+      hatchMin:0, matureMin:0, saddleLvl:70, zones:['desert'], drops:['res_sulfur','res_obsidian','res_metal'], note:'Knock out with Cannon/Rocket shots to the head; eats Sulfur!' },
+    { id:'core_quetzal', name:'Quetzal', source:'native', rare:true, rarity:'Ultra-Rare', tameType:'ko',
+      baseTorpor:1850, torporDrain:0.8, baseHp:1200, hpPerLvl:240, headshot:3.0, baseAff:4000, affPerLvl:200, foodDrain:0.15, diet:'carnivore', kibble:'kibble_except',
+      hatchMin:1000, matureMin:11100, saddleLvl:76, zones:['mountain','grassland'], drops:[], note:'3x headshot! Flying platform base; trap or net-gun it first.' },
+    { id:'core_trike', name:'Triceratops', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:250, torporDrain:0.1, baseHp:375, hpPerLvl:75, headshot:0.15, baseAff:2000, affPerLvl:100, foodDrain:0.17, diet:'herbivore', kibble:'kibble_simple',
+      hatchMin:150, matureMin:2780, saddleLvl:16, zones:['grassland','steppe'], drops:[], note:'Heavy armor on head (avoid headshots!). Great starter berry farmer.' },
+    { id:'core_stego', name:'Stegosaurus', source:'native', rare:false, rarity:'Common', tameType:'ko',
+      baseTorpor:500, torporDrain:0.1, baseHp:650, hpPerLvl:130, headshot:1.0, baseAff:2000, affPerLvl:100, foodDrain:0.17, diet:'herbivore', kibble:'kibble_reg',
+      hatchMin:165, matureMin:3080, saddleLvl:26, zones:['grassland'], drops:[], note:'Best berry/thatch collector early game + anti-dismount plates.' }
+  ];
+
+  FOODS['res_blackpearl_food'] = { name: 'Black Pearls (x50/feed)', aff: 450, food: 80, resId: 'res_blackpearl' };
+  FOODS['venom'] = { name: 'Nameless Venom (Baby)', aff: 300, food: 100, resId: 'res_venom' };
+  FOODS['ambergris'] = { name: 'Ambergris (Baby)', aff: 300, food: 100, resId: 'res_ambergris' };
+
+  // Giant searchable Resource Codex
+  const RESOURCES = [
+    { id:'res_metal', name:'Metal', category:'map', zones:['mountain','obsidian','redwoods'], harvesters:['nat_magmasaur','core_anky'], dropCreatures:['core_golem'], usedToTame:[],
+      whereToGet:'Rich gold/silver veins on Central / Griffin Mountains, Obsidian Island, and caves.', tip:'Use an Anky carried by an Argentavis (50% weight reduction) or a Magmasaur.' },
+    { id:'res_crystal', name:'Crystal', category:'map', zones:['mountain','snow','ab_grotto'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:[], usedToTame:['dlc_cw_trop','dlc_cw_blood','dlc_cw_ember'],
+      whereToGet:'Mountain peaks, Snow ridges, and Aberration glowing caverns.', tip:'Also usable to tame Crystal Wyverns if you lack Primal Crystal.' },
+    { id:'res_obsidian', name:'Obsidian', category:'map', zones:['obsidian','mountain'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:['core_golem'], usedToTame:[],
+      whereToGet:'Obsidian Island (NE), volcanic slopes, and high mountain peaks.', tip:'Pair with Cementing Paste for hard Polymer.' },
+    { id:'res_oil', name:'Oil', category:'map', zones:['snow','deep_ocean','ocean'], harvesters:['core_anky','core_basilo'], dropCreatures:['core_basilo'], usedToTame:[],
+      whereToGet:'Northern Snow shoreline rocks, underwater oil seeps, and tamed Basilosaurus inventory.', tip:'Tame a Basilosaurus for effortless passive Oil generation.' },
+    { id:'res_silica', name:'Silica Pearls', category:'map', zones:['ocean','redwood_w','snow'], harvesters:['core_angler'], dropCreatures:[], usedToTame:[],
+      whereToGet:'Ocean floor clams, shallow cold northern water, and riverbeds.', tip:'An Anglerfish harvests massive amounts in minutes.' },
+    { id:'res_blackpearl', name:'Black Pearls', category:'map', zones:['deep_ocean','ab_grotto'], harvesters:['nat_gacha'], dropCreatures:['nat_alpha_sea','nat_deathworm','core_tuso'], usedToTame:['core_tuso'],
+      whereToGet:'Deep ocean trenches, Eye of Shell underwater cave, Alpha Mosa/Tuso, Deathworms, and Gachas.', tip:'Needed in bulk (50/feed) to tame Tusoteuthis.' },
+    { id:'res_gems', name:'Green / Blue / Red Gems', category:'map', zones:['ab_grotto'], harvesters:['core_anky','nat_gacha'], dropCreatures:[], usedToTame:[],
+      whereToGet:'Underground Aberration domes (entrance near 64.4 / 44.0) or Gacha crystals.', tip:'Use Gas Collector/Gasbags + Gems for Hazard Suits and Gliders.' },
+    { id:'res_element', name:'Element Ore / Shards', category:'map', zones:['ab_grotto','obsidian'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:[], usedToTame:['dlc_astrodelphis','nat_ferox'],
+      whereToGet:'Endgame Aberration caverns, Magma Cave, and boss fights.', tip:'Also required to tame Astrodelphis & transform Ferox.' },
+    { id:'res_el_dust', name:'Element Dust', category:'drop', zones:['mountain','obsidian','ab_grotto'], harvesters:['nat_gacha'], dropCreatures:['dlc_enforcer','dlc_scout'], usedToTame:[],
+      whereToGet:'Kill wild Enforcers/Scouts in Mountains & Obsidian Island, Tek dinos, or farm from Gachas.', tip:'1000 Dust crafts 1 unstable Element.' },
+    { id:'res_sulfur', name:'Sulfur', category:'map', zones:['desert','obsidian'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:['core_golem'], usedToTame:['core_golem','nat_phoenix','nat_magmasaur'],
+      whereToGet:'Yellow rocky deposits across Black Wideness desert and Obsidian Island.', tip:'Primary food for taming Rock Elementals & feeding Phoenix.' },
+    { id:'res_silk', name:'Silk', category:'map', zones:['desert','steppe'], harvesters:['core_theri'], dropCreatures:[], usedToTame:[],
+      whereToGet:'Purple flowers in the Desert / Steppe biomes and Lymantria moths.', tip:'Whip or Therizinosaur gathers Silk fast.' },
+    { id:'res_orgpoly', name:'Organic Polymer', category:'drop', zones:['snow','swamp','desert'], harvesters:['core_bary','core_argy'], dropCreatures:['nat_deathworm'], usedToTame:[],
+      whereToGet:'Kairuku penguins (Snow), Hesperornis, Mantis & Deathworms (Desert).', tip:'With Ultra Stacks, Polymer stacks higher and weighs less.' },
+    { id:'res_chitin', name:'Chitin / Keratin', category:'drop', zones:['swamp','redwoods','desert'], harvesters:['core_megatherium'], dropCreatures:[], usedToTame:['dlc_sinomacrops'],
+      whereToGet:'Bugs, Scorpions, Mantis, and Trilobites (huge yield with Megatherium).', tip:'Keep in your last hotbar slot to passively tame Sinomacrops.' },
+    { id:'res_honey', name:'Giant Bee Honey', category:'map', zones:['redwoods'], harvesters:['core_argy'], dropCreatures:[], usedToTame:['dlc_andrewsarchus'],
+      whereToGet:'Giant Beehives on Redwood tree trunks & cliff walls (use Ghillie + Bug Repellent).', tip:'Essential to tame Andrewsarchus and craft Extraordinary/Exceptional Kibble.' },
+    { id:'res_rareflower', name:'Rare Flower', category:'map', zones:['swamp','snow'], harvesters:['core_stego','core_theri','dlc_megachelon'], dropCreatures:[], usedToTame:[],
+      whereToGet:'Swamp cattails, mountain red bushes, Beaver dams, and Megachelon back.', tip:'Used in kibble and lure recipes.' },
+    { id:'res_rareshroom', name:'Rare Mushroom', category:'map', zones:['swamp','redwoods','ab_grotto'], harvesters:['core_stego','core_theri','dlc_megachelon'], dropCreatures:[], usedToTame:[],
+      whereToGet:'Swamp trees, crystal nodes, Aberration mushrooms, and Megachelon back.', tip:'Used in Superior/Exceptional kibble and Mindwipe.' },
+    { id:'res_bloodpack', name:'Blood Pack', category:'craft', zones:['grassland','obsidian','ab_grotto'], harvesters:[], dropCreatures:[], usedToTame:['dlc_desmodus','nat_bloodstalker'],
+      whereToGet:'Crafted using a Blood Extraction Syringe on yourself (press Attack).', tip:'Bring 40-100+ packs when taming Desmodus or Bloodstalkers.' },
+    { id:'res_biotoxin', name:'Bio Toxin', category:'drop', zones:['ocean','deep_ocean'], harvesters:['core_basilo'], dropCreatures:[], usedToTame:[],
+      whereToGet:'Kill Cnidaria jellyfish in the ocean (best with a shock-immune Basilosaurus!).', tip:'2x stronger than Narcotic (80 torpor vs 40) for knocking out/keeping Giga asleep.' },
+    { id:'res_kibble', name:'Kibble (All Tiers)', category:'craft', zones:['grassland'], harvesters:[], dropCreatures:[], usedToTame:['core_rex','core_giga','core_argy','nat_managarmr','nat_griffin','nat_yuty'],
+      whereToGet:'Craft in S+ Industrial Cooker using fertilized eggs, crops, jerky, honey, and fiber.', tip:'Saves huge time and gives near-100% taming effectiveness (+50% bonus levels).' },
+    // --- Custom Added Game.ini Drop Resources ---
+    { id:'res_mutagel', name:'Mutagel (Custom Drop)', category:'drop', zones:['redwood_w','swamp','ab_grotto','mountain','deep_ocean'], harvesters:[],
+      dropCreatures:['dlc_shadowmane','nat_alphas','nat_alpha_sea'], usedToTame:['dlc_voidwyrm'],
+      whereToGet:'CUSTOM SERVER DROP: Shadowmanes (5-15), Alpha Raptor (10-25), Alpha Carno (15-30), Alpha Rex/Mosa/Tuso (25-50).',
+      tip:'Primary food required to tame Voidwyrms!' },
+    { id:'res_mutagen', name:'Mutagen (Custom Drop)', category:'drop', zones:['mountain','obsidian','deep_ocean'], harvesters:[],
+      dropCreatures:['nat_alphas','nat_alpha_sea'], usedToTame:[],
+      whereToGet:'CUSTOM SERVER DROP: Alpha Carno (1-2), Alpha Rex (2-5), Alpha Mosa (2-5), Alpha Tuso (2-5).',
+      tip:'Permanently boosts your best dinos (+20 base stat levels).' },
+    { id:'res_venom', name:'Nameless Venom (Custom Drop)', category:'drop', zones:['ab_grotto','swamp','obsidian'], harvesters:[],
+      dropCreatures:['nat_boa','nat_seeker','nat_basilisk'], usedToTame:['nat_rockdrake'],
+      whereToGet:'CUSTOM SERVER DROP: Titanoboa (1-3), Seeker (2-4), Basilisk (3-6).',
+      tip:'Required to feed and raise baby Rock Drakes!' },
+    { id:'res_gas', name:'Congealed & Condensed Gas (Custom Drop)', category:'drop', zones:['desert','grassland'], harvesters:[],
+      dropCreatures:['nat_gasbags'], usedToTame:[],
+      whereToGet:'CUSTOM SERVER DROP: Gasbags drop 15-35 Congealed Gas Ball + 10-25 Condensed Gas.',
+      tip:'Used for Hazard Suits, Cryofridges, Gas Mask & Extinction gear.' },
+    { id:'res_fungal', name:'Fungal Wood (Custom Drop)', category:'drop', zones:['redwoods','grassland'], harvesters:[],
+      dropCreatures:['core_thyla','core_theri'], usedToTame:[],
+      whereToGet:'CUSTOM SERVER DROP: Thylacoleo (30-75) and Therizinosaur (40-100).',
+      tip:'Used in Aberration saddles, Zipline & Climbing Picks.' },
+    { id:'res_primalc', name:'Primal Crystal (Custom Drop)', category:'drop', zones:['steppe','swamp','obsidian'], harvesters:[],
+      dropCreatures:['dlc_cw_trop','dlc_cw_blood','dlc_cw_ember'], usedToTame:['dlc_cw_trop','dlc_cw_blood','dlc_cw_ember'],
+      whereToGet:'CUSTOM SERVER DROP: Crystal Wyvern (3-8) and Alpha Crystal Wyvern (15-30).',
+      tip:'Far faster than regular Crystal for taming & raising Crystal Wyverns.' },
+    { id:'res_ambergris', name:'Ambergris (Custom Drop)', category:'drop', zones:['obsidian','desert'], harvesters:[],
+      dropCreatures:['nat_firewyvern','nat_deathworm'], usedToTame:['nat_magmasaur'],
+      whereToGet:'Caballus glowing cave nodes + CUSTOM SERVER DROP: Fire Wyvern (3-8) & Deathworm (3-8).',
+      tip:'Essential for raising baby Magmasaurs!' }
+  ];
+
+  function formatDuration(sec) {
+    if (!isFinite(sec) || sec <= 0) return 'Instant';
+    sec = Math.round(sec);
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return h + 'h ' + m + 'm';
+    if (m > 0) return m + 'm ' + (s > 0 && m < 10 ? s + 's' : '');
+    return s + 's';
+  }
+
+  function calcKO(creature, level, weaponDmgPct) {
+    if (creature.tameType !== 'ko') return null;
+    const mult = (weaponDmgPct || 100) / 100;
+    const lvlSteps = Math.max(0, (level || 150) - 1);
+    const torpor = Math.round(creature.baseTorpor * (1 + 0.06 * lvlSteps));
+    const estHp = Math.round(creature.baseHp + creature.hpPerLvl * lvlSteps * 0.2);
+    const isAquatic = creature.zones.every(z => z === 'ocean' || z === 'deep_ocean');
+    const weapons = WEAPONS.filter(w => !isAquatic || w.underwater).map(w => {
+      const dmg = w.damage * mult;
+      const torp = w.torpor * mult;
+      const bodyShots = Math.ceil(torpor / torp);
+      const bodyDmg = bodyShots * dmg;
+      const hsMult = creature.headshot || 1.0;
+      const hsShots = hsMult !== 1.0 ? Math.ceil(torpor / (torp * hsMult)) : bodyShots;
+      const hsDmg = hsShots * dmg * hsMult;
+      const killRisk = bodyDmg >= estHp * 0.9;
+      return {
+        id: w.id, name: w.name, ammo: w.ammo,
+        bodyShots, headShots: hsShots, hsMult,
+        koSec: Math.round(bodyShots * w.fireSec),
+        killRisk, killPct: Math.min(100, Math.round((bodyDmg / Math.max(1, estHp)) * 100))
+      };
+    });
+    return { torpor, estHp, torporDrain: creature.torporDrain || 0.2, weapons };
+  }
+
+  function calcTame(creature, level, rates) {
+    const tameMult = Math.max(0.1, parseFloat((rates && rates.TamingSpeedMultiplier) || 4.0));
+    const foodDrainMult = Math.max(0.1, parseFloat((rates && rates.DinoCharacterFoodDrainMultiplier) || 1.0));
+    const lvl = Math.max(1, level || 150);
+    const foods = getFoodsForCreature(creature);
+    if (!foods.length || creature.tameType === 'craft' || creature.tameType === 'egg' || creature.baseAff <= 0) {
+      return [];
+    }
+    const reqAff = creature.baseAff + creature.affPerLvl * lvl;
+    const fDrain = (creature.foodDrain || 0.2) * foodDrainMult;
+    const torpor = creature.tameType === 'ko' ? Math.round(creature.baseTorpor * (1 + 0.06 * (lvl - 1))) : 0;
+    const tDrain = creature.torporDrain || 0.2;
+
+    return foods.map(fKey => {
+      const f = FOODS[fKey];
+      if (!f) return null;
+      const effAff = f.aff * tameMult;
+      const qty = Math.max(1, Math.ceil(reqAff / effAff));
+      const totalFood = qty * f.food;
+      const timeSec = Math.round(totalFood / Math.max(0.02, fDrain));
+      let narcotics = 0, narcoberries = 0, biotoxin = 0;
+      if (creature.tameType === 'ko') {
+        const lostTorpor = Math.max(0, tDrain * timeSec - torpor * 0.8);
+        narcotics = Math.ceil(lostTorpor / NARCS.narcotic.torpor);
+        narcoberries = Math.ceil(lostTorpor / NARCS.narcoberry.torpor);
+        biotoxin = Math.ceil(lostTorpor / NARCS.biotoxin.torpor);
+      }
+      return {
+        key: fKey, name: f.name, resId: f.resId, qty, timeSec,
+        timeStr: formatDuration(timeSec), narcotics, narcoberries, biotoxin,
+        bonusLvls: Math.floor(lvl * (fKey.startsWith('kibble') || fKey === 'primal_crystal' || fKey === 'mutagel' || fKey === 'honey' || fKey === 'mutton' ? 0.49 : 0.38))
+      };
+    }).filter(Boolean);
+  }
+
+  function calcBreeding(creature, rates) {
+    const hatchMult = Math.max(0.1, parseFloat((rates && rates.EggHatchSpeedMultiplier) || 8.0));
+    const matureMult = Math.max(0.1, parseFloat((rates && rates.BabyMatureSpeedMultiplier) || 8.0));
+    return {
+      hatchStr: creature.hatchMin > 0 ? formatDuration((creature.hatchMin * 60) / hatchMult) : 'N/A',
+      matureStr: creature.matureMin > 0 ? formatDuration((creature.matureMin * 60) / matureMult) : 'N/A'
+    };
+  }
+
+  function getCreatureById(id) { return CREATURES.find(c => c.id === id) || null; }
+  function getCreatureByBp(bp) { return CREATURES.find(c => c.bp === bp) || null; }
+  function getResourceById(id) { return RESOURCES.find(r => r.id === id) || null; }
+
+  window.ARK_DATA = {
+    BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
+    CREATURES, RESOURCES,
+    formatDuration, calcKO, calcTame, calcBreeding,
+    getCreatureById, getCreatureByBp, getResourceById
+  };
+})();
+

@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARK Server Manager</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --sidebar: #141720;
+    --card: #1a1e2a;
+    --card-2: #222736;
+    --border: #2c3347;
+    --text: #e6eaf2;
+    --muted: #8e97ad;
+    --accent: #38bdf8;
+    --accent-2: #0284c7;
+    --green: #22c55e;
+    --green-bg: rgba(34, 197, 94, 0.14);
+    --red: #ef4444;
+    --red-bg: rgba(239, 68, 68, 0.14);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.14);
+    --radius: 12px;
+    --mono: Consolas, "Cascadia Code", "Courier New", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); display: flex; min-height: 100vh; font-size: 14px; }
+  .sidebar { width: 245px; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 20px 14px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .brand-icon { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, #0ea5e9, #22c55e); display: grid; place-items: center; font-weight: 800; color: #0b1017; font-size: 14px; }
+  .brand-text h1 { margin: 0; font-size: 15px; font-weight: 700; }
+  .brand-text span { font-size: 11px; color: var(--muted); }
+  .nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .nav button { all: unset; cursor: pointer; padding: 9px 12px; border-radius: 8px; color: var(--muted); font-weight: 500; display: flex; align-items: center; justify-content: space-between; transition: background 0.15s, color 0.15s; }
+  .nav button:hover { background: var(--card); color: var(--text); }
+  .nav button.active { background: rgba(56, 189, 248, 0.14); color: var(--accent); font-weight: 600; }
+  .nav-pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: var(--amber-bg); color: var(--amber); font-weight: 700; }
+  .nav-pill.ok { background: var(--green-bg); color: var(--green); }
+  .sidebar-footer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .main { flex: 1; padding: 24px 30px 48px; overflow-y: auto; max-width: 1240px; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; }
+  .page-header h2 { margin: 0; font-size: 22px; font-weight: 700; }
+  .page-header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .badge.online { background: var(--green-bg); color: var(--green); }
+  .badge.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .badge.offline { background: var(--red-bg); color: var(--red); }
+  .badge.offline .dot { background: var(--red); }
+  .badge.warn { background: var(--amber-bg); color: var(--amber); }
+  .badge.warn .dot { background: var(--amber); }
+  .alert { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .alert.warn { background: var(--amber-bg); border: 1px solid rgba(245,158,11,0.35); color: #fcd34d; }
+  .alert.ok { background: var(--green-bg); border: 1px solid rgba(34,197,94,0.35); color: #86efac; }
+  .grid { display: grid; gap: 14px; }
+  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .card h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--text); }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin-bottom: 5px; }
+  .stat-value { font-size: 21px; font-weight: 700; }
+  .stat-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button.btn { cursor: pointer; border: 1px solid var(--border); background: var(--card-2); color: var(--text); padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; font-family: inherit; transition: background 0.15s; }
+  button.btn:hover { background: #2c3347; }
+  button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.btn-primary { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+  button.btn-primary:hover { background: #0369a1; }
+  button.btn-green { background: #16a34a; border-color: #22c55e; color: #fff; }
+  button.btn-green:hover { background: #15803d; }
+  button.btn-red { background: #dc2626; border-color: #ef4444; color: #fff; }
+  button.btn-red:hover { background: #b91c1c; }
+  button.btn-amber { background: #d97706; border-color: #f59e0b; color: #fff; }
+  button.btn-amber:hover { background: #b45309; }
+  button.btn-sm { padding: 5px 10px; font-size: 12px; }
+  .copy-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #12151e; border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-family: var(--mono); font-size: 13px; margin-top: 5px; }
+  .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .field input, .field select, .field textarea { background: #12151e; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 11px; font-family: inherit; font-size: 13px; outline: none; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+  .pw-wrap { display: flex; gap: 6px; }
+  .pw-wrap input { flex: 1; }
+  .toggle-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .toggle-item { display: flex; align-items: center; justify-content: space-between; background: #12151e; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; user-select: none; }
+  .toggle-item input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .console-box { background: #0a0d12; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: #cbd5e1; height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+  .console-box.tall { height: 340px; }
+  .console-box.short { height: 130px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .ini-area { width: 100%; height: 490px; background: #0a0d12; border: 1px solid var(--border); border-radius: 10px; color: #d6e1f0; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; padding: 14px; resize: vertical; }
+  .toast-wrap { position: fixed; right: 22px; bottom: 22px; display: flex; flex-direction: column; gap: 8px; z-index: 999; }
+  .toast { padding: 10px 15px; border-radius: 10px; font-size: 13px; font-weight: 500; background: var(--card-2); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,0.45); max-width: 400px; }
+  .toast.ok { border-color: var(--green); color: #bbf7d0; }
+  .toast.err { border-color: var(--red); color: #fecaca; }
+  .toast.warn { border-color: var(--amber); color: #fde68a; }
+  .mb { margin-bottom: 16px; }
+  .inline-row { display: flex; gap: 8px; align-items: center; }
+  .inline-row input, .inline-row select { flex: 1; background: #12151e; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 11px; font-family: inherit; font-size: 13px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { background: #12151e; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .checklist { display: flex; flex-direction: column; gap: 8px; }
+  .check-row { display: flex; align-items: center; justify-content: space-between; background: #12151e; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">ARK</div>
+      <div class="brand-text">
+        <h1>Server Manager</h1>
+        <span id="sideMap">Caballus_P</span>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="active" data-tab="dashboard"><span>Dashboard</span></button>
+      <button data-tab="players"><span>Players</span><span class="nav-pill ok" id="navPlayersPill">0</span></button>
+      <button data-tab="heatmap"><span>Map &amp; Heatmap</span></button>
+      <button data-tab="dododex"><span>Dododex Calculator</span></button>
+      <button data-tab="codex"><span>Resource Codex</span></button>
+      <button data-tab="updates"><span>Updates &amp; Health</span><span class="nav-pill" id="navUpdatesPill" style="display:none;">!</span></button>
+      <button data-tab="network"><span>Network &amp; Ping</span></button>
+      <button data-tab="rcon"><span>RCON &amp; Logs</span></button>
+      <button data-tab="settings"><span>Server Settings</span></button>
+      <button data-tab="rates"><span>Rates &amp; Gameplay</span></button>
+      <button data-tab="mods"><span>Mods Manager</span></button>
+      <button data-tab="backups"><span>Backups</span></button>
+      <button data-tab="ini"><span>Raw INI Editor</span></button>
+    </nav>
+    <div class="sidebar-footer">
+      <span id="sideStatus" class="badge offline"><span class="dot"></span>OFFLINE</span>
+      <button class="btn btn-sm" id="btnShutdownUi">Stop Manager UI</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- DASHBOARD -->
+    <section class="page active" id="tab-dashboard">
+      <div class="page-header">
+        <div>
+          <h2 id="dashSession">MyWorld</h2>
+          <p id="dashSubtitle">Map: Caballus_P &bull; 7 Mods &bull; Max 20 Players</p>
+        </div>
+        <div class="btn-row">
+          <span id="dashUpdateBadge" class="badge online" style="display:none;"></span>
+          <span id="dashBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
+        </div>
+      </div>
+
+      <div id="defaultPwBanner" class="alert warn" style="display:none;">
+        <span><strong>Security warning:</strong> You are still using the default <code>ADMIN_PASSWORD</code>.</span>
+        <button class="btn btn-amber btn-sm" onclick="switchTab('settings')">Change Password</button>
+      </div>
+
+      <div class="grid grid-4 mb">
+        <div class="card">
+          <div class="stat-label">Players Online</div>
+          <div class="stat-value" id="statPlayers">0 / 20</div>
+          <div class="stat-sub" id="statPeers">Tailscale peers online: 0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Server RAM</div>
+          <div class="stat-value" id="statSrvRam">—</div>
+          <div class="stat-sub" id="statSrvPid">Not running</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Uptime</div>
+          <div class="stat-value" id="statUptime">—</div>
+          <div class="stat-sub" id="statPriority">Priority: —</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Host RAM / Disk</div>
+          <div class="stat-value" id="statHostRam">—</div>
+          <div class="stat-sub" id="statDisk">—</div>
+        </div>
+      </div>
+
+      <div class="card mb" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 18px;">
+        <div style="font-size:13px;">
+          <strong>Cloud Player Portal (Vercel):</strong>
+          <span class="muted" id="dashPortalText">Not configured yet</span>
+        </div>
+        <div class="btn-row">
+          <a class="btn btn-sm" id="dashPortalLink" href="#" target="_blank" rel="noopener" style="display:none;">Open Portal</a>
+          <button class="btn btn-sm" onclick="switchTab('network')">Configure Sync</button>
+        </div>
+      </div>
+
+      <div class="card mb">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <h3 style="margin:0;">Server Controls</h3>
+          <div class="btn-row">
+            <span class="muted" style="font-size:12px;">CPU Priority:</span>
+            <select id="prioritySelect" style="background:#12151e; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:5px 9px; font-size:12px;">
+              <option value="Normal">Normal</option>
+              <option value="AboveNormal">AboveNormal</option>
+              <option value="High">High</option>
+            </select>
+            <button class="btn btn-sm" onclick="setPriority()">Apply</button>
+          </div>
+        </div>
+        <div class="btn-row mb">
+          <button class="btn btn-green" id="btnStart">Start Server</button>
+          <button class="btn btn-primary" id="btnSaveWorld">Save World</button>
+          <button class="btn btn-amber" id="btnRestart">Graceful Restart</button>
+          <button class="btn btn-amber" id="btnStop">Graceful Stop</button>
+          <button class="btn btn-red" id="btnForceStop" style="display:none;">Force Stop</button>
+          <button class="btn" id="btnUpdate">Update Server</button>
+          <button class="btn" id="btnDashBackup">Backup Now</button>
+        </div>
+        <div class="btn-row">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-right:12px;">
+            <input type="checkbox" id="restartBackupFirst" checked> Backup before Restart
+          </label>
+          <span class="muted" style="font-size:12px;">Quick Time:</span>
+          <button class="btn btn-sm" onclick="sendRcon('SetTimeOfDay 07:00:00')">07:00 Morning</button>
+          <button class="btn btn-sm" onclick="sendRcon('SetTimeOfDay 12:00:00')">12:00 Noon</button>
+          <button class="btn btn-sm" onclick="sendRcon('SetTimeOfDay 18:00:00')">18:00 Dusk</button>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Your Connection (This PC / LAN)</h3>
+          <div class="stat-label">Host PC (Steam Favorites)</div>
+          <div class="copy-box"><span id="connLocalHost">127.0.0.1:27015</span><button class="btn btn-sm" onclick="copyText('connLocalHost')">Copy</button></div>
+          <div class="stat-label" style="margin-top:12px;">Same Home Network (LAN)</div>
+          <div class="copy-box"><span id="connLan">—</span><button class="btn btn-sm" onclick="copyText('connLan')">Copy</button></div>
+        </div>
+        <div class="card">
+          <h3>Friends Connection (Tailscale)</h3>
+          <div class="stat-label">Steam Favorites Address</div>
+          <div class="copy-box"><span id="connTailscale">—</span><button class="btn btn-sm" onclick="copyText('connTailscale')">Copy</button></div>
+          <div class="stat-label" style="margin-top:12px;">One-Click Join Link (Win+R / Browser)</div>
+          <div class="copy-box"><span id="connSteamLink">—</span><button class="btn btn-sm" onclick="copyText('connSteamLink')">Copy</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAYERS -->
+    <section class="page" id="tab-players">
+      <div class="page-header">
+        <div>
+          <h2>Players Manager</h2>
+          <p>View online players via RCON, kick/ban/whisper, and manage Ban, Whitelist &amp; Admin lists.</p>
+        </div>
+        <button class="btn btn-primary" onclick="loadPlayers()">Refresh Players</button>
+      </div>
+
+      <div class="card mb">
+        <h3>Online Players <span class="muted" id="playersRconState" style="font-weight:400;"></span></h3>
+        <table>
+          <thead><tr><th>#</th><th>Player Name</th><th>Steam64 ID</th><th style="width:260px;">Actions</th></tr></thead>
+          <tbody id="onlinePlayersBody"><tr><td colspan="4" class="muted">Loading...</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="grid grid-3">
+        <div class="card">
+          <h3>Ban List</h3>
+          <div class="inline-row mb"><input id="banAddId" class="mono" placeholder="17-digit Steam64 ID"><button class="btn btn-red btn-sm" onclick="listAction('ban','banAddId')">Ban</button></div>
+          <div id="banListBox" class="checklist"></div>
+        </div>
+        <div class="card">
+          <h3>Whitelist (Exclusive Join)</h3>
+          <div class="inline-row mb"><input id="wlAddId" class="mono" placeholder="17-digit Steam64 ID"><button class="btn btn-green btn-sm" onclick="listAction('whitelist_add','wlAddId')">Add</button></div>
+          <div id="wlListBox" class="checklist"></div>
+        </div>
+        <div class="card">
+          <h3>Admin Cheater IDs</h3>
+          <div class="inline-row mb"><input id="admAddId" class="mono" placeholder="17-digit Steam64 ID"><button class="btn btn-primary btn-sm" onclick="listAction('admin_add','admAddId')">Add</button></div>
+          <div id="admListBox" class="checklist"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAP & HEATMAP -->
+    <section class="page" id="tab-heatmap">
+      <div class="page-header">
+        <div>
+          <h2>Caballus Biome &amp; Thermal Heatmap</h2>
+          <p>Fair, region-based hunting &amp; resource guide (synced with <code>Game.ini</code> &mdash; no live dino coordinates).</p>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHeatmapMode('creatures')">Creatures</button>
+          <button class="btn btn-sm" id="hmModeResources" onclick="setHeatmapMode('resources')">Resources</button>
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-left:6px;">
+            <input type="checkbox" id="hmShowPins" checked onchange="drawHeatmap()"> Show Caves &amp; Pins
+          </label>
+        </div>
+      </div>
+
+      <div class="grid" style="grid-template-columns: minmax(320px, 1.35fr) minmax(280px, 1fr); gap:16px; align-items:start;">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+            <span class="muted" style="font-size:12px;" id="hmHoverReadout">Hover map for Lat / Lon &amp; biome</span>
+            <span style="font-size:11px; color:var(--muted);">Intensity: <span style="color:#60a5fa;">Low</span> &rarr; <span style="color:#facc15;">Med</span> &rarr; <span style="color:#ef4444;">High</span></span>
+          </div>
+          <div style="position:relative; width:100%; max-width:600px; margin:0 auto;">
+            <canvas id="heatmapCanvas" width="600" height="600" style="width:100%; height:auto; display:block; border-radius:10px; border:1px solid var(--border); background:#0b1d2e; cursor:crosshair;"></canvas>
+          </div>
+          <div id="hmSelectionInfo" class="card" style="margin-top:12px; background:#12151e; padding:12px 14px;">
+            <div class="muted" style="font-size:12px;">Select any creature or resource on the right to highlight its spawn biomes and farming notes.</div>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+          <input id="hmSearch" placeholder="Search creature or resource..." oninput="renderHeatmapList()" style="background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:8px 11px; font-size:13px;">
+          <div class="chip-list" id="hmFilters" style="margin-top:0;"></div>
+          <div id="hmList" style="max-height:520px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding-right:2px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DODODEX CALCULATOR -->
+    <section class="page" id="tab-dododex">
+      <div class="page-header">
+        <div>
+          <h2>Dododex Taming &amp; KO Calculator</h2>
+          <p id="dodoRateBanner">Auto-synced to your server's live rates!</p>
+        </div>
+      </div>
+      <div class="card mb">
+        <div class="grid grid-4">
+          <div style="grid-column: span 2;">
+            <div class="stat-label">Creature</div>
+            <select id="dodoCreature" style="width:100%; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:9px 11px; font-size:13px;" onchange="renderDododex()"></select>
+          </div>
+          <div>
+            <div class="stat-label">Wild Level</div>
+            <div class="btn-row">
+              <input id="dodoLevel" class="mono" type="number" min="1" max="500" value="150" style="width:86px; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:8px 10px;" oninput="renderDododex()">
+              <button class="btn btn-sm" onclick="setDodoLvl(50)">50</button>
+              <button class="btn btn-sm" onclick="setDodoLvl(100)">100</button>
+              <button class="btn btn-sm" onclick="setDodoLvl(150)">150</button>
+            </div>
+          </div>
+          <div>
+            <div class="stat-label">Weapon Damage %</div>
+            <input id="dodoWeaponDmg" class="mono" type="number" min="100" max="755" value="100" style="width:100%; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:8px 10px;" oninput="renderDododex()">
+          </div>
+        </div>
+      </div>
+      <div id="dodoContent"></div>
+    </section>
+
+    <!-- RESOURCE CODEX -->
+    <section class="page" id="tab-codex">
+      <div class="page-header">
+        <div>
+          <h2>Giant Resource Codex</h2>
+          <p>Every map resource + custom Caballus creature drops, harvesters &amp; linked tames.</p>
+        </div>
+      </div>
+      <div class="card mb">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <input id="codexSearch" placeholder="Search resource (Mutagel, Venom, Fungal Wood, Metal...)" style="flex:1; min-width:220px; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:8px 11px;" oninput="renderCodex()">
+          <div class="chip-list" id="codexFilters" style="margin-top:0;"></div>
+        </div>
+      </div>
+      <div class="grid grid-2" id="codexGrid"></div>
+    </section>
+
+    <!-- UPDATES & HEALTH -->
+    <section class="page" id="tab-updates">
+      <div class="page-header">
+        <div>
+          <h2>Updates &amp; Health</h2>
+          <p>Compares your installed server build and Workshop mods against live Steam metadata.</p>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btnCheckUpdates" onclick="checkUpdates(false)">Check Updates Now</button>
+          <button class="btn" onclick="backupAndUpdate()">Backup &amp; Update Server</button>
+        </div>
+      </div>
+
+      <div class="grid grid-2 mb">
+        <div class="card">
+          <h3>ARK Dedicated Server (App 376030)</h3>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+            <span id="updServerBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+            <span class="muted" style="font-size:12px;" id="updCheckedAt">—</span>
+          </div>
+          <div class="stat-sub">Branch: <span class="mono" id="updBranch">—</span></div>
+          <div class="stat-sub">Installed Build: <span class="mono" id="updInstalled">—</span></div>
+          <div class="stat-sub">Latest Steam Build: <span class="mono" id="updLatest">—</span></div>
+        </div>
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h3 style="margin:0;">Automation &amp; Watchdog</h3>
+            <button class="btn btn-primary btn-sm" onclick="saveAutomation()">Save</button>
+          </div>
+          <div class="field">
+            <label>Auto-Check Updates Every (hours, 0 = disabled)</label>
+            <input id="autoCheckHours" type="number" min="0" max="168" value="6">
+          </div>
+          <label class="toggle-item">
+            <span>Crash Auto-Restart Watchdog (while UI is open)</span>
+            <input type="checkbox" id="autoCrashRestart">
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Workshop Mods Update Status</h3>
+        <table>
+          <thead><tr><th>Mod</th><th style="width:130px;">ID</th><th style="width:160px;">Local File</th><th style="width:160px;">Steam Workshop</th><th style="width:140px;">Status</th></tr></thead>
+          <tbody id="updModsBody"><tr><td colspan="5" class="muted">Click "Check Updates Now" to check Steam.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- NETWORK & PING -->
+    <section class="page" id="tab-network">
+      <div class="page-header">
+        <div>
+          <h2>Network &amp; Tailscale Ping</h2>
+          <p>Check whether friends are connecting via <strong>Direct P2P</strong> (lowest ping) or <strong>DERP Relay</strong> (higher ping).</p>
+        </div>
+        <button class="btn btn-primary" onclick="loadNetwork()">Refresh</button>
+      </div>
+
+      <div class="grid grid-2 mb">
+        <div class="card">
+          <h3>Low-Ping Checklist</h3>
+          <div class="checklist" id="netChecklist"></div>
+          <p class="muted" style="margin:10px 0 0; font-size:12px;">
+            <strong>Tip for Malaysia 100+ ms ping:</strong> If a friend shows <em>Relayed</em> instead of <em>Direct P2P</em>, have them use Ethernet (not Wi-Fi), close other VPNs (Cloudflare WARP / ExitLag / NordVPN), and run <code>tailscale ping <HOST-TAILSCALE-IP></code>.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Live Tailscale Ping Output</h3>
+          <div class="console-box short" id="pingOutput">Click "Ping" next to any friend below to test latency &amp; route...</div>
+        </div>
+      </div>
+
+      <div class="card mb">
+        <h3>Connected Tailscale Peers</h3>
+        <table>
+          <thead><tr><th>Device</th><th>Tailscale IP</th><th>Status</th><th>Route</th><th style="width:110px;">Test</th></tr></thead>
+          <tbody id="peersBody"><tr><td colspan="5" class="muted">Loading...</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px; flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Cloud Player Portal (Vercel Sync)</h3>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;">Pushes safe player-facing status, mods, rates, spawns &amp; password hash every 30s (never RCON or admin password).</p>
+          </div>
+          <span id="portalSyncBadge" class="badge warn"><span class="dot"></span>OFF</span>
+        </div>
+        <div class="grid grid-2">
+          <div class="field"><label>Vercel Portal URL</label><input id="psUrl" placeholder="https://ark-companion-portal.vercel.app"></div>
+          <div class="field"><label>Unique Server ID</label><input id="psServerId" class="mono" placeholder="myworld-caballus"></div>
+          <div class="field" style="grid-column: span 2;">
+            <label>Sync Secret (paste into Vercel Env Var <code>SYNC_SECRET</code>)</label>
+            <div class="pw-wrap">
+              <input id="psSecret" type="password" class="mono">
+              <button class="btn btn-sm" type="button" onclick="togglePw('psSecret')">Show</button>
+              <button class="btn btn-sm" type="button" onclick="navigator.clipboard.writeText(document.getElementById('psSecret').value).then(()=>toast('Copied Sync Secret','ok'))">Copy</button>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <label class="toggle-item" style="min-width:250px;"><span>Enable Auto-Sync (every 30s)</span><input type="checkbox" id="psEnabled"></label>
+          <div class="btn-row">
+            <button class="btn" onclick="syncPortalNow()">Sync Now</button>
+            <button class="btn btn-primary" onclick="savePortalSync()">Save &amp; Sync</button>
+          </div>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:8px;" id="psStatusLine">Not synced yet. See <code>vercel-portal/README.md</code> for the 4-step deploy guide.</div>
+      </div>
+    </section>
+
+    <!-- RCON & LOGS -->
+    <section class="page" id="tab-rcon">
+      <div class="page-header">
+        <div><h2>RCON &amp; Live Logs</h2><p>Run admin commands live and tail the newest <code>ShooterGame.log</code>.</p></div>
+      </div>
+      <div class="card mb">
+        <h3>Quick Admin Actions</h3>
+        <div class="btn-row mb">
+          <button class="btn btn-primary" onclick="sendRcon('SaveWorld')">Save World</button>
+          <button class="btn btn-amber" onclick="confirmDestroyDinos()">Wipe Wild Dinos</button>
+          <button class="btn" onclick="sendRcon('ListPlayers')">List Players</button>
+          <button class="btn" onclick="sendRcon('GetChat')">Get Chat</button>
+          <button class="btn" onclick="sendRcon('SetTimeOfDay 07:00:00')">Set Morning</button>
+          <button class="btn" onclick="sendRcon('SetTimeOfDay 12:00:00')">Set Noon</button>
+        </div>
+        <div class="inline-row mb">
+          <input id="broadcastInput" placeholder="Broadcast message to all players...">
+          <button class="btn btn-primary" onclick="sendBroadcast()">Broadcast</button>
+        </div>
+        <div class="inline-row mb">
+          <input id="rconInput" class="mono" placeholder="Custom RCON command (e.g. SetTimeOfDay 08:00:00)">
+          <button class="btn btn-green" onclick="runCustomRcon()">Send</button>
+        </div>
+        <div class="console-box" id="rconOutput">RCON console ready. Output appears here...</div>
+      </div>
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+          <h3 style="margin:0;">Server Log <span class="muted" id="logFileName" style="font-weight:400;"></span></h3>
+          <div class="btn-row">
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="autoRefreshLog" checked> Auto-refresh (5s)</label>
+            <button class="btn btn-sm" onclick="loadLogs()">Refresh</button>
+          </div>
+        </div>
+        <div class="console-box tall" id="logOutput">Loading logs...</div>
+      </div>
+    </section>
+
+    <!-- SERVER SETTINGS -->
+    <section class="page" id="tab-settings">
+      <div class="page-header">
+        <div><h2>Server Settings</h2><p>Updates <code>config.bat</code> and syncs Session Name &amp; Max Players to <code>GameUserSettings.ini</code>.</p></div>
+        <button class="btn btn-primary" onclick="saveConfig()">Save Settings</button>
+      </div>
+      <div class="card">
+        <div class="grid grid-2">
+          <div class="field"><label>Session Name</label><input id="cfg_SESSION_NAME"></div>
+          <div class="field"><label>Max Players</label><input id="cfg_MAX_PLAYERS" type="number" min="1" max="127"></div>
+          <div class="field">
+            <label>Map Name</label><input id="cfg_MAP_NAME">
+            <div class="chip-list">
+              <span class="chip" onclick="setMapPreset('Caballus_P','1679826889')">Caballus</span>
+              <span class="chip" onclick="setMapPreset('Fjordur','')">Fjordur</span>
+              <span class="chip" onclick="setMapPreset('Ragnarok','')">Ragnarok</span>
+              <span class="chip" onclick="setMapPreset('TheIsland','')">TheIsland</span>
+              <span class="chip" onclick="setMapPreset('LostIsland','')">LostIsland</span>
+              <span class="chip" onclick="setMapPreset('Valguero_P','')">Valguero</span>
+              <span class="chip" onclick="setMapPreset('CrystalIsles','')">CrystalIsles</span>
+            </div>
+          </div>
+          <div class="field"><label>Map Workshop Mod ID (blank for official maps)</label><input id="cfg_MAP_MOD_ID"></div>
+          <div class="field"><label>Admin Password</label><div class="pw-wrap"><input id="cfg_ADMIN_PASSWORD" type="password"><button class="btn btn-sm" type="button" onclick="togglePw('cfg_ADMIN_PASSWORD')">Show</button></div></div>
+          <div class="field"><label>Server Join Password (optional)</label><div class="pw-wrap"><input id="cfg_SERVER_PASSWORD" type="password" placeholder="Blank for none"><button class="btn btn-sm" type="button" onclick="togglePw('cfg_SERVER_PASSWORD')">Show</button></div></div>
+          <div class="field"><label>Game Port (UDP, +1 also used)</label><input id="cfg_GAME_PORT" type="number"></div>
+          <div class="field"><label>Query Port (UDP)</label><input id="cfg_QUERY_PORT" type="number"></div>
+          <div class="field"><label>RCON Enabled</label><select id="cfg_ENABLE_RCON"><option value="true">True</option><option value="false">False</option></select></div>
+          <div class="field"><label>RCON Port (TCP)</label><input id="cfg_RCON_PORT" type="number"></div>
+          <div class="field"><label>BattlEye Anti-Cheat</label><select id="cfg_USE_BATTLEYE"><option value="true">True</option><option value="false">False</option></select></div>
+          <div class="field"><label>Steam Branch (blank = live default)</label><input id="cfg_STEAM_BRANCH"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RATES & GAMEPLAY -->
+    <section class="page" id="tab-rates">
+      <div class="page-header">
+        <div><h2>Rates &amp; Gameplay</h2><p>Preserves all custom creature spawns and DLC resource drops.</p></div>
+        <div class="btn-row">
+          <button class="btn" onclick="applyPreset('sweet')">Sweet Spot</button>
+          <button class="btn" onclick="applyPreset('casual')">Casual / Fast</button>
+          <button class="btn" onclick="applyPreset('vanilla')">Vanilla-ish</button>
+          <button class="btn btn-primary" onclick="saveRates()">Save Rates</button>
+        </div>
+      </div>
+      <div class="card mb">
+        <h3>Core Progression &amp; Difficulty</h3>
+        <div class="grid grid-3">
+          <div class="field"><label>XP Multiplier</label><input id="gus_XPMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Harvest Multiplier</label><input id="gus_HarvestAmountMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Taming Speed</label><input id="gus_TamingSpeedMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Difficulty Offset</label><input id="gus_DifficultyOffset" type="number" step="0.1"></div>
+          <div class="field"><label>Official Difficulty (5.0 = Lv150)</label><input id="gus_OverrideOfficialDifficulty" type="number" step="0.5"></div>
+          <div class="field"><label>Resource Respawn Period</label><input id="gus_ResourcesRespawnPeriodMultiplier" type="number" step="0.1"></div>
+        </div>
+      </div>
+      <div class="card mb">
+        <h3>Breeding &amp; Growth</h3>
+        <div class="grid grid-3">
+          <div class="field"><label>Egg Hatch Speed</label><input id="game_EggHatchSpeedMultiplier" type="number" step="0.5"></div>
+          <div class="field"><label>Baby Mature Speed</label><input id="game_BabyMatureSpeedMultiplier" type="number" step="0.5"></div>
+          <div class="field"><label>Mating Interval</label><input id="game_MatingIntervalMultiplier" type="number" step="0.05"></div>
+          <div class="field"><label>Mating Speed</label><input id="game_MatingSpeedMultiplier" type="number" step="0.5"></div>
+          <div class="field"><label>Cuddle Interval</label><input id="game_BabyCuddleIntervalMultiplier" type="number" step="0.05"></div>
+          <div class="field"><label>Imprint Amount</label><input id="game_BabyImprintAmountMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Baby Food Consumption</label><input id="game_BabyFoodConsumptionSpeedMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Lay Egg Interval</label><input id="game_LayEggIntervalMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Crop Growth Speed</label><input id="game_CropGrowthSpeedMultiplier" type="number" step="0.5"></div>
+        </div>
+      </div>
+      <div class="card mb">
+        <h3>Survival, Loot, Time &amp; Stats</h3>
+        <div class="grid grid-3">
+          <div class="field"><label>Supply Crate Loot Quality</label><input id="gus_SupplyCrateLootQualityMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Fishing Loot Quality</label><input id="gus_FishingLootQualityMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Auto-Save Period (min)</label><input id="gus_AutoSavePeriodMinutes" type="number" step="1"></div>
+          <div class="field"><label>Day Cycle Speed</label><input id="gus_DayCycleSpeedScale" type="number" step="0.05"></div>
+          <div class="field"><label>Night Time Speed</label><input id="gus_NightTimeSpeedScale" type="number" step="0.1"></div>
+          <div class="field"><label>Spoiling Time Multiplier</label><input id="gus_GlobalSpoilingTimeMultiplier" type="number" step="0.1"></div>
+          <div class="field"><label>Food Drain Multiplier</label><input id="gus_PlayerCharacterFoodDrainMultiplier" type="number" step="0.05"></div>
+          <div class="field"><label>Water Drain Multiplier</label><input id="gus_PlayerCharacterWaterDrainMultiplier" type="number" step="0.05"></div>
+          <div class="field"><label>Corpse Decomp Timer</label><input id="gus_GlobalCorpseDecompositionTimeMultiplier" type="number" step="0.5"></div>
+          <div class="field"><label>Player Weight / Level</label><input id="game_PerLevelStatsMultiplier_Player[7]" type="number" step="0.1"></div>
+          <div class="field"><label>Player Fortitude / Level</label><input id="game_PerLevelStatsMultiplier_Player[11]" type="number" step="0.1"></div>
+          <div class="field"><label>Tamed Dino Weight / Level</label><input id="game_PerLevelStatsMultiplier_DinoTamed[7]" type="number" step="0.1"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Gameplay Toggles</h3>
+        <div class="toggle-grid">
+          <label class="toggle-item"><span>PvE Mode</span><input type="checkbox" id="gus_ServerPVE"></label>
+          <label class="toggle-item"><span>Flyer Carry (PvE)</span><input type="checkbox" id="gus_AllowFlyerCarryPvE"></label>
+          <label class="toggle-item"><span>Flyer Speed Leveling</span><input type="checkbox" id="gus_bAllowFlyerSpeedLeveling"></label>
+          <label class="toggle-item"><span>Anyone Can Imprint</span><input type="checkbox" id="gus_AllowAnyoneBabyImprintCuddle"></label>
+          <label class="toggle-item"><span>Show Player on Map</span><input type="checkbox" id="gus_ShowMapPlayerLocation"></label>
+          <label class="toggle-item"><span>Third-Person View</span><input type="checkbox" id="gus_AllowThirdPersonPlayer"></label>
+          <label class="toggle-item"><span>Crosshair</span><input type="checkbox" id="gus_ServerCrosshair"></label>
+          <label class="toggle-item"><span>Floating Damage Numbers</span><input type="checkbox" id="gus_ShowFloatingDamageText"></label>
+          <label class="toggle-item"><span>Always Allow Structure Pickup</span><input type="checkbox" id="gus_AlwaysAllowStructurePickup"></label>
+          <label class="toggle-item"><span>Disable Structure Decay (PvE)</span><input type="checkbox" id="gus_DisableStructureDecayPvE"></label>
+          <label class="toggle-item"><span>Disable Dino Decay (PvE)</span><input type="checkbox" id="gus_DisableDinoDecayPvE"></label>
+          <label class="toggle-item"><span>Disable Placement Collision</span><input type="checkbox" id="game_bDisableStructurePlacementCollision"></label>
+          <label class="toggle-item"><span>Unlimited Respecs (Mindwipe)</span><input type="checkbox" id="gus_AllowUnlimitedRespecs"></label>
+          <label class="toggle-item"><span>Cave Building (PvE)</span><input type="checkbox" id="gus_AllowCaveBuildingPvE"></label>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODS MANAGER -->
+    <section class="page" id="tab-mods">
+      <div class="page-header">
+        <div><h2>Mods Manager</h2><p>Syncs <code>config.bat</code>, <code>GameUserSettings.ini</code>, and <code>Game.ini</code> together.</p></div>
+        <button class="btn btn-primary" onclick="saveMods()">Save &amp; Sync All 3 Configs</button>
+      </div>
+      <div id="modSyncBanner" class="alert ok" style="display:none;"></div>
+      <div class="card mb">
+        <h3>Map Mod (always loads first)</h3>
+        <div class="inline-row"><input id="modMapInput" placeholder="Workshop ID or Steam URL"><span id="modMapLabel" class="muted"></span></div>
+      </div>
+      <div class="card mb">
+        <h3>Add Steam Workshop Mod</h3>
+        <div class="inline-row"><input id="newModInput" placeholder="Paste Mod ID or Steam Workshop URL..."><button class="btn btn-green" onclick="addModFromInput()">Add Mod</button></div>
+        <div class="chip-list" id="quickAddMods"></div>
+      </div>
+      <div class="card">
+        <h3>Active Mod Load Order <span class="muted" style="font-weight:400;">(keep Ultra Stacks last)</span></h3>
+        <table><thead><tr><th style="width:50px;">#</th><th>Mod</th><th style="width:140px;">ID</th><th style="width:180px;">Actions</th></tr></thead><tbody id="modsTableBody"></tbody></table>
+      </div>
+    </section>
+
+    <!-- BACKUPS -->
+    <section class="page" id="tab-backups">
+      <div class="page-header">
+        <div><h2>World &amp; Config Backups</h2><p>Zips <code>SavedArks</code>, <code>WindowsServer</code> INIs, and <code>config.bat</code> into <code>backups/</code>.</p></div>
+        <div class="btn-row"><button class="btn" onclick="openBackupsFolder()">Open Folder</button><button class="btn btn-primary" onclick="createBackup()">Create Backup Now</button></div>
+      </div>
+      <div class="card mb">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:10px;"><h3 style="margin:0;">Auto-Backup Schedule</h3><span id="schedBadge" class="badge offline"><span class="dot"></span>DISABLED</span></div>
+          <button class="btn btn-primary btn-sm" onclick="saveBackupSchedule()">Save Schedule</button>
+        </div>
+        <div class="grid grid-3" style="margin-bottom:12px;">
+          <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
+          <div class="field" style="margin-bottom:0;"><label>Keep Latest Backups</label><input id="schedKeep" type="number" min="1" max="100" value="12"></div>
+          <div class="field" style="margin-bottom:0;"><label>Next / Last Run</label><div style="font-size:12px; padding-top:4px; line-height:1.5;"><div>Next: <span class="mono" id="schedNextRun">—</span></div><div>Last: <span class="mono muted" id="schedLastRun">—</span></div></div></div>
+        </div>
+        <div class="toggle-grid">
+          <label class="toggle-item"><span>Enable Auto-Backup (Windows Scheduled Task)</span><input type="checkbox" id="schedEnabled"></label>
+          <label class="toggle-item"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
+        </div>
+      </div>
+      <div class="card">
+        <table><thead><tr><th>Backup File</th><th style="width:120px;">Size</th><th style="width:180px;">Created</th><th style="width:110px;">Actions</th></tr></thead><tbody id="backupsTableBody"></tbody></table>
+      </div>
+    </section>
+
+    <!-- RAW INI EDITOR -->
+    <section class="page" id="tab-ini">
+      <div class="page-header">
+        <div><h2>Raw INI Editor</h2><p id="iniPathLabel">Direct editor — auto-creates <code>.bak</code> on save.</p></div>
+        <div class="btn-row">
+          <select id="iniSelect" onchange="loadIni()" style="background:var(--card-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px;">
+            <option value="gus">GameUserSettings.ini</option>
+            <option value="game">Game.ini</option>
+            <option value="engine">Engine.ini</option>
+          </select>
+          <button class="btn" onclick="loadIni()">Reload</button>
+          <button class="btn btn-primary" onclick="saveIni()">Save INI</button>
+        </div>
+      </div>
+      <div class="card"><textarea id="iniTextarea" class="ini-area" spellcheck="false"></textarea></div>
+    </section>
+  </main>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+
+<script src="/ark-data.js"></script>
+<script>
+const D = window.ARK_DATA;
+let cachedRates = { TamingSpeedMultiplier: 4, EggHatchSpeedMultiplier: 8, BabyMatureSpeedMultiplier: 8 };
+let codexFilter = 'all';
+const asArr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);
+let currentMods = [];
+let knownMap = {};
+
+function toast(msg, kind = 'ok') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  document.getElementById('toastWrap').appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+async function api(url, method = 'GET', body = null) {
+  const opts = { method, headers: {} };
+  if (body !== null) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({ ok: false, error: 'Invalid JSON response' }));
+  return { status: res.status, data };
+}
+function switchTab(tab) {
+  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
+  if (tab === 'players') loadPlayers();
+  if (tab === 'heatmap') initHeatmap();
+  if (tab === 'dododex') initDododex();
+  if (tab === 'codex') initCodex();
+  if (tab === 'updates') { loadAutomation(); checkUpdates(true); }
+  if (tab === 'network') { loadNetwork(); loadPortalSync(); }
+  if (tab === 'rcon') loadLogs();
+  if (tab === 'settings') loadConfig();
+  if (tab === 'rates') loadRates();
+  if (tab === 'mods') loadMods();
+  if (tab === 'backups') loadBackups();
+  if (tab === 'ini') loadIni();
+}
+document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+function copyText(id) {
+  const txt = document.getElementById(id).textContent.trim();
+  if (!txt || txt === '—' || txt.startsWith('Not ')) return;
+  navigator.clipboard.writeText(txt).then(() => toast('Copied: ' + txt, 'ok'));
+}
+function togglePw(id) { const el = document.getElementById(id); el.type = el.type === 'password' ? 'text' : 'password'; }
+function setMapPreset(m, id) { document.getElementById('cfg_MAP_NAME').value = m; document.getElementById('cfg_MAP_MOD_ID').value = id; toast('Set map preset: ' + m + ' (click Save Settings)', 'warn'); }
+
+async function refreshStatus() {
+  try {
+    const { data } = await api('/api/status');
+    if (!data.ok) return;
+    const s = data.server, h = data.host, c = data.config, u = data.updates;
+    document.getElementById('sideMap').textContent = c.mapName || '—';
+    document.getElementById('dashSession').textContent = c.sessionName || 'ARK Server';
+    document.getElementById('dashSubtitle').textContent = `Map: ${c.mapName} • ${c.modCount} Mod(s) • Max ${c.maxPlayers} Players • RCON ${c.rconEnabled ? 'On' : 'Off'}`;
+    const setBadge = (id) => {
+      const el = document.getElementById(id);
+      el.className = 'badge ' + (s.running ? 'online' : 'offline');
+      el.innerHTML = `<span class="dot"></span>${s.running ? 'ONLINE' : 'OFFLINE'}`;
+    };
+    setBadge('sideStatus'); setBadge('dashBadge');
+    document.getElementById('defaultPwBanner').style.display = c.usingDefaultAdminPassword ? 'flex' : 'none';
+    document.getElementById('statPlayers').textContent = `${s.playersOnline || 0} / ${c.maxPlayers || 20}`;
+    document.getElementById('navPlayersPill').textContent = s.playersOnline || 0;
+    document.getElementById('statPeers').textContent = `Tailscale peers online: ${h.tailscalePeersOnline || 0}`;
+    document.getElementById('statSrvRam').textContent = s.running ? `${s.ramMB} MB` : '—';
+    document.getElementById('statSrvPid').textContent = s.running ? `PID ${s.pid}` : 'Not running';
+    document.getElementById('statUptime').textContent = s.running ? (s.uptime || 'Starting') : '—';
+    document.getElementById('statPriority').textContent = s.running ? `Priority: ${s.priority || 'Normal'}` : '—';
+    if (s.priority) document.getElementById('prioritySelect').value = s.priority;
+    document.getElementById('statHostRam').textContent = `${h.ramFreeGB} GB`;
+    document.getElementById('statDisk').textContent = `C: ${h.diskFreeGB} GB free`;
+
+    document.getElementById('btnStart').disabled = s.running;
+    document.getElementById('btnUpdate').disabled = s.running;
+    document.getElementById('btnStop').disabled = !s.running;
+    document.getElementById('btnRestart').disabled = !s.running;
+    document.getElementById('btnSaveWorld').disabled = !s.running;
+    if (!s.running) document.getElementById('btnForceStop').style.display = 'none';
+
+    const qPort = c.queryPort || '27015';
+    document.getElementById('connLocalHost').textContent = `127.0.0.1:${qPort}`;
+    document.getElementById('connLan').textContent = h.localIp ? `${h.localIp}:${qPort}` : '—';
+    if (h.tailscaleIp) {
+      document.getElementById('connTailscale').textContent = `${h.tailscaleIp}:${qPort}`;
+      document.getElementById('connSteamLink').textContent = `steam://connect/${h.tailscaleIp}:${qPort}`;
+    } else {
+      document.getElementById('connTailscale').textContent = h.tailscaleInstalled ? 'Not signed in' : 'Tailscale not installed';
+      document.getElementById('connSteamLink').textContent = '—';
+    }
+
+    const ub = document.getElementById('dashUpdateBadge');
+    const up = document.getElementById('navUpdatesPill');
+    if (u) {
+      const hasUpd = u.serverUpdateAvailable || u.modUpdatesCount > 0;
+      ub.style.display = 'inline-flex';
+      ub.className = 'badge ' + (hasUpd ? 'warn' : 'online');
+      ub.innerHTML = `<span class="dot"></span>${hasUpd ? 'UPDATE AVAILABLE' : 'UP TO DATE'}`;
+      up.style.display = hasUpd ? 'inline-block' : 'none';
+      up.textContent = (u.serverUpdateAvailable ? 1 : 0) + (u.modUpdatesCount || 0);
+    }
+  } catch (e) { }
+}
+
+document.getElementById('btnStart').onclick = async () => {
+  const { data } = await api('/api/server/start', 'POST');
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  setTimeout(refreshStatus, 2500);
+};
+document.getElementById('btnSaveWorld').onclick = () => sendRcon('SaveWorld');
+document.getElementById('btnStop').onclick = async () => {
+  toast('Saving world and shutting down via RCON...', 'warn');
+  const { data } = await api('/api/server/stop', 'POST', { force: false });
+  if (data.ok) { toast(data.message, 'ok'); document.getElementById('btnForceStop').style.display = 'none'; }
+  else { toast(data.error, 'err'); if (data.rconFailed) document.getElementById('btnForceStop').style.display = 'inline-block'; }
+  setTimeout(refreshStatus, 2500);
+};
+document.getElementById('btnRestart').onclick = async () => {
+  const bf = document.getElementById('restartBackupFirst').checked;
+  if (!confirm(`Gracefully restart the server?${bf ? ' (Will SaveWorld + create a backup first.)' : ' (Will SaveWorld first.)'}`)) return;
+  toast('Broadcasting restart & saving world...', 'warn');
+  const { data } = await api('/api/server/restart', 'POST', { backupFirst: bf });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  setTimeout(refreshStatus, 2500);
+};
+document.getElementById('btnForceStop').onclick = async () => {
+  if (!confirm('Force stop kills ShooterGameServer.exe immediately and may lose unsaved progress. Continue?')) return;
+  const { data } = await api('/api/server/stop', 'POST', { force: true });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  document.getElementById('btnForceStop').style.display = 'none';
+  setTimeout(refreshStatus, 1500);
+};
+document.getElementById('btnUpdate').onclick = async () => {
+  const { data } = await api('/api/server/update', 'POST');
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+};
+document.getElementById('btnDashBackup').onclick = () => createBackup();
+document.getElementById('btnShutdownUi').onclick = async () => {
+  if (!confirm('Stop the Manager UI? Your ARK server will keep running untouched.')) return;
+  await api('/api/manager/shutdown', 'POST');
+  document.body.innerHTML = '<div style="margin:auto;text-align:center;padding:60px;"><h2>Manager UI stopped</h2><p style="color:#8e97ad;">Run open-manager.bat anytime to reopen it. Your ARK server was not touched.</p></div>';
+};
+async function setPriority() {
+  const p = document.getElementById('prioritySelect').value;
+  const { data } = await api('/api/server/priority', 'POST', { priority: p });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  refreshStatus(); loadPortalSync();
+}
+
+// --- PLAYERS ---
+async function loadPlayers() {
+  const { data } = await api('/api/players');
+  if (!data.ok) return;
+  document.getElementById('playersRconState').textContent = data.rconOnline ? '(Live via RCON)' : '(Server offline or RCON unreachable)';
+  const online = asArr(data.online);
+  const tbody = document.getElementById('onlinePlayersBody');
+  if (online.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="muted">${data.rconOnline ? 'No players online right now.' : 'Start the server to view online players.'}</td></tr>`;
+  } else {
+    tbody.innerHTML = online.map(p => `
+      <tr>
+        <td class="muted">${p.index}</td>
+        <td><a href="${p.profileUrl}" target="_blank" rel="noopener">${p.name}</a></td>
+        <td class="mono">${p.steamId}</td>
+        <td><div class="btn-row">
+          <button class="btn btn-sm btn-primary" onclick="whisperPlayer('${p.steamId}','${p.name.replace(/'/g,"\\'")}')">Message</button>
+          <button class="btn btn-sm btn-amber" onclick="playerAction('kick','${p.steamId}','${p.name.replace(/'/g,"\\'")}')">Kick</button>
+          <button class="btn btn-sm btn-red" onclick="playerAction('ban','${p.steamId}','${p.name.replace(/'/g,"\\'")}')">Ban</button>
+        </div></td>
+      </tr>`).join('');
+  }
+  const renderList = (boxId, arr, rmAction, rmLabel) => {
+    const el = document.getElementById(boxId);
+    const list = asArr(arr);
+    if (list.length === 0) { el.innerHTML = '<span class="muted" style="font-size:12px;">Empty</span>'; return; }
+    el.innerHTML = list.map(id => `<div class="check-row"><a class="mono" style="font-size:12px;" href="https://steamcommunity.com/profiles/${id}" target="_blank" rel="noopener">${id}</a><button class="btn btn-sm" onclick="directListRemove('${rmAction}','${id}')">${rmLabel}</button></div>`).join('');
+  };
+  renderList('banListBox', data.banned, 'unban', 'Unban');
+  renderList('wlListBox', data.whitelist, 'whitelist_remove', 'Remove');
+  renderList('admListBox', data.admins, 'admin_remove', 'Remove');
+}
+async function whisperPlayer(steamId, name) {
+  const msg = prompt(`Send private message to ${name}:`);
+  if (!msg) return;
+  const { data } = await api('/api/players/action', 'POST', { action: 'chat', steamId, message: msg });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+}
+async function playerAction(action, steamId, name) {
+  if (!confirm(`${action.toUpperCase()} player ${name} (${steamId})?`)) return;
+  const { data } = await api('/api/players/action', 'POST', { action, steamId });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  loadPlayers();
+}
+async function listAction(action, inputId) {
+  const inp = document.getElementById(inputId);
+  const sid = inp.value.trim();
+  const { data } = await api('/api/players/action', 'POST', { action, steamId: sid });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  if (data.ok) inp.value = '';
+  loadPlayers();
+}
+async function directListRemove(action, sid) {
+  const { data } = await api('/api/players/action', 'POST', { action, steamId: sid });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  loadPlayers();
+}
+
+// --- SHARED RATES LOADER + HEATMAP + DODODEX + RESOURCE CODEX + CLOUD SYNC ---
+let hmMode = 'creatures', hmFilter = 'all', hmSelectedId = null, hmBound = false, hmHover = null;
+let dodoInited = false;
+
+async function ensureLiveRates() {
+  try {
+    const { data } = await api('/api/rates');
+    if (data.ok) {
+      cachedRates = Object.assign({}, cachedRates, data.gus || {}, data.game || {});
+    }
+  } catch (e) { }
+  const b = document.getElementById('dodoRateBanner');
+  if (b) {
+    b.textContent = `Synced live with your server: ${cachedRates.TamingSpeedMultiplier || 4}x Taming • ${cachedRates.EggHatchSpeedMultiplier || 8}x Hatch • ${cachedRates.BabyMatureSpeedMultiplier || 8}x Mature`;
+  }
+}
+
+async function initHeatmap() {
+  await ensureLiveRates();
+  if (!hmBound) {
+    hmBound = true;
+    const canvas = document.getElementById('heatmapCanvas');
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      const lon = ((e.clientX - rect.left) / rect.width) * 100;
+      const lat = ((e.clientY - rect.top) / rect.height) * 100;
+      hmHover = { lat, lon };
+      let biomeName = 'Open Ocean';
+      for (const b of Object.values(D.BIOMES)) {
+        if (b.pts.length >= 3 && pointInPoly(lon, lat, b.pts)) { biomeName = b.label; break; }
+      }
+      document.getElementById('hmHoverReadout').textContent = `Lat ${lat.toFixed(1)} / Lon ${lon.toFixed(1)} — ${biomeName}`;
+      drawHeatmap();
+    });
+    canvas.addEventListener('mouseleave', () => {
+      hmHover = null;
+      document.getElementById('hmHoverReadout').textContent = 'Hover map for Lat / Lon & biome';
+      drawHeatmap();
+    });
+  }
+  renderHeatmapFilters();
+  renderHeatmapList();
+  drawHeatmap();
+}
+
+function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+function setHeatmapMode(mode) {
+  hmMode = mode; hmFilter = 'all'; hmSelectedId = null;
+  document.getElementById('hmModeCreatures').className = 'btn btn-sm ' + (mode === 'creatures' ? 'btn-primary' : '');
+  document.getElementById('hmModeResources').className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
+  document.getElementById('hmSelectionInfo').innerHTML = '<div class="muted" style="font-size:12px;">Click any item on the right to see biomes, instant Lv 150 taming stats, and linked resources.</div>';
+  renderHeatmapFilters(); renderHeatmapList(); drawHeatmap();
+}
+
+function renderHeatmapFilters() {
+  const filters = hmMode === 'creatures'
+    ? [['all','All'],['dlc','Added DLC'],['native','Caballus Native'],['rare','Rare / Apex']]
+    : [['all','All'],['map','Map Nodes'],['drop','Custom Drops'],['craft','Crafted']];
+  document.getElementById('hmFilters').innerHTML = filters.map(([k, lbl]) =>
+    `<span class="chip" style="${hmFilter===k?'border-color:var(--accent);color:var(--accent);':''}" onclick="hmFilter='${k}';renderHeatmapFilters();renderHeatmapList();">${lbl}</span>`
+  ).join('');
+}
+
+function renderHeatmapList() {
+  const q = (document.getElementById('hmSearch').value || '').trim().toLowerCase();
+  const base = hmMode === 'creatures' ? D.CREATURES : D.RESOURCES;
+  const items = base.filter(it => {
+    if (q && !it.name.toLowerCase().includes(q) && !(it.note || it.whereToGet || '').toLowerCase().includes(q)) return false;
+    if (hmMode === 'creatures') {
+      if (hmFilter === 'dlc' && it.source !== 'dlc') return false;
+      if (hmFilter === 'native' && it.source !== 'native') return false;
+      if (hmFilter === 'rare' && !it.rare) return false;
+    } else {
+      if (hmFilter !== 'all' && it.category !== hmFilter) return false;
+    }
+    return true;
+  });
+  const el = document.getElementById('hmList');
+  if (items.length === 0) { el.innerHTML = '<div class="muted" style="font-size:12px;padding:8px;">No matches.</div>'; return; }
+  el.innerHTML = items.map(it => {
+    const sel = it.id === hmSelectedId;
+    const tag = hmMode === 'creatures' ? (it.rarity || '') : it.category;
+    const tagCls = (it.rare || it.category === 'drop') ? 'warn' : 'ok';
+    return `<div onclick="selectHmItem('${it.id}')" style="cursor:pointer;padding:9px 11px;border-radius:8px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'rgba(56,189,248,0.14)':'#12151e'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <span style="font-weight:600;font-size:13px;">${it.name}</span>
+      <span class="nav-pill ${tagCls}">${tag}</span>
+    </div>`;
+  }).join('');
+}
+
+function selectHmItem(id) {
+  hmSelectedId = id;
+  const info = document.getElementById('hmSelectionInfo');
+  if (hmMode === 'creatures') {
+    const c = D.getCreatureById(id);
+    if (!c) return;
+    const zLabels = c.zones.map(z => D.BIOMES[z] ? D.BIOMES[z].label : z).join(', ');
+    const tames = D.calcTame(c, 150, cachedRates);
+    const best = tames[0];
+    const ko = D.calcKO(c, 150, 100);
+    const bestW = ko ? (ko.weapons.find(w => w.id === 'tranq_dart') || ko.weapons[0]) : null;
+    const dropLinks = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${r.name}</span>` : ''; }).join('');
+    info.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+        <strong style="font-size:16px;">${c.name}</strong>
+        <button class="btn btn-primary btn-sm" onclick="jumpToDododex('${c.id}')">Open Full Dododex Calculator</button>
+      </div>
+      <div style="font-size:12px;color:var(--accent);margin-bottom:5px;">Zones: ${zLabels}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${c.note}</div>
+      ${best ? `<div style="font-size:12px;background:#1a1e2a;border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+        <strong>Lv 150 Quick Tame (${cachedRates.TamingSpeedMultiplier||4}x):</strong> ${best.qty}x ${best.name} &bull; ${best.timeStr}${best.narcotics ? ` &bull; ${best.narcotics} Narcotics` : ''}${bestW ? ` &bull; ${bestW.bodyShots} ${bestW.ammo}s (100%)` : ''}
+      </div>` : (c.tameSteps ? `<div style="font-size:12px;background:#1a1e2a;border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><strong>Method:</strong> ${c.tameSteps}</div>` : '')}
+      ${dropLinks ? `<div class="chip-list" style="margin-top:8px;"><span class="muted" style="font-size:11px;align-self:center;">Drops:</span>${dropLinks}</div>` : ''}
+    `;
+  } else {
+    const r = D.getResourceById(id);
+    if (!r) return;
+    const zLabels = r.zones.map(z => D.BIOMES[z] ? D.BIOMES[z].label : z).join(', ');
+    const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    info.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <strong style="font-size:16px;">${r.name}</strong>
+        <button class="btn btn-sm" onclick="switchTab('codex')">Open Resource Codex</button>
+      </div>
+      <div style="font-size:12px;color:var(--accent);margin-bottom:4px;">Zones: ${zLabels}</div>
+      <div style="font-size:12px;margin-bottom:4px;">${r.whereToGet}</div>
+      <div style="font-size:12px;color:var(--muted);">${r.tip}</div>
+      ${dLinks ? `<div class="chip-list" style="margin-top:6px;"><span class="muted" style="font-size:11px;align-self:center;">Dropped by:</span>${dLinks}</div>` : ''}
+      ${hLinks ? `<div class="chip-list" style="margin-top:6px;"><span class="muted" style="font-size:11px;align-self:center;">Harvesters:</span>${hLinks}</div>` : ''}
+    `;
+  }
+  renderHeatmapList(); drawHeatmap();
+}
+
+function jumpToHeatmap(mode, id) {
+  switchTab('heatmap');
+  hmMode = mode; hmFilter = 'all';
+  document.getElementById('hmModeCreatures').className = 'btn btn-sm ' + (mode === 'creatures' ? 'btn-primary' : '');
+  document.getElementById('hmModeResources').className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
+  renderHeatmapFilters();
+  selectHmItem(id);
+}
+function jumpToDododex(cid) {
+  switchTab('dododex');
+  setTimeout(() => {
+    const sel = document.getElementById('dodoCreature');
+    if (sel) { sel.value = cid; renderDododex(); }
+  }, 30);
+}
+function jumpToResource(rid) {
+  jumpToHeatmap('resources', rid);
+}
+
+function drawHeatmap() {
+  const canvas = document.getElementById('heatmapCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createRadialGradient(W*0.5, H*0.5, W*0.1, W*0.5, H*0.5, W*0.7);
+  bg.addColorStop(0, '#164264'); bg.addColorStop(1, '#0b1e30');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  ['steppe','grassland','redwoods','swamp','snow','mountain','desert','obsidian','ab_grotto','redwood_w'].forEach(k => {
+    const b = D.BIOMES[k]; if (!b || b.pts.length < 3) return;
+    ctx.beginPath();
+    b.pts.forEach(([x,y], i) => i===0 ? ctx.moveTo(x/100*W, y/100*H) : ctx.lineTo(x/100*W, y/100*H));
+    ctx.closePath();
+    ctx.fillStyle = b.color;
+    ctx.globalAlpha = k === 'ab_grotto' ? 0.55 : 0.92;
+    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = k === 'ab_grotto' ? '#38bdf8' : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = k === 'ab_grotto' ? 1.5 : 1;
+    if (k === 'ab_grotto') ctx.setLineDash([4,4]);
+    ctx.stroke(); ctx.setLineDash([]);
+  });
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 1;
+  ctx.font = '10px Consolas, monospace'; ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  for (let i = 10; i < 100; i += 10) {
+    const p = i / 100 * W;
+    ctx.beginPath(); ctx.moveTo(p,0); ctx.lineTo(p,H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,p); ctx.lineTo(W,p); ctx.stroke();
+    ctx.fillText(String(i), p+3, 12); ctx.fillText(String(i), 3, p-3);
+  }
+  const labels = [['SNOW',20,22],['REDWOODS',34,34],['MOUNTAINS',34,54],['OBSIDIAN',26,78],['GRASSLANDS',66,30],['STEPPE',83,36],['SWAMP',65,53],['DESERT',67,75],['AB GROTTO',51,43]];
+  ctx.font = 'bold 11px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+  labels.forEach(([t,lat,lon]) => { ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillText(t,lon/100*W+1,lat/100*H+1); ctx.fillStyle='rgba(255,255,255,0.75)'; ctx.fillText(t,lon/100*W,lat/100*H); });
+  ctx.textAlign = 'left';
+
+  const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelectedId);
+  if (sel) {
+    sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => {
+      const cx = bl.lon/100*W, cy = bl.lat/100*H, rad = bl.r/100*W;
+      const g = ctx.createRadialGradient(cx,cy,2,cx,cy,rad);
+      g.addColorStop(0,`rgba(239,68,68,${0.82*bl.w})`); g.addColorStop(0.35,`rgba(250,204,21,${0.62*bl.w})`);
+      g.addColorStop(0.7,`rgba(56,189,248,${0.32*bl.w})`); g.addColorStop(1,'rgba(56,189,248,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
+    }));
+  }
+  if (document.getElementById('hmShowPins').checked) {
+    D.PINS.forEach(p => {
+      const px = p.lon/100*W, py = p.lat/100*H;
+      ctx.beginPath(); ctx.arc(px,py,5,0,Math.PI*2); ctx.fillStyle=p.color; ctx.fill();
+      ctx.strokeStyle='#0a0d12'; ctx.lineWidth=1.5; ctx.stroke();
+      ctx.font='10px Segoe UI, sans-serif'; ctx.fillStyle='rgba(0,0,0,0.75)'; ctx.fillText(p.name,px+8,py+4);
+      ctx.fillStyle='#fff'; ctx.fillText(p.name,px+7,py+3);
+    });
+  }
+  if (hmHover) {
+    const hx = hmHover.lon/100*W, hy = hmHover.lat/100*H;
+    ctx.strokeStyle='rgba(255,255,255,0.4)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(hx,0); ctx.lineTo(hx,H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,hy); ctx.lineTo(W,hy); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+async function initDododex() {
+  await ensureLiveRates();
+  if (!dodoInited) {
+    dodoInited = true;
+    const sel = document.getElementById('dodoCreature');
+    const sorted = [...D.CREATURES].sort((a,b) => a.name.localeCompare(b.name));
+    sel.innerHTML = sorted.map(c => `<option value="${c.id}">${c.name} (${c.tameType.toUpperCase()})</option>`).join('');
+    sel.value = 'core_rex';
+  }
+  renderDododex();
+}
+function setDodoLvl(l) { document.getElementById('dodoLevel').value = l; renderDododex(); }
+function renderDododex() {
+  const sel = document.getElementById('dodoCreature');
+  if (!sel || !sel.value) return;
+  const c = D.getCreatureById(sel.value);
+  if (!c) return;
+  const lvl = Math.max(1, parseInt(document.getElementById('dodoLevel').value, 10) || 150);
+  const wDmg = Math.max(100, parseInt(document.getElementById('dodoWeaponDmg').value, 10) || 100);
+  const ko = D.calcKO(c, lvl, wDmg);
+  const tames = D.calcTame(c, lvl, cachedRates);
+  const breed = D.calcBreeding(c, cachedRates);
+  const zChips = c.zones.map(z => `<span class="nav-pill">${D.BIOMES[z]?.label || z}</span>`).join('');
+  const dropChips = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${r.name}</span>` : ''; }).join('');
+
+  let html = `<div class="card mb">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div>
+      <button class="btn btn-primary btn-sm" onclick="jumpToHeatmap('creatures','${c.id}')">Show on Heatmap</button>
+    </div>
+    <div class="chip-list mb">${zChips}<span class="nav-pill ok">Saddle: ${c.saddleLvl ? 'Lv ' + c.saddleLvl : 'None'}</span><span class="nav-pill ok">Hatch/Gest: ${breed.hatchStr}</span><span class="nav-pill ok">Mature: ${breed.matureStr}</span></div>
+    ${c.tameSteps ? `<div style="background:#12151e;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px;"><strong>Taming Method:</strong> ${c.tameSteps}</div>` : ''}
+    ${dropChips ? `<div class="chip-list" style="margin-top:10px;"><span class="muted" style="font-size:12px;align-self:center;">Bonus Drops:</span>${dropChips}</div>` : ''}
+  </div>`;
+
+  if (ko) {
+    html += `<div class="card mb">
+      <h3>Knockout Weapons (${wDmg}% Damage) &mdash; <span class="muted" style="font-weight:400;">Est. Torpor: ${ko.torpor.toLocaleString()} &bull; Est. HP: ${ko.estHp.toLocaleString()}</span></h3>
+      <table><thead><tr><th>Weapon / Ammo</th><th>Body Shots</th><th>Headshots</th><th>Est. Time</th><th>Kill Risk</th></tr></thead><tbody>
+      ${ko.weapons.map(w => `<tr>
+        <td>${w.name}</td>
+        <td class="mono">${w.bodyShots}</td>
+        <td class="mono">${w.headShots}${w.hsMult !== 1 ? ` (${w.hsMult}x)` : ''}</td>
+        <td>${D.formatDuration(w.koSec)}</td>
+        <td><span class="badge ${w.killRisk ? 'warn' : 'online'}">${w.killRisk ? 'HIGH (' + w.killPct + '% HP)' : w.killPct + '% HP'}</span></td>
+      </tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  if (tames.length) {
+    html += `<div class="card">
+      <h3>Food, Time &amp; Narcotics (at ${cachedRates.TamingSpeedMultiplier || 4}x Server Taming)</h3>
+      <table><thead><tr><th>Food</th><th>Qty</th><th>Est. Time</th><th>Narcotics</th><th>Narcoberries</th><th>Bio Toxin</th><th>+Bonus Lvls</th></tr></thead><tbody>
+      ${tames.map(t => `<tr>
+        <td>${t.resId ? `<a style="cursor:pointer;" onclick="jumpToResource('${t.resId}')">${t.name}</a>` : t.name}</td>
+        <td class="mono">${t.qty}</td>
+        <td>${t.timeStr}</td>
+        <td class="mono">${t.narcotics || '—'}</td>
+        <td class="mono">${t.narcoberries || '—'}</td>
+        <td class="mono">${t.biotoxin || '—'}</td>
+        <td><span class="nav-pill ok">+${t.bonusLvls}</span></td>
+      </tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  document.getElementById('dodoContent').innerHTML = html;
+}
+
+function initCodex() {
+  renderCodexFilters();
+  renderCodex();
+}
+function renderCodexFilters() {
+  const f = [['all','All'],['drop','Custom Creature Drops'],['map','Map Nodes'],['craft','Crafted']];
+  document.getElementById('codexFilters').innerHTML = f.map(([k,lbl]) =>
+    `<span class="chip" style="${codexFilter===k?'border-color:var(--accent);color:var(--accent);':''}" onclick="codexFilter='${k}';renderCodexFilters();renderCodex();">${lbl}</span>`
+  ).join('');
+}
+function renderCodex() {
+  const q = (document.getElementById('codexSearch').value || '').toLowerCase().trim();
+  const items = D.RESOURCES.filter(r => {
+    if (codexFilter !== 'all' && r.category !== codexFilter) return false;
+    if (q && !r.name.toLowerCase().includes(q) && !r.whereToGet.toLowerCase().includes(q) && !r.tip.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById('codexGrid').innerHTML = items.map(r => {
+    const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    return `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+        <strong>${r.name}</strong>
+        <button class="btn btn-sm" onclick="jumpToResource('${r.id}')">Heatmap</button>
+      </div>
+      <div style="font-size:12px;margin-bottom:6px;">${r.whereToGet}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${r.tip}</div>
+      ${dLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Drops from:</span>${dLinks}</div>` : ''}
+      ${hLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Harvesters:</span>${hLinks}</div>` : ''}
+      ${tLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Tames:</span>${tLinks}</div>` : ''}
+    </div>`;
+  }).join('') || '<div class="card"><span class="muted">No matching resources.</span></div>';
+}
+
+// --- CLOUD PLAYER PORTAL SYNC ---
+async function loadPortalSync() {
+  try {
+    const { data } = await api('/api/portal/sync');
+    if (!data.ok) return;
+    const s = data.settings || {};
+    document.getElementById('psEnabled').checked = !!s.enabled;
+    document.getElementById('psUrl').value = s.portalUrl || '';
+    document.getElementById('psServerId').value = s.serverId || 'myworld-caballus';
+    document.getElementById('psSecret').value = s.syncSecret || '';
+    const b = document.getElementById('portalSyncBadge');
+    const st = data.lastSyncStatus;
+    if (s.enabled && st === 'ok') { b.className = 'badge online'; b.innerHTML = '<span class="dot"></span>SYNCING'; }
+    else if (s.enabled && st === 'error') { b.className = 'badge offline'; b.innerHTML = '<span class="dot"></span>ERROR'; }
+    else if (s.enabled) { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>ENABLED'; }
+    else { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>OFF'; }
+    const line = document.getElementById('psStatusLine');
+    if (data.lastSyncAt) line.textContent = `Last sync: ${data.lastSyncAt} (${st}${data.lastSyncError ? ' - ' + data.lastSyncError : ''})`;
+    const dt = document.getElementById('dashPortalText');
+    const dl = document.getElementById('dashPortalLink');
+    if (dt) dt.textContent = s.portalUrl ? (s.enabled ? `Syncing to ${s.portalUrl}` : `Configured (${s.portalUrl}, paused)`) : 'Not deployed yet — see vercel-portal/README.md';
+    if (dl) { if (s.portalUrl) { dl.style.display = 'inline-block'; dl.href = s.portalUrl; } else { dl.style.display = 'none'; } }
+  } catch (e) { }
+}
+async function savePortalSync() {
+  const payload = {
+    enabled: document.getElementById('psEnabled').checked,
+    portalUrl: document.getElementById('psUrl').value.trim(),
+    serverId: document.getElementById('psServerId').value.trim(),
+    syncSecret: document.getElementById('psSecret').value.trim()
+  };
+  const { data } = await api('/api/portal/sync', 'POST', payload);
+  toast(data.ok ? (data.syncResult && !data.syncResult.ok ? 'Saved, but sync failed: ' + data.syncResult.error : data.message) : data.error, data.ok ? 'ok' : 'err');
+  loadPortalSync();
+}
+async function syncPortalNow() {
+  const { data } = await api('/api/portal/sync-now', 'POST');
+  toast(data.ok ? 'Synced to Vercel Portal!' : ('Sync error: ' + data.error), data.ok ? 'ok' : 'err');
+  loadPortalSync();
+}
+
+// --- UPDATES & AUTOMATION ---
+async function checkUpdates(cached = false) {
+  const btn = document.getElementById('btnCheckUpdates');
+  if (!cached) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  try {
+    const { data } = await api('/api/updates/check' + (cached ? '?cached=1' : ''));
+    if (!data.ok) return;
+    document.getElementById('updCheckedAt').textContent = 'Checked: ' + (data.checkedAt || '—');
+    const sv = data.server || {};
+    document.getElementById('updBranch').textContent = sv.branch || 'public';
+    document.getElementById('updInstalled').textContent = sv.installedBuild || 'Unknown';
+    document.getElementById('updLatest').textContent = sv.latestBuild || (sv.error || 'Unknown');
+    const sb = document.getElementById('updServerBadge');
+    sb.className = 'badge ' + (sv.updateAvailable ? 'warn' : (sv.latestBuild ? 'online' : 'offline'));
+    sb.innerHTML = `<span class="dot"></span>${sv.updateAvailable ? 'UPDATE AVAILABLE' : (sv.latestBuild ? 'UP TO DATE' : 'UNKNOWN')}`;
+
+    const mods = asArr(data.mods);
+    const tbody = document.getElementById('updModsBody');
+    if (mods.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">No Workshop mods configured.</td></tr>';
+    } else {
+      tbody.innerHTML = mods.map(m => `
+        <tr>
+          <td><a href="${m.url}" target="_blank" rel="noopener">${m.title}</a></td>
+          <td class="mono">${m.id}</td>
+          <td class="muted">${m.localUpdated}</td>
+          <td class="muted">${m.remoteUpdated}</td>
+          <td><span class="badge ${m.updateAvailable ? 'warn' : 'online'}"><span class="dot"></span>${m.updateAvailable ? 'Update' : 'Up to date'}</span></td>
+        </tr>`).join('');
+    }
+    refreshStatus(); loadPortalSync();
+  } finally {
+    btn.disabled = false; btn.textContent = 'Check Updates Now';
+  }
+}
+async function loadAutomation() {
+  const { data } = await api('/api/automation');
+  if (!data.ok) return;
+  document.getElementById('autoCheckHours').value = data.settings.autoCheckUpdatesHours ?? 6;
+  document.getElementById('autoCrashRestart').checked = !!data.settings.crashAutoRestart;
+}
+async function saveAutomation() {
+  const payload = {
+    autoCheckUpdatesHours: parseInt(document.getElementById('autoCheckHours').value, 10) || 0,
+    crashAutoRestart: document.getElementById('autoCrashRestart').checked
+  };
+  const { data } = await api('/api/automation', 'POST', payload);
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+}
+async function backupAndUpdate() {
+  await createBackup();
+  const { data } = await api('/api/server/update', 'POST');
+  toast(data.ok ? data.message : data.error + ' (Stop the server first, then click Update Server.)', data.ok ? 'ok' : 'warn');
+}
+
+// --- NETWORK & TAILSCALE ---
+async function loadNetwork() {
+  const { data } = await api('/api/network/tailscale');
+  if (!data.ok) return;
+  const chk = document.getElementById('netChecklist');
+  const row = (label, ok, detail) => `<div class="check-row"><span>${label}</span><span class="badge ${ok ? 'online' : 'warn'}"><span class="dot"></span>${detail}</span></div>`;
+  chk.innerHTML =
+    row('Tailscale Direct UDP 41641 Firewall', data.firewall41641, data.firewall41641 ? 'ALLOWED' : 'MISSING') +
+    row('Engine.ini Bandwidth Tuning (100k)', data.engineTuned, data.engineTuned ? 'ACTIVE (next boot)' : 'NOT SET') +
+    row('ShooterGameServer CPU Priority', data.serverPriority === 'High', data.serverPriority || 'OFFLINE');
+
+  const peers = asArr(data.peers);
+  const tbody = document.getElementById('peersBody');
+  if (peers.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="muted">No Tailscale peers found yet.</td></tr>';
+  } else {
+    tbody.innerHTML = peers.map(p => `
+      <tr>
+        <td>${p.hostName}</td>
+        <td class="mono">${p.ip}</td>
+        <td><span class="badge ${p.online ? 'online' : 'offline'}"><span class="dot"></span>${p.online ? 'Online' : 'Offline'}</span></td>
+        <td><span class="badge ${p.direct ? 'online' : 'warn'}"><span class="dot"></span>${p.direct ? 'Direct P2P' : ('Relayed: ' + (p.relay || 'DERP'))}</span></td>
+        <td><button class="btn btn-sm btn-primary" onclick="pingPeer('${p.ip}')" ${p.online ? '' : 'disabled'}>Ping</button></td>
+      </tr>`).join('');
+  }
+}
+async function pingPeer(ip) {
+  const out = document.getElementById('pingOutput');
+  out.textContent = `Running tailscale ping to ${ip}...`;
+  const { data } = await api('/api/network/ping', 'POST', { ip });
+  if (data.ok) {
+    out.textContent = `[Mode: ${data.mode.toUpperCase()}]\n${data.output}`;
+    toast(`Ping finished (${data.mode})`, data.mode === 'direct' ? 'ok' : 'warn');
+  } else {
+    out.textContent = 'Error: ' + data.error;
+    toast(data.error, 'err');
+  }
+}
+
+// --- RCON & LOGS ---
+async function sendRcon(cmd) {
+  const out = document.getElementById('rconOutput');
+  const time = new Date().toLocaleTimeString();
+  const { data } = await api('/api/rcon', 'POST', { command: cmd });
+  if (data.ok) {
+    out.textContent += `\n[${time}] > ${cmd}\n${(data.output || '(no output)').trim()}\n`;
+    toast('RCON sent: ' + cmd, 'ok');
+  } else {
+    out.textContent += `\n[${time}] > ${cmd}\n[ERROR] ${data.error}\n`;
+    toast('RCON error: ' + data.error, 'err');
+  }
+  out.scrollTop = out.scrollHeight;
+}
+function confirmDestroyDinos() { if (confirm('Run DestroyWildDinos?')) sendRcon('DestroyWildDinos'); }
+function sendBroadcast() { const i = document.getElementById('broadcastInput'); if (!i.value.trim()) return; sendRcon('Broadcast ' + i.value.trim()); i.value = ''; }
+function runCustomRcon() { const i = document.getElementById('rconInput'); if (!i.value.trim()) return; sendRcon(i.value.trim()); i.value = ''; }
+document.getElementById('rconInput').addEventListener('keydown', e => { if (e.key === 'Enter') runCustomRcon(); });
+document.getElementById('broadcastInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendBroadcast(); });
+async function loadLogs() {
+  const { data } = await api('/api/logs');
+  const out = document.getElementById('logOutput');
+  if (!data.ok) { out.textContent = 'Error: ' + data.error; return; }
+  document.getElementById('logFileName').textContent = data.file ? `(${data.file} • updated ${data.updated})` : '';
+  const lines = asArr(data.lines);
+  out.textContent = lines.length === 0 ? (data.note || '(log is empty)') : lines.join('\n');
+  out.scrollTop = out.scrollHeight;
+}
+
+// --- SETTINGS ---
+async function loadConfig() {
+  const { data } = await api('/api/config');
+  if (!data.ok) return;
+  Object.keys(data.config).forEach(k => { const el = document.getElementById('cfg_' + k); if (el) el.value = data.config[k] ?? ''; });
+}
+async function saveConfig() {
+  const keys = ['SESSION_NAME','MAP_NAME','MAP_MOD_ID','SERVER_PASSWORD','ADMIN_PASSWORD','MAX_PLAYERS','GAME_PORT','QUERY_PORT','ENABLE_RCON','RCON_PORT','USE_BATTLEYE','STEAM_BRANCH'];
+  const payload = {};
+  keys.forEach(k => { const el = document.getElementById('cfg_' + k); if (el) payload[k] = el.value.trim(); });
+  const { data } = await api('/api/config', 'POST', payload);
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  refreshStatus(); loadPortalSync();
+}
+
+// --- RATES ---
+const boolVal = v => String(v).toLowerCase() === 'true';
+async function loadRates() {
+  const { data } = await api('/api/rates');
+  if (!data.ok) return;
+  Object.entries(data.gus || {}).forEach(([k, v]) => { const el = document.getElementById('gus_' + k); if (!el) return; if (el.type === 'checkbox') el.checked = boolVal(v); else el.value = v; });
+  Object.entries(data.game || {}).forEach(([k, v]) => { const el = document.getElementById('game_' + k); if (!el) return; if (el.type === 'checkbox') el.checked = boolVal(v); else el.value = v; });
+}
+function applyPreset(name) {
+  const presets = {
+    sweet: { gus: { XPMultiplier: 2.0, HarvestAmountMultiplier: 2.5, TamingSpeedMultiplier: 4.0, SupplyCrateLootQualityMultiplier: 1.3, FishingLootQualityMultiplier: 1.3, ResourcesRespawnPeriodMultiplier: 0.6, DayCycleSpeedScale: 0.8, NightTimeSpeedScale: 1.75, PlayerCharacterFoodDrainMultiplier: 0.85, PlayerCharacterWaterDrainMultiplier: 0.85, GlobalSpoilingTimeMultiplier: 1.5, GlobalCorpseDecompositionTimeMultiplier: 3.0, bAllowFlyerSpeedLeveling: false }, game: { EggHatchSpeedMultiplier: 8.0, BabyMatureSpeedMultiplier: 8.0, MatingIntervalMultiplier: 0.15, MatingSpeedMultiplier: 2.5, BabyCuddleIntervalMultiplier: 0.2, BabyImprintAmountMultiplier: 1.5, BabyFoodConsumptionSpeedMultiplier: 0.6, 'PerLevelStatsMultiplier_Player[7]': 1.5, 'PerLevelStatsMultiplier_Player[11]': 1.5, 'PerLevelStatsMultiplier_DinoTamed[7]': 1.5 } },
+    casual: { gus: { XPMultiplier: 4.0, HarvestAmountMultiplier: 4.0, TamingSpeedMultiplier: 8.0, SupplyCrateLootQualityMultiplier: 2.0, FishingLootQualityMultiplier: 2.0, ResourcesRespawnPeriodMultiplier: 0.4, DayCycleSpeedScale: 0.7, NightTimeSpeedScale: 2.5, PlayerCharacterFoodDrainMultiplier: 0.6, PlayerCharacterWaterDrainMultiplier: 0.6, GlobalSpoilingTimeMultiplier: 2.5, GlobalCorpseDecompositionTimeMultiplier: 5.0, bAllowFlyerSpeedLeveling: true }, game: { EggHatchSpeedMultiplier: 15.0, BabyMatureSpeedMultiplier: 15.0, MatingIntervalMultiplier: 0.05, MatingSpeedMultiplier: 4.0, BabyCuddleIntervalMultiplier: 0.1, BabyImprintAmountMultiplier: 3.0, BabyFoodConsumptionSpeedMultiplier: 0.4, 'PerLevelStatsMultiplier_Player[7]': 3.0, 'PerLevelStatsMultiplier_Player[11]': 2.0, 'PerLevelStatsMultiplier_DinoTamed[7]': 2.5 } },
+    vanilla: { gus: { XPMultiplier: 1.0, HarvestAmountMultiplier: 1.5, TamingSpeedMultiplier: 2.0, SupplyCrateLootQualityMultiplier: 1.0, FishingLootQualityMultiplier: 1.0, ResourcesRespawnPeriodMultiplier: 0.85, DayCycleSpeedScale: 1.0, NightTimeSpeedScale: 1.0, PlayerCharacterFoodDrainMultiplier: 1.0, PlayerCharacterWaterDrainMultiplier: 1.0, GlobalSpoilingTimeMultiplier: 1.0, GlobalCorpseDecompositionTimeMultiplier: 1.5, bAllowFlyerSpeedLeveling: false }, game: { EggHatchSpeedMultiplier: 3.0, BabyMatureSpeedMultiplier: 3.0, MatingIntervalMultiplier: 0.5, MatingSpeedMultiplier: 1.5, BabyCuddleIntervalMultiplier: 0.5, BabyImprintAmountMultiplier: 1.0, BabyFoodConsumptionSpeedMultiplier: 1.0, 'PerLevelStatsMultiplier_Player[7]': 1.0, 'PerLevelStatsMultiplier_Player[11]': 1.0, 'PerLevelStatsMultiplier_DinoTamed[7]': 1.0 } }
+  };
+  const p = presets[name];
+  Object.entries(p.gus).forEach(([k, v]) => { const el = document.getElementById('gus_' + k); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; });
+  Object.entries(p.game).forEach(([k, v]) => { const el = document.getElementById('game_' + k); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; });
+  toast('Loaded "' + name + '" preset (click Save Rates)', 'warn');
+}
+async function saveRates() {
+  const gus = {}, game = {};
+  document.querySelectorAll('[id^="gus_"]').forEach(el => { gus[el.id.slice(4)] = el.type === 'checkbox' ? (el.checked ? 'True' : 'False') : el.value; });
+  document.querySelectorAll('[id^="game_"]').forEach(el => { game[el.id.slice(5)] = el.type === 'checkbox' ? (el.checked ? 'true' : 'false') : el.value; });
+  game['bAllowUnlimitedRespecs'] = document.getElementById('gus_AllowUnlimitedRespecs').checked ? 'true' : 'false';
+  const { data } = await api('/api/rates', 'POST', { gus, game });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+}
+
+// --- MODS ---
+function extractModId(input) { const s = (input || '').trim(); const m = s.match(/[?&]id=(\d+)/); return m ? m[1] : s.replace(/[^\d]/g, ''); }
+async function loadMods() {
+  const { data } = await api('/api/mods');
+  if (!data.ok) return;
+  knownMap = {};
+  const catalog = asArr(data.knownCatalog);
+  catalog.forEach(c => knownMap[c.id] = c.name);
+  currentMods = asArr(data.mods).map(m => ({ id: m.id, name: m.name || knownMap[m.id] || ('Workshop Mod ' + m.id) }));
+  document.getElementById('modMapInput').value = data.mapMod ? data.mapMod.id : '';
+  document.getElementById('modMapLabel').textContent = data.mapMod ? data.mapMod.name : '(Official map)';
+  const banner = document.getElementById('modSyncBanner');
+  banner.style.display = 'flex';
+  banner.className = 'alert ' + (data.inSync ? 'ok' : 'warn');
+  banner.innerHTML = data.inSync ? '<span>All 3 config files are in sync.</span>' : '<span>Mod lists differ across config files — click <strong>Save &amp; Sync All 3 Configs</strong>.</span>';
+  document.getElementById('quickAddMods').innerHTML = catalog.filter(c => !currentMods.some(m => m.id === c.id)).map(c => `<span class="chip" onclick="quickAddMod('${c.id}','${c.name.replace(/'/g,"\\'")}')">+ ${c.name}</span>`).join('');
+  renderModsTable();
+}
+function renderModsTable() {
+  const tbody = document.getElementById('modsTableBody');
+  if (currentMods.length === 0) { tbody.innerHTML = '<tr><td colspan="4" class="muted">No extra mods.</td></tr>'; return; }
+  tbody.innerHTML = currentMods.map((m, i) => `<tr><td class="muted">${i+1}</td><td><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.id}" target="_blank" rel="noopener">${m.name}</a></td><td class="mono">${m.id}</td><td><div class="btn-row"><button class="btn btn-sm" onclick="moveMod(${i},-1)" ${i===0?'disabled':''}>&uarr;</button><button class="btn btn-sm" onclick="moveMod(${i},1)" ${i===currentMods.length-1?'disabled':''}>&darr;</button><button class="btn btn-sm btn-red" onclick="removeMod(${i})">Remove</button></div></td></tr>`).join('');
+}
+function addModFromInput() { const inp = document.getElementById('newModInput'); const id = extractModId(inp.value); if (!id) return toast('Enter valid ID/URL', 'err'); if (currentMods.some(m => m.id === id)) return toast('Already added', 'warn'); currentMods.push({ id, name: knownMap[id] || ('Workshop Mod ' + id) }); inp.value = ''; renderModsTable(); toast('Added ' + id + ' (click Save & Sync)', 'warn'); }
+function quickAddMod(id, name) { if (currentMods.some(m => m.id === id)) return; currentMods.push({ id, name }); renderModsTable(); toast('Added ' + name + ' (click Save & Sync)', 'warn'); }
+function moveMod(i, d) { const j = i + d; if (j < 0 || j >= currentMods.length) return; [currentMods[i], currentMods[j]] = [currentMods[j], currentMods[i]]; renderModsTable(); }
+function removeMod(i) { currentMods.splice(i, 1); renderModsTable(); }
+async function saveMods() { const { data } = await api('/api/mods', 'POST', { mapModId: extractModId(document.getElementById('modMapInput').value), mods: currentMods.map(m => m.id) }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadMods(); refreshStatus(); loadPortalSync(); }
+
+// --- BACKUPS ---
+async function loadBackupSchedule() {
+  const { data } = await api('/api/backups/schedule');
+  if (!data.ok) return;
+  const s = data.settings || {}, t = data.task || {};
+  document.getElementById('schedEnabled').checked = !!s.enabled;
+  document.getElementById('schedInterval').value = s.intervalHours ?? 2;
+  document.getElementById('schedKeep').value = s.keepCount ?? 12;
+  document.getElementById('schedOnlyRunning').checked = !!s.onlyIfRunning;
+  const badge = document.getElementById('schedBadge');
+  badge.className = 'badge ' + (s.enabled && t.exists ? 'online' : 'offline');
+  badge.innerHTML = `<span class="dot"></span>${s.enabled && t.exists ? 'ENABLED' : 'DISABLED'}`;
+  document.getElementById('schedNextRun').textContent = (s.enabled && t.nextRunTime) ? t.nextRunTime : '—';
+  document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
+}
+async function saveBackupSchedule() {
+  const payload = { enabled: document.getElementById('schedEnabled').checked, intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2, keepCount: parseInt(document.getElementById('schedKeep').value, 10) || 12, onlyIfRunning: document.getElementById('schedOnlyRunning').checked };
+  const { data } = await api('/api/backups/schedule', 'POST', payload);
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  loadBackupSchedule();
+}
+async function loadBackups() {
+  loadBackupSchedule();
+  const { data } = await api('/api/backups');
+  if (!data.ok) return;
+  const list = asArr(data.backups);
+  const tbody = document.getElementById('backupsTableBody');
+  if (list.length === 0) { tbody.innerHTML = '<tr><td colspan="4" class="muted">No backups yet.</td></tr>'; return; }
+  tbody.innerHTML = list.map(b => `<tr><td class="mono">${b.name}</td><td>${b.sizeMB} MB</td><td class="muted">${b.created}</td><td><button class="btn btn-sm btn-red" onclick="deleteBackup('${b.name}')">Delete</button></td></tr>`).join('');
+}
+async function createBackup() { toast('Creating backup zip...', 'warn'); const { data } = await api('/api/backups/create', 'POST'); toast(data.ok ? `${data.message} (${data.sizeMB} MB)` : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
+async function deleteBackup(name) { if (!confirm('Delete backup ' + name + '?')) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
+async function openBackupsFolder() { await api('/api/backups/open-folder', 'POST'); }
+
+// --- RAW INI ---
+async function loadIni() {
+  const { data } = await api('/api/ini?file=' + document.getElementById('iniSelect').value);
+  if (!data.ok) return;
+  document.getElementById('iniPathLabel').textContent = data.path + ' (auto-creates .bak on save)';
+  document.getElementById('iniTextarea').value = data.content || '';
+}
+async function saveIni() {
+  const { data } = await api('/api/ini', 'POST', { file: document.getElementById('iniSelect').value, content: document.getElementById('iniTextarea').value });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+}
+
+refreshStatus(); loadPortalSync();
+setInterval(refreshStatus, 5000);
+setInterval(() => {
+  if (document.getElementById('tab-rcon').classList.contains('active') && document.getElementById('autoRefreshLog').checked) loadLogs();
+}, 5000);
+</script>
+</body>
+</html>

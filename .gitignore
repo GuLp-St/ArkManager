@@ -1,0 +1,24 @@
+# Local ARK server binaries, saves, and SteamCMD
+server/
+steamcmd/
+backups/
+steamcmd.zip
+
+# Personal configs, passwords, and runtime state
+config.bat
+manager/portal-sync.json
+manager/last-update-check.json
+*.bak
+*.log
+_dryrun_check.bat
+
+# Vercel / Node artifacts
+vercel-portal/node_modules/
+vercel-portal/.vercel/
+.env
+.env.*
+
+# OS / Editor noise
+Thumbs.db
+.DS_Store
+desktop.ini

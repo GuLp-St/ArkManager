@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARK Player Companion Portal</title>
+<style>
+  :root {
+    --bg: #0c0f15;
+    --sidebar: #121620;
+    --card: #181d29;
+    --card-2: #202737;
+    --border: #2a3246;
+    --text: #e8edf5;
+    --muted: #8e97ad;
+    --accent: #38bdf8;
+    --accent-2: #0284c7;
+    --green: #22c55e;
+    --green-bg: rgba(34, 197, 94, 0.14);
+    --red: #ef4444;
+    --red-bg: rgba(239, 68, 68, 0.14);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.14);
+    --purple: #c084fc;
+    --radius: 12px;
+    --mono: Consolas, "Cascadia Code", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); min-height: 100vh; font-size: 14px; }
+  .shell { display: flex; min-height: 100vh; }
+  .sidebar { width: 245px; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 20px 14px; flex-shrink: 0; position: sticky; top: 0; height: 100vh; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .brand-icon { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, #0ea5e9, #22c55e); display: grid; place-items: center; font-weight: 800; color: #0b1017; font-size: 14px; }
+  .brand-text h1 { margin: 0; font-size: 15px; font-weight: 700; }
+  .brand-text span { font-size: 11px; color: var(--muted); }
+  .nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .nav button { all: unset; cursor: pointer; padding: 9px 12px; border-radius: 8px; color: var(--muted); font-weight: 500; display: flex; align-items: center; justify-content: space-between; }
+  .nav button:hover { background: var(--card); color: var(--text); }
+  .nav button.active { background: rgba(56, 189, 248, 0.14); color: var(--accent); font-weight: 600; }
+  .main { flex: 1; padding: 24px 30px 48px; max-width: 1260px; overflow-y: auto; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; }
+  .page-header h2 { margin: 0; font-size: 22px; }
+  .page-header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .card h3 { margin: 0 0 12px; font-size: 14px; }
+  .grid { display: grid; gap: 14px; }
+  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .badge.online { background: var(--green-bg); color: var(--green); }
+  .badge.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .badge.offline { background: var(--red-bg); color: var(--red); }
+  .badge.offline .dot { background: var(--red); }
+  .badge.warn { background: var(--amber-bg); color: var(--amber); }
+  .badge.warn .dot { background: var(--amber); }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--card-2); color: var(--muted); font-weight: 600; }
+  .pill.ok { background: var(--green-bg); color: var(--green); }
+  .pill.warn { background: var(--amber-bg); color: var(--amber); }
+  .pill.info { background: rgba(56,189,248,0.14); color: var(--accent); }
+  button.btn { cursor: pointer; border: 1px solid var(--border); background: var(--card-2); color: var(--text); padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; font-family: inherit; }
+  button.btn:hover { background: #2c3347; }
+  button.btn-primary { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+  button.btn-primary:hover { background: #0369a1; }
+  button.btn-green { background: #16a34a; border-color: #22c55e; color: #fff; }
+  button.btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .copy-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #10141d; border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-family: var(--mono); font-size: 13px; margin-top: 5px; }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin-bottom: 4px; }
+  .stat-value { font-size: 21px; font-weight: 700; }
+  .stat-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { background: #10141d; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .chip:hover, .chip.active { border-color: var(--accent); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  a:hover { text-decoration: underline; }
+  .input { background: #10141d; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 11px; font-size: 13px; font-family: inherit; outline: none; }
+  .input:focus { border-color: var(--accent); }
+  .mb { margin-bottom: 16px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); }
+
+  /* Landing Screen */
+  #landingView { max-width: 960px; margin: 0 auto; padding: 50px 24px; }
+  .hero { text-align: center; margin-bottom: 34px; }
+  .hero h1 { font-size: 32px; margin: 0 0 8px; }
+  .hero p { color: var(--muted); margin: 0; font-size: 15px; }
+  .srv-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; cursor: pointer; transition: border-color 0.15s, transform 0.1s; display: flex; flex-direction: column; gap: 10px; }
+  .srv-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+
+  /* Password Modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.68); display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; width: 100%; max-width: 400px; }
+  .modal h3 { margin: 0 0 6px; font-size: 18px; }
+  .toast-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; }
+  .toast { padding: 10px 15px; border-radius: 10px; background: var(--card-2); border: 1px solid var(--border); font-size: 13px; }
+  .toast.ok { border-color: var(--green); color: #bbf7d0; }
+  .toast.err { border-color: var(--red); color: #fecaca; }
+
+  @media (max-width: 820px) {
+    .shell { flex-direction: column; }
+    .sidebar { width: 100%; height: auto; position: static; }
+    .nav { flex-direction: row; flex-wrap: wrap; }
+    .hm-grid { grid-template-columns: 1fr !important; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- MULTI-SERVER DIRECTORY LANDING -->
+  <div id="landingView">
+    <div class="hero">
+      <div class="brand-icon" style="width:52px;height:52px;margin:0 auto 14px;font-size:18px;border-radius:14px;">ARK</div>
+      <h1>ARK Player Companion Portal</h1>
+      <p>Pick an online server manager below &mdash; enter the in-game server password to view live status, mods, heatmap, Dododex calculator &amp; resource codex.</p>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <strong id="lobbyCount" class="muted">Loading servers...</strong>
+      <button class="btn btn-sm" onclick="loadDirectory()">Refresh</button>
+    </div>
+    <div class="grid grid-2" id="directoryGrid"></div>
+  </div>
+
+  <!-- PASSWORD MODAL -->
+  <div class="modal-bg" id="pwModal">
+    <div class="modal">
+      <h3 id="pwModalTitle">Join Server Portal</h3>
+      <p class="muted" style="margin:0 0 14px; font-size:13px;">Enter the <strong>in-game server password</strong> to unlock live info, join details, and tools for this server.</p>
+      <input id="pwInput" class="input" type="password" placeholder="Server password" style="width:100%; margin-bottom:10px;">
+      <div id="pwErr" style="color:var(--red); font-size:12px; margin-bottom:10px; display:none;"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="btn" onclick="closePwModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="submitUnlock()">Unlock Server</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AUTHENTICATED PLAYER PORTAL -->
+  <div class="shell" id="portalShell" style="display:none;">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">ARK</div>
+        <div class="brand-text">
+          <h1 id="sideServerName">MyWorld</h1>
+          <span id="sideMapName">Caballus_P</span>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="active" data-tab="overview">Server Overview</button>
+        <button data-tab="mods">Mods &amp; Workshop</button>
+        <button data-tab="heatmap">Map &amp; Heatmap</button>
+        <button data-tab="dododex">Dododex Calculator</button>
+        <button data-tab="codex">Resource Codex</button>
+      </nav>
+      <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; flex-direction:column; gap:8px;">
+        <span id="sideBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
+        <button class="btn btn-sm" onclick="switchToDirectory()">Switch Server</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- OVERVIEW -->
+      <section class="page active" id="tab-overview">
+        <div class="page-header">
+          <div>
+            <h2 id="ovName">MyWorld</h2>
+            <p id="ovSub">Map: Caballus_P</p>
+          </div>
+          <div class="btn-row">
+            <span id="ovBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
+            <button class="btn btn-sm" onclick="refreshActiveServer()">Refresh</button>
+          </div>
+        </div>
+
+        <div class="grid grid-4 mb">
+          <div class="card"><div class="stat-label">Players Online</div><div class="stat-value" id="ovPlayers">0 / 20</div><div class="stat-sub" id="ovManager">Manager synced</div></div>
+          <div class="card"><div class="stat-label">Rates</div><div class="stat-value" id="ovRatesMain" style="font-size:17px;">2x / 2.5x / 4x</div><div class="stat-sub">XP / Harvest / Taming</div></div>
+          <div class="card"><div class="stat-label">Breeding</div><div class="stat-value" id="ovBreedMain" style="font-size:17px;">8x / 8x</div><div class="stat-sub">Hatch / Mature</div></div>
+          <div class="card"><div class="stat-label">Uptime</div><div class="stat-value" id="ovUptime" style="font-size:18px;">—</div><div class="stat-sub" id="ovModsCount">0 mods</div></div>
+        </div>
+
+        <div class="grid grid-2 mb">
+          <div class="card">
+            <h3>How to Join</h3>
+            <div class="stat-label">Steam Favorites (Tailscale)</div>
+            <div class="copy-box"><span id="ovJoinHost">—</span><button class="btn btn-sm" onclick="copyText('ovJoinHost')">Copy</button></div>
+            <div class="stat-label" style="margin-top:12px;">One-Click Join Link (Win+R / Browser)</div>
+            <div class="copy-box"><span id="ovSteamUrl">—</span><button class="btn btn-sm" onclick="copyText('ovSteamUrl')">Copy</button></div>
+            <p class="muted" style="font-size:12px; margin:10px 0 0;">Make sure <strong>Tailscale</strong> is connected and you accepted the host's Share invite.</p>
+          </div>
+          <div class="card">
+            <h3>Online Players</h3>
+            <div id="ovPlayerList" class="chip-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Active Server Settings</h3>
+          <div class="grid grid-4" id="ovRateGrid"></div>
+        </div>
+      </section>
+
+      <!-- MODS -->
+      <section class="page" id="tab-mods">
+        <div class="page-header">
+          <div><h2>Mods &amp; Steam Workshop</h2><p>Subscribe to every mod below before joining to avoid timeouts.</p></div>
+        </div>
+        <div class="card">
+          <table>
+            <thead><tr><th style="width:50px;">#</th><th>Mod Name</th><th style="width:140px;">Workshop ID</th><th style="width:130px;">Action</th></tr></thead>
+            <tbody id="modsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- HEATMAP -->
+      <section class="page" id="tab-heatmap">
+        <div class="page-header">
+          <div><h2>Caballus Biome &amp; Thermal Heatmap</h2><p>Click any creature or resource for detailed taming calculator stats &amp; farming links.</p></div>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHmMode('creatures')">Creatures</button>
+            <button class="btn btn-sm" id="hmModeResources" onclick="setHmMode('resources')">Resources</button>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="hmPins" checked onchange="drawHeatmap()"> Caves &amp; Pins</label>
+          </div>
+        </div>
+        <div class="grid hm-grid" style="grid-template-columns: minmax(320px, 1.35fr) minmax(270px, 1fr); align-items:start;">
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12px;" class="muted">
+              <span id="hmHover">Hover map for Lat / Lon &amp; biome</span>
+              <span><span style="color:#60a5fa;">Low</span> &rarr; <span style="color:#facc15;">Med</span> &rarr; <span style="color:#ef4444;">High</span></span>
+            </div>
+            <div style="max-width:600px; margin:0 auto;">
+              <canvas id="heatmapCanvas" width="600" height="600" style="width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--border);background:#0b1d2e;cursor:crosshair;"></canvas>
+            </div>
+            <div id="hmDetail" class="card" style="margin-top:12px; background:#10141d; padding:14px;">
+              <div class="muted" style="font-size:12px;">Click a creature or resource on the right to highlight biomes, taming summary, and linked resources.</div>
+            </div>
+          </div>
+          <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+            <input id="hmSearch" class="input" placeholder="Search creature or resource..." oninput="renderHmList()">
+            <div class="chip-list" id="hmFilters" style="margin-top:0;"></div>
+            <div id="hmList" style="max-height:520px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DODODEX CALCULATOR -->
+      <section class="page" id="tab-dododex">
+        <div class="page-header">
+          <div><h2>Dododex Taming &amp; KO Calculator</h2><p id="dodoRateBanner">Auto-synced to server live rates!</p></div>
+        </div>
+        <div class="card mb">
+          <div class="grid grid-4">
+            <div style="grid-column: span 2;">
+              <div class="stat-label">Creature</div>
+              <select id="dodoCreature" class="input" style="width:100%;" onchange="renderDododex()"></select>
+            </div>
+            <div>
+              <div class="stat-label">Wild Level</div>
+              <div class="btn-row">
+                <input id="dodoLevel" class="input mono" type="number" min="1" max="500" value="150" style="width:90px;" oninput="renderDododex()">
+                <button class="btn btn-sm" onclick="setDodoLvl(50)">50</button>
+                <button class="btn btn-sm" onclick="setDodoLvl(100)">100</button>
+                <button class="btn btn-sm" onclick="setDodoLvl(150)">150</button>
+              </div>
+            </div>
+            <div>
+              <div class="stat-label">Weapon Damage %</div>
+              <input id="dodoWeaponDmg" class="input mono" type="number" min="100" max="755" value="100" style="width:100%;" oninput="renderDododex()">
+            </div>
+          </div>
+        </div>
+        <div id="dodoContent"></div>
+      </section>
+
+      <!-- RESOURCE CODEX -->
+      <section class="page" id="tab-codex">
+        <div class="page-header">
+          <div><h2>Giant Resource Codex</h2><p>Every map resource + custom Caballus creature drops, harvesters &amp; linked tames.</p></div>
+        </div>
+        <div class="card mb">
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <input id="codexSearch" class="input" placeholder="Search resource (Mutagel, Venom, Fungal Wood, Metal...)" style="flex:1; min-width:220px;" oninput="renderCodex()">
+            <div class="chip-list" id="codexFilters" style="margin-top:0;"></div>
+          </div>
+        </div>
+        <div class="grid grid-2" id="codexGrid"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+
+<script src="/ark-data.js"></script>
+<script>
+const D = window.ARK_DATA;
+let activeServer = null;
+let pendingUnlockId = null;
+let hmMode = 'creatures', hmFilter = 'all', hmSelId = null, hmHover = null;
+let codexFilter = 'all';
+
+function toast(msg, kind = 'ok') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  document.getElementById('toastWrap').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+function copyText(id) {
+  const txt = document.getElementById(id).textContent.trim();
+  if (!txt || txt === '—') return;
+  navigator.clipboard.writeText(txt).then(() => toast('Copied: ' + txt, 'ok'));
+}
+function timeAgo(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  return Math.floor(s / 3600) + 'h ago';
+}
+
+async function loadDirectory() {
+  const grid = document.getElementById('directoryGrid');
+  try {
+    const res = await fetch('/api/servers');
+    const data = await res.json();
+    const list = data.servers || [];
+    document.getElementById('lobbyCount').textContent = list.length + ' synced server(s)';
+    if (list.length === 0) {
+      grid.innerHTML = '<div class="card"><p class="muted">No server managers are synced yet. Ask the host to enable Cloud Sync in their Server Manager UI.</p></div>';
+      return;
+    }
+    grid.innerHTML = list.map(s => `
+      <div class="srv-card" onclick="selectDirectoryServer('${s.serverId}', ${s.hasPassword}, '${s.sessionName.replace(/'/g,"\\'")}')">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:18px;">${s.sessionName}</strong>
+          <span class="badge ${s.gameOnline ? 'online' : 'offline'}"><span class="dot"></span>${s.gameOnline ? 'SERVER ONLINE' : 'OFFLINE'}</span>
+        </div>
+        <div class="muted" style="font-size:13px;">Map: <strong>${s.mapName}</strong> &bull; ${s.modCount} mods &bull; ${s.hasPassword ? 'Password Required' : 'Public'}</div>
+        <div class="chip-list">
+          <span class="pill info">${s.playersOnline} / ${s.maxPlayers} players</span>
+          <span class="pill">${s.ratesSummary}</span>
+          <span class="pill ${s.managerOnline ? 'ok' : 'warn'}">${s.managerOnline ? 'Manager Live' : 'Last sync ' + timeAgo(s.pushedAt)}</span>
+        </div>
+      </div>`).join('');
+  } catch (e) {
+    document.getElementById('lobbyCount').textContent = 'Failed to load directory';
+  }
+}
+
+async function selectDirectoryServer(serverId, hasPassword, name) {
+  const savedTok = sessionStorage.getItem('ark_tok_' + serverId) || '';
+  try {
+    const res = await fetch('/api/server?id=' + encodeURIComponent(serverId), {
+      headers: savedTok ? { 'X-Portal-Token': savedTok } : {}
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.ok) { enterPortal(data.server); return; }
+    }
+  } catch (e) { }
+  if (!hasPassword) {
+    const res = await fetch('/api/unlock', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverId, password: '' }) });
+    const data = await res.json();
+    if (data.ok) { enterPortal(data.server); return; }
+  }
+  pendingUnlockId = serverId;
+  document.getElementById('pwModalTitle').textContent = 'Join ' + name;
+  document.getElementById('pwInput').value = '';
+  document.getElementById('pwErr').style.display = 'none';
+  document.getElementById('pwModal').classList.add('open');
+  setTimeout(() => document.getElementById('pwInput').focus(), 50);
+}
+function closePwModal() { document.getElementById('pwModal').classList.remove('open'); pendingUnlockId = null; }
+async function submitUnlock() {
+  if (!pendingUnlockId) return;
+  const pw = document.getElementById('pwInput').value;
+  const res = await fetch('/api/unlock', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverId: pendingUnlockId, password: pw }) });
+  const data = await res.json();
+  if (!data.ok) {
+    const err = document.getElementById('pwErr');
+    err.textContent = data.error || 'Incorrect password';
+    err.style.display = 'block';
+    return;
+  }
+  if (data.token) sessionStorage.setItem('ark_tok_' + pendingUnlockId, data.token);
+  closePwModal();
+  enterPortal(data.server);
+}
+document.getElementById('pwInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitUnlock(); });
+
+function enterPortal(srv) {
+  activeServer = srv;
+  sessionStorage.setItem('ark_active_server', srv.serverId);
+  document.getElementById('landingView').style.display = 'none';
+  document.getElementById('portalShell').style.display = 'flex';
+  populatePortal();
+  initHeatmapCanvas();
+  populateDodoSelect();
+  renderHmFilters();
+  renderHmList();
+  drawHeatmap();
+  renderDododex();
+  renderCodexFilters();
+  renderCodex();
+}
+
+function switchToDirectory() {
+  activeServer = null;
+  sessionStorage.removeItem('ark_active_server');
+  document.getElementById('portalShell').style.display = 'none';
+  document.getElementById('landingView').style.display = 'block';
+  loadDirectory();
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
+  if (tab === 'heatmap') drawHeatmap();
+}
+document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+function populatePortal() {
+  if (!activeServer) return;
+  const s = activeServer, r = s.rates || {};
+  document.getElementById('sideServerName').textContent = s.sessionName;
+  document.getElementById('sideMapName').textContent = s.mapName;
+  document.getElementById('ovName').textContent = s.sessionName;
+  document.getElementById('ovSub').textContent = `Map: ${s.mapName} • Last sync ${timeAgo(s.pushedAt)}`;
+
+  const setB = id => {
+    const el = document.getElementById(id);
+    el.className = 'badge ' + (s.gameOnline ? 'online' : 'offline');
+    el.innerHTML = `<span class="dot"></span>${s.gameOnline ? 'ONLINE' : 'OFFLINE'}`;
+  };
+  setB('sideBadge'); setB('ovBadge');
+
+  document.getElementById('ovPlayers').textContent = `${s.playersOnline} / ${s.maxPlayers}`;
+  document.getElementById('ovManager').textContent = s.managerOnline ? 'Manager live' : 'Manager offline (cached)';
+  document.getElementById('ovRatesMain').textContent = `${r.XPMultiplier || 1}x / ${r.HarvestAmountMultiplier || 1}x / ${r.TamingSpeedMultiplier || 1}x`;
+  document.getElementById('ovBreedMain').textContent = `${r.EggHatchSpeedMultiplier || 1}x / ${r.BabyMatureSpeedMultiplier || 1}x`;
+  document.getElementById('ovUptime').textContent = s.uptime || '—';
+  document.getElementById('ovModsCount').textContent = `${(s.mods || []).length} Workshop mods`;
+  document.getElementById('ovJoinHost').textContent = s.joinHost || '—';
+  document.getElementById('ovSteamUrl').textContent = s.steamConnectUrl || '—';
+
+  const pl = document.getElementById('ovPlayerList');
+  pl.innerHTML = (s.players || []).length
+    ? s.players.map(n => `<span class="pill ok">${n}</span>`).join('')
+    : '<span class="muted">No players online right now.</span>';
+
+  const nightMin = r.DayCycleSpeedScale && r.NightTimeSpeedScale
+    ? Math.max(0.5, (15 / parseFloat(r.DayCycleSpeedScale)) / parseFloat(r.NightTimeSpeedScale)).toFixed(1) + ' min'
+    : 'Default';
+  const cards = [
+    ['XP Rate', (r.XPMultiplier || 1) + 'x'],
+    ['Harvest Rate', (r.HarvestAmountMultiplier || 1) + 'x'],
+    ['Taming Speed', (r.TamingSpeedMultiplier || 1) + 'x'],
+    ['Max Wild Level', (parseFloat(r.OverrideOfficialDifficulty || 5) * 30).toFixed(0)],
+    ['Egg Hatch', (r.EggHatchSpeedMultiplier || 1) + 'x'],
+    ['Baby Mature', (r.BabyMatureSpeedMultiplier || 1) + 'x'],
+    ['Night Length', nightMin],
+    ['Gamma Command', String(r.DisablePvEGamma).toLowerCase() === 'false' ? 'Allowed' : 'Restricted']
+  ];
+  document.getElementById('ovRateGrid').innerHTML = cards.map(([k, v]) =>
+    `<div style="background:#10141d;border:1px solid var(--border);border-radius:8px;padding:10px 12px;"><div class="stat-label">${k}</div><div style="font-size:16px;font-weight:700;">${v}</div></div>`
+  ).join('');
+
+  document.getElementById('modsBody').innerHTML = (s.mods || []).map((m, i) =>
+    `<tr><td class="muted">${i+1}</td><td>${m.name}</td><td class="mono">${m.id}</td><td><a class="btn btn-sm" href="${m.url}" target="_blank" rel="noopener">Subscribe</a></td></tr>`
+  ).join('');
+
+  document.getElementById('dodoRateBanner').textContent =
+    `Synced live with ${s.sessionName}: ${r.TamingSpeedMultiplier || 4}x Taming • ${r.EggHatchSpeedMultiplier || 8}x Hatch • ${r.BabyMatureSpeedMultiplier || 8}x Mature`;
+}
+
+async function refreshActiveServer() {
+  if (!activeServer) return;
+  const tok = sessionStorage.getItem('ark_tok_' + activeServer.serverId) || '';
+  const res = await fetch('/api/server?id=' + encodeURIComponent(activeServer.serverId), {
+    headers: tok ? { 'X-Portal-Token': tok } : {}
+  });
+  if (res.ok) {
+    const data = await res.json();
+    if (data.ok) { activeServer = data.server; populatePortal(); }
+  }
+}
+
+// --- INTERACTIVE HEATMAP + LINKED DETAILS ---
+let hmCanvasBound = false;
+function initHeatmapCanvas() {
+  if (hmCanvasBound) return;
+  hmCanvasBound = true;
+  const canvas = document.getElementById('heatmapCanvas');
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const lon = ((e.clientX - rect.left) / rect.width) * 100;
+    const lat = ((e.clientY - rect.top) / rect.height) * 100;
+    hmHover = { lat, lon };
+    let bName = 'Open Ocean';
+    for (const b of Object.values(D.BIOMES)) {
+      if (b.pts.length >= 3 && pointInPoly(lon, lat, b.pts)) { bName = b.label; break; }
+    }
+    document.getElementById('hmHover').textContent = `Lat ${lat.toFixed(1)} / Lon ${lon.toFixed(1)} — ${bName}`;
+    drawHeatmap();
+  });
+  canvas.addEventListener('mouseleave', () => {
+    hmHover = null;
+    document.getElementById('hmHover').textContent = 'Hover map for Lat / Lon & biome';
+    drawHeatmap();
+  });
+}
+function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function setHmMode(mode) {
+  hmMode = mode; hmFilter = 'all'; hmSelId = null;
+  document.getElementById('hmModeCreatures').className = 'btn btn-sm ' + (mode === 'creatures' ? 'btn-primary' : '');
+  document.getElementById('hmModeResources').className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
+  renderHmFilters(); renderHmList(); drawHeatmap();
+}
+function renderHmFilters() {
+  const f = hmMode === 'creatures'
+    ? [['all','All'],['dlc','Added DLC'],['native','Native'],['rare','Rare / Apex']]
+    : [['all','All'],['map','Map Nodes'],['drop','Custom Drops'],['craft','Crafted']];
+  document.getElementById('hmFilters').innerHTML = f.map(([k, lbl]) =>
+    `<span class="chip ${hmFilter===k?'active':''}" onclick="hmFilter='${k}';renderHmFilters();renderHmList();">${lbl}</span>`
+  ).join('');
+}
+function renderHmList() {
+  const q = (document.getElementById('hmSearch').value || '').toLowerCase().trim();
+  const src = hmMode === 'creatures' ? D.CREATURES : D.RESOURCES;
+  const items = src.filter(it => {
+    if (q && !it.name.toLowerCase().includes(q) && !(it.note || it.whereToGet || '').toLowerCase().includes(q)) return false;
+    if (hmMode === 'creatures') {
+      if (hmFilter === 'dlc' && it.source !== 'dlc') return false;
+      if (hmFilter === 'native' && it.source !== 'native') return false;
+      if (hmFilter === 'rare' && !it.rare) return false;
+    } else {
+      if (hmFilter !== 'all' && it.category !== hmFilter) return false;
+    }
+    return true;
+  });
+  document.getElementById('hmList').innerHTML = items.map(it => {
+    const sel = it.id === hmSelId;
+    const tag = hmMode === 'creatures' ? (it.rarity || '') : it.category;
+    const cls = (it.rare || it.category === 'drop') ? 'warn' : 'ok';
+    return `<div onclick="selectHmItem('${it.id}')" style="cursor:pointer;padding:9px 11px;border-radius:8px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'rgba(56,189,248,0.14)':'#10141d'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <span style="font-weight:600;font-size:13px;">${it.name}</span>
+      <span class="pill ${cls}">${tag}</span>
+    </div>`;
+  }).join('');
+}
+function selectHmItem(id) {
+  hmSelId = id;
+  const box = document.getElementById('hmDetail');
+  const rates = (activeServer && activeServer.rates) || { TamingSpeedMultiplier: 4, EggHatchSpeedMultiplier: 8, BabyMatureSpeedMultiplier: 8 };
+  if (hmMode === 'creatures') {
+    const c = D.getCreatureById(id);
+    if (!c) return;
+    const zones = c.zones.map(z => D.BIOMES[z]?.label || z).join(', ');
+    const tames = D.calcTame(c, 150, rates);
+    const best = tames[0];
+    const ko = D.calcKO(c, 150, 100);
+    const bestW = ko ? ko.weapons.find(w => w.id === 'tranq_dart') || ko.weapons[0] : null;
+    const dropLinks = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${r.name}</span>` : ''; }).join('');
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+        <strong style="font-size:16px;">${c.name}</strong>
+        <button class="btn btn-primary btn-sm" onclick="jumpToDododex('${c.id}')">Open Full Dododex Calculator</button>
+      </div>
+      <div style="font-size:12px;color:var(--accent);margin-bottom:6px;">Zones: ${zones}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${c.note}</div>
+      ${best ? `<div style="font-size:12px;background:#181d29;border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+        <strong>Lv 150 Quick Tame (${rates.TamingSpeedMultiplier||4}x):</strong> ${best.qty}x ${best.name} &bull; ${best.timeStr}${best.narcotics ? ` &bull; ${best.narcotics} Narcotics` : ''}${bestW ? ` &bull; ${bestW.bodyShots} ${bestW.ammo}s (100%)` : ''}
+      </div>` : (c.tameSteps ? `<div style="font-size:12px;background:#181d29;border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><strong>How to tame:</strong> ${c.tameSteps}</div>` : '')}
+      ${dropLinks ? `<div class="chip-list" style="margin-top:8px;"><span class="muted" style="font-size:11px;align-self:center;">Drops:</span>${dropLinks}</div>` : ''}
+    `;
+  } else {
+    const r = D.getResourceById(id);
+    if (!r) return;
+    const zones = r.zones.map(z => D.BIOMES[z]?.label || z).join(', ');
+    const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <strong style="font-size:16px;">${r.name}</strong>
+        <span class="pill ${r.category==='drop'?'warn':'ok'}">${r.category}</span>
+      </div>
+      <div style="font-size:12px;color:var(--accent);margin-bottom:4px;">Zones: ${zones}</div>
+      <div style="font-size:12px;margin-bottom:4px;">${r.whereToGet}</div>
+      <div style="font-size:12px;color:var(--muted);">${r.tip}</div>
+      ${dLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Dropped by:</span>${dLinks}</div>` : ''}
+      ${hLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Best Harvesters:</span>${hLinks}</div>` : ''}
+    `;
+  }
+  renderHmList(); drawHeatmap();
+}
+function jumpToHeatmap(mode, id) {
+  switchTab('heatmap');
+  hmMode = mode; hmFilter = 'all';
+  document.getElementById('hmModeCreatures').className = 'btn btn-sm ' + (mode === 'creatures' ? 'btn-primary' : '');
+  document.getElementById('hmModeResources').className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
+  renderHmFilters(); selectHmItem(id);
+}
+function jumpToDododex(cid) {
+  switchTab('dododex');
+  document.getElementById('dodoCreature').value = cid;
+  renderDododex();
+}
+function jumpToResource(rid) {
+  jumpToHeatmap('resources', rid);
+}
+
+function drawHeatmap() {
+  const canvas = document.getElementById('heatmapCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createRadialGradient(W*0.5, H*0.5, W*0.1, W*0.5, H*0.5, W*0.7);
+  bg.addColorStop(0, '#164264'); bg.addColorStop(1, '#0b1e30');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  ['steppe','grassland','redwoods','swamp','snow','mountain','desert','obsidian','ab_grotto','redwood_w'].forEach(k => {
+    const b = D.BIOMES[k]; if (!b || b.pts.length < 3) return;
+    ctx.beginPath();
+    b.pts.forEach(([x,y], i) => i===0 ? ctx.moveTo(x/100*W, y/100*H) : ctx.lineTo(x/100*W, y/100*H));
+    ctx.closePath();
+    ctx.fillStyle = b.color;
+    ctx.globalAlpha = k === 'ab_grotto' ? 0.55 : 0.92;
+    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = k === 'ab_grotto' ? '#38bdf8' : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = k === 'ab_grotto' ? 1.5 : 1;
+    if (k === 'ab_grotto') ctx.setLineDash([4,4]);
+    ctx.stroke(); ctx.setLineDash([]);
+  });
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 1;
+  ctx.font = '10px Consolas, monospace'; ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  for (let i = 10; i < 100; i += 10) {
+    const p = i / 100 * W;
+    ctx.beginPath(); ctx.moveTo(p,0); ctx.lineTo(p,H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,p); ctx.lineTo(W,p); ctx.stroke();
+    ctx.fillText(String(i), p+3, 12); ctx.fillText(String(i), 3, p-3);
+  }
+  const labels = [['SNOW',20,22],['REDWOODS',34,34],['MOUNTAINS',34,54],['OBSIDIAN',26,78],['GRASSLANDS',66,30],['STEPPE',83,36],['SWAMP',65,53],['DESERT',67,75],['AB GROTTO',51,43]];
+  ctx.font = 'bold 11px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+  labels.forEach(([t,lat,lon]) => { ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillText(t,lon/100*W+1,lat/100*H+1); ctx.fillStyle='rgba(255,255,255,0.75)'; ctx.fillText(t,lon/100*W,lat/100*H); });
+  ctx.textAlign = 'left';
+
+  const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelId);
+  if (sel) {
+    sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => {
+      const cx = bl.lon/100*W, cy = bl.lat/100*H, rad = bl.r/100*W;
+      const g = ctx.createRadialGradient(cx,cy,2,cx,cy,rad);
+      g.addColorStop(0,`rgba(239,68,68,${0.82*bl.w})`); g.addColorStop(0.35,`rgba(250,204,21,${0.62*bl.w})`);
+      g.addColorStop(0.7,`rgba(56,189,248,${0.32*bl.w})`); g.addColorStop(1,'rgba(56,189,248,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
+    }));
+  }
+  if (document.getElementById('hmPins').checked) {
+    D.PINS.forEach(p => {
+      const px = p.lon/100*W, py = p.lat/100*H;
+      ctx.beginPath(); ctx.arc(px,py,5,0,Math.PI*2); ctx.fillStyle=p.color; ctx.fill();
+      ctx.strokeStyle='#0a0d12'; ctx.lineWidth=1.5; ctx.stroke();
+      ctx.font='10px Segoe UI, sans-serif'; ctx.fillStyle='rgba(0,0,0,0.75)'; ctx.fillText(p.name,px+8,py+4);
+      ctx.fillStyle='#fff'; ctx.fillText(p.name,px+7,py+3);
+    });
+  }
+  if (hmHover) {
+    const hx = hmHover.lon/100*W, hy = hmHover.lat/100*H;
+    ctx.strokeStyle='rgba(255,255,255,0.4)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(hx,0); ctx.lineTo(hx,H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,hy); ctx.lineTo(W,hy); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+// --- DODODEX CALCULATOR ---
+function populateDodoSelect() {
+  const sel = document.getElementById('dodoCreature');
+  const sorted = [...D.CREATURES].sort((a,b) => a.name.localeCompare(b.name));
+  sel.innerHTML = sorted.map(c => `<option value="${c.id}">${c.name} (${c.tameType.toUpperCase()})</option>`).join('');
+  sel.value = 'core_rex';
+}
+function setDodoLvl(l) { document.getElementById('dodoLevel').value = l; renderDododex(); }
+function renderDododex() {
+  const c = D.getCreatureById(document.getElementById('dodoCreature').value);
+  if (!c) return;
+  const lvl = Math.max(1, parseInt(document.getElementById('dodoLevel').value, 10) || 150);
+  const wDmg = Math.max(100, parseInt(document.getElementById('dodoWeaponDmg').value, 10) || 100);
+  const rates = (activeServer && activeServer.rates) || { TamingSpeedMultiplier: 4, EggHatchSpeedMultiplier: 8, BabyMatureSpeedMultiplier: 8 };
+  const ko = D.calcKO(c, lvl, wDmg);
+  const tames = D.calcTame(c, lvl, rates);
+  const breed = D.calcBreeding(c, rates);
+  const zChips = c.zones.map(z => `<span class="pill info">${D.BIOMES[z]?.label || z}</span>`).join('');
+  const dropChips = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${r.name}</span>` : ''; }).join('');
+
+  let html = `<div class="card mb">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div>
+      <button class="btn btn-primary btn-sm" onclick="jumpToHeatmap('creatures','${c.id}')">Show on Heatmap</button>
+    </div>
+    <div class="chip-list mb">${zChips}<span class="pill">Saddle: ${c.saddleLvl ? 'Lv ' + c.saddleLvl : 'None'}</span><span class="pill">Hatch/Gest: ${breed.hatchStr}</span><span class="pill">Mature: ${breed.matureStr}</span></div>
+    ${c.tameSteps ? `<div style="background:#10141d;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px;"><strong>Taming Method:</strong> ${c.tameSteps}</div>` : ''}
+    ${dropChips ? `<div class="chip-list" style="margin-top:10px;"><span class="muted" style="font-size:12px;align-self:center;">Bonus Drops:</span>${dropChips}</div>` : ''}
+  </div>`;
+
+  if (ko) {
+    html += `<div class="card mb">
+      <h3>Knockout Weapons (${wDmg}% Weapon Damage) &mdash; <span class="muted" style="font-weight:400;">Est. Torpor: ${ko.torpor.toLocaleString()} &bull; Est. HP: ${ko.estHp.toLocaleString()}</span></h3>
+      <table><thead><tr><th>Weapon / Ammo</th><th>Body Shots</th><th>Headshots</th><th>Est. Time</th><th>Kill Risk</th></tr></thead><tbody>
+      ${ko.weapons.map(w => `<tr>
+        <td>${w.name}</td>
+        <td class="mono">${w.bodyShots}</td>
+        <td class="mono">${w.headShots}${w.hsMult !== 1 ? ` (${w.hsMult}x)` : ''}</td>
+        <td>${D.formatDuration(w.koSec)}</td>
+        <td><span class="pill ${w.killRisk ? 'warn' : 'ok'}">${w.killRisk ? 'HIGH (' + w.killPct + '% HP)' : w.killPct + '% HP'}</span></td>
+      </tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  if (tames.length) {
+    html += `<div class="card">
+      <h3>Food, Time &amp; Narcotics (at ${rates.TamingSpeedMultiplier || 4}x Server Taming)</h3>
+      <table><thead><tr><th>Food</th><th>Qty</th><th>Est. Time</th><th>Narcotics</th><th>Narcoberries</th><th>Bio Toxin</th><th>+Bonus Lvls</th></tr></thead><tbody>
+      ${tames.map(t => `<tr>
+        <td>${t.resId ? `<a onclick="jumpToResource('${t.resId}')">${t.name}</a>` : t.name}</td>
+        <td class="mono">${t.qty}</td>
+        <td>${t.timeStr}</td>
+        <td class="mono">${t.narcotics || '—'}</td>
+        <td class="mono">${t.narcoberries || '—'}</td>
+        <td class="mono">${t.biotoxin || '—'}</td>
+        <td class="pill ok">+${t.bonusLvls}</td>
+      </tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  document.getElementById('dodoContent').innerHTML = html;
+}
+
+// --- RESOURCE CODEX ---
+function renderCodexFilters() {
+  const f = [['all','All'],['drop','Custom Creature Drops'],['map','Map Nodes'],['craft','Crafted']];
+  document.getElementById('codexFilters').innerHTML = f.map(([k,lbl]) =>
+    `<span class="chip ${codexFilter===k?'active':''}" onclick="codexFilter='${k}';renderCodexFilters();renderCodex();">${lbl}</span>`
+  ).join('');
+}
+function renderCodex() {
+  const q = (document.getElementById('codexSearch').value || '').toLowerCase().trim();
+  const items = D.RESOURCES.filter(r => {
+    if (codexFilter !== 'all' && r.category !== codexFilter) return false;
+    if (q && !r.name.toLowerCase().includes(q) && !r.whereToGet.toLowerCase().includes(q) && !r.tip.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById('codexGrid').innerHTML = items.map(r => {
+    const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    return `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+        <strong>${r.name}</strong>
+        <button class="btn btn-sm" onclick="jumpToResource('${r.id}')">Heatmap</button>
+      </div>
+      <div style="font-size:12px;margin-bottom:6px;">${r.whereToGet}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${r.tip}</div>
+      ${dLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Drops from:</span>${dLinks}</div>` : ''}
+      ${hLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Harvesters:</span>${hLinks}</div>` : ''}
+      ${tLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Tames:</span>${tLinks}</div>` : ''}
+    </div>`;
+  }).join('') || '<div class="card"><span class="muted">No matching resources.</span></div>';
+}
+
+// Boot
+(async function boot() {
+  const saved = sessionStorage.getItem('ark_active_server');
+  if (saved) {
+    const tok = sessionStorage.getItem('ark_tok_' + saved) || '';
+    try {
+      const res = await fetch('/api/server?id=' + encodeURIComponent(saved), { headers: tok ? { 'X-Portal-Token': tok } : {} });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok) { enterPortal(data.server); return; }
+      }
+    } catch (e) { }
+  }
+  loadDirectory();
+})();
+setInterval(() => { if (activeServer) refreshActiveServer(); }, 20000);
+</script>
+</body>
+</html>
+
