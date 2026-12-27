@@ -113,6 +113,7 @@
   .ark-thumb-md { width: 42px; height: 42px; object-fit: contain; border-radius: 9px; background: #0c1018; border: 1px solid rgba(255,255,255,0.1); padding: 3px; flex-shrink: 0; }
   .ark-thumb-lg { width: 56px; height: 56px; object-fit: contain; border-radius: 11px; background: #0c1018; border: 1px solid rgba(255,255,255,0.12); padding: 4px; flex-shrink: 0; }
   .ark-thumb-xs { width: 17px; height: 17px; object-fit: contain; border-radius: 3px; vertical-align: middle; flex-shrink: 0; }
+  .ark-thumb-sm { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; background: #0c1018; border: 1px solid rgba(255,255,255,0.09); padding: 2px; flex-shrink: 0; vertical-align: middle; }
   .ark-icon-creature { filter: invert(1) brightness(1.12) contrast(1.06) drop-shadow(0 0 2px rgba(56,189,248,0.45)); background: transparent !important; border-color: transparent !important; padding: 1px !important; }
   .heat-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
   .heat-bar { width: 92px; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #1d4ed8 0%, #06b6d4 22%, #22c55e 44%, #facc15 64%, #f97316 80%, #ef4444 92%, #fef08a 100%); border: 1px solid rgba(255,255,255,0.18); }
@@ -1375,7 +1376,7 @@ function renderDododex() {
       <h3>Knockout Weapons (${wDmg}% Damage) &mdash; <span class="muted" style="font-weight:400;">Est. Torpor: ${ko.torpor.toLocaleString()} &bull; Est. HP: ${ko.estHp.toLocaleString()}</span></h3>
       <table><thead><tr><th>Weapon / Ammo</th><th>Body Shots</th><th>Headshots</th><th>Est. Time</th><th>Kill Risk</th></tr></thead><tbody>
       ${ko.weapons.map(w => `<tr>
-        <td>${w.name}</td>
+        <td><div style="display:flex;align-items:center;gap:7px;">${imgTag(w.img,'ark-thumb-sm',w.name)}${w.ammoImg ? imgTag(w.ammoImg,'ark-thumb-sm',w.ammo) : ''}<span>${w.name}</span></div></td>
         <td class="mono">${w.bodyShots}</td>
         <td class="mono">${w.headShots}${w.hsMult !== 1 ? ` (${w.hsMult}x)` : ''}</td>
         <td>${D.formatDuration(w.koSec)}</td>
@@ -1386,9 +1387,9 @@ function renderDododex() {
   if (tames.length) {
     html += `<div class="card">
       <h3>Food, Time &amp; Narcotics (at ${cachedRates.TamingSpeedMultiplier || 4}x Server Taming)</h3>
-      <table><thead><tr><th>Food</th><th>Qty</th><th>Est. Time</th><th>Narcotics</th><th>Narcoberries</th><th>Bio Toxin</th><th>+Bonus Lvls</th></tr></thead><tbody>
+      <table><thead><tr><th>Food</th><th>Qty</th><th>Est. Time</th><th><span style="display:inline-flex;align-items:center;gap:5px;">${imgTag(D.NARCS.narcotic.img,'ark-thumb-xs','Narcotic')}Narcotics</span></th><th><span style="display:inline-flex;align-items:center;gap:5px;">${imgTag(D.NARCS.narcoberry.img,'ark-thumb-xs','Narcoberry')}Narcoberries</span></th><th><span style="display:inline-flex;align-items:center;gap:5px;">${imgTag(D.NARCS.biotoxin.img,'ark-thumb-xs','Bio Toxin')}Bio Toxin</span></th><th>+Bonus Lvls</th></tr></thead><tbody>
       ${tames.map(t => `<tr>
-        <td>${t.resId ? `<a style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;" onclick="jumpToResource('${t.resId}')">${imgTag((D.getResourceById(t.resId)||{}).img,'ark-thumb-xs',t.name)}${t.name}</a>` : t.name}</td>
+        <td>${t.resId ? `<a style="cursor:pointer;display:inline-flex;align-items:center;gap:8px;" onclick="jumpToResource('${t.resId}')">${imgTag(t.img || (D.getResourceById(t.resId)||{}).img,'ark-thumb-sm',t.name)}${t.name}</a>` : `<span style="display:inline-flex;align-items:center;gap:8px;">${imgTag(t.img,'ark-thumb-sm',t.name)}${t.name}</span>`}</td>
         <td class="mono">${t.qty}</td>
         <td>${t.timeStr}</td>
         <td class="mono">${t.narcotics || '—'}</td>

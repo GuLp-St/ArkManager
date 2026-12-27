@@ -56,55 +56,69 @@
 
   // Standard ARK KO weapons (damage & torpor at 100% weapon damage)
   const WEAPONS = [
-    { id: 'shock_dart', name: 'Longneck + Shocking Tranq Dart', ammo: 'Shocking Tranq Dart', damage: 26, torpor: 442, dotTorpor: 0, fireSec: 4.5, underwater: false },
-    { id: 'tranq_dart', name: 'Longneck + Tranq Dart', ammo: 'Tranq Dart', damage: 26, torpor: 221, dotTorpor: 0, fireSec: 4.5, underwater: false },
-    { id: 'xbow_tranq', name: 'Crossbow + Tranq Arrow', ammo: 'Tranq Arrow', damage: 35, torpor: 157.5, dotTorpor: 0, fireSec: 2.3, underwater: true },
-    { id: 'bow_tranq', name: 'Bow + Tranq Arrow', ammo: 'Tranq Arrow', damage: 20, torpor: 90, dotTorpor: 0, fireSec: 2.0, underwater: false },
-    { id: 'harpoon_tranq', name: 'Harpoon + Tranq Spear Bolt', ammo: 'Tranq Spear Bolt', damage: 36, torpor: 216, dotTorpor: 0, fireSec: 3.0, underwater: true },
-    { id: 'slingshot', name: 'Slingshot', ammo: 'Stone', damage: 14, torpor: 24.5, dotTorpor: 0, fireSec: 1.5, underwater: false },
-    { id: 'club', name: 'Wooden Club (Melee %)', ammo: 'Melee', damage: 5, torpor: 18.75, dotTorpor: 0, fireSec: 0.7, underwater: false }
+    { id: 'shock_dart', name: 'Longneck + Shocking Tranq Dart', ammo: 'Shocking Tranq Dart', damage: 26, torpor: 442, dotTorpor: 0, fireSec: 4.5, underwater: false,
+      img: 'https://ark.wiki.gg/images/thumb/Longneck_Rifle.png/64px-Longneck_Rifle.png',
+      ammoImg: 'https://ark.wiki.gg/images/thumb/Shocking_Tranquilizer_Dart.png/64px-Shocking_Tranquilizer_Dart.png' },
+    { id: 'tranq_dart', name: 'Longneck + Tranq Dart', ammo: 'Tranq Dart', damage: 26, torpor: 221, dotTorpor: 0, fireSec: 4.5, underwater: false,
+      img: 'https://ark.wiki.gg/images/thumb/Longneck_Rifle.png/64px-Longneck_Rifle.png',
+      ammoImg: 'https://ark.wiki.gg/images/thumb/Tranquilizer_Dart.png/64px-Tranquilizer_Dart.png' },
+    { id: 'xbow_tranq', name: 'Crossbow + Tranq Arrow', ammo: 'Tranq Arrow', damage: 35, torpor: 157.5, dotTorpor: 0, fireSec: 2.3, underwater: true,
+      img: 'https://ark.wiki.gg/images/thumb/Crossbow.png/64px-Crossbow.png',
+      ammoImg: 'https://ark.wiki.gg/images/thumb/Tranq_Arrow.png/64px-Tranq_Arrow.png' },
+    { id: 'bow_tranq', name: 'Bow + Tranq Arrow', ammo: 'Tranq Arrow', damage: 20, torpor: 90, dotTorpor: 0, fireSec: 2.0, underwater: false,
+      img: 'https://ark.wiki.gg/images/thumb/Bow.png/64px-Bow.png',
+      ammoImg: 'https://ark.wiki.gg/images/thumb/Tranq_Arrow.png/64px-Tranq_Arrow.png' },
+    { id: 'harpoon_tranq', name: 'Harpoon + Tranq Spear Bolt', ammo: 'Tranq Spear Bolt', damage: 36, torpor: 216, dotTorpor: 0, fireSec: 3.0, underwater: true,
+      img: 'https://ark.wiki.gg/images/thumb/Harpoon_Launcher.png/64px-Harpoon_Launcher.png',
+      ammoImg: 'https://ark.wiki.gg/images/thumb/Tranq_Spear_Bolt.png/64px-Tranq_Spear_Bolt.png' },
+    { id: 'slingshot', name: 'Slingshot', ammo: 'Stone', damage: 14, torpor: 24.5, dotTorpor: 0, fireSec: 1.5, underwater: false,
+      img: 'https://ark.wiki.gg/images/thumb/Slingshot.png/64px-Slingshot.png',
+      ammoImg: 'https://ark.wiki.gg/images/thumb/Stone.png/64px-Stone.png' },
+    { id: 'club', name: 'Wooden Club (Melee %)', ammo: 'Melee', damage: 5, torpor: 18.75, dotTorpor: 0, fireSec: 0.7, underwater: false,
+      img: 'https://ark.wiki.gg/images/thumb/Wooden_Club.png/64px-Wooden_Club.png',
+      ammoImg: '' }
   ];
 
   // Standard ARK food affinity & food restoration values
   const FOODS = {
-    kibble_extra:  { name: 'Extraordinary Kibble', aff: 400, food: 80, resId: 'res_kibble' },
-    kibble_except: { name: 'Exceptional Kibble', aff: 400, food: 80, resId: 'res_kibble' },
-    kibble_sup:    { name: 'Superior Kibble', aff: 400, food: 80, resId: 'res_kibble' },
-    kibble_reg:    { name: 'Regular Kibble', aff: 400, food: 80, resId: 'res_kibble' },
-    kibble_simple: { name: 'Simple Kibble', aff: 400, food: 80, resId: 'res_kibble' },
-    kibble_basic:  { name: 'Basic Kibble', aff: 400, food: 80, resId: 'res_kibble' },
-    mutton:        { name: 'Raw Mutton', aff: 187.5, food: 50, resId: null },
-    prime:         { name: 'Raw Prime Meat', aff: 150, food: 50, resId: null },
-    prime_fish:    { name: 'Raw Prime Fish Meat', aff: 60, food: 25, resId: null },
-    raw_meat:      { name: 'Raw Meat', aff: 50, food: 50, resId: null },
-    raw_fish:      { name: 'Raw Fish Meat', aff: 20, food: 25, resId: null },
-    crops:         { name: 'Crops (Rockarrot/Savoroot/etc)', aff: 40, food: 40, resId: null },
-    mejo:          { name: 'Mejoberry', aff: 30, food: 30, resId: null },
-    berry:         { name: 'Other Berries', aff: 20, food: 20, resId: null },
-    sulfur:        { name: 'Sulfur', aff: 65, food: 25, resId: 'res_sulfur' },
-    chitin:        { name: 'Chitin', aff: 50, food: 20, resId: 'res_chitin' },
-    honey:         { name: 'Giant Bee Honey', aff: 150, food: 50, resId: 'res_honey' },
-    primal_crystal:{ name: 'Primal Crystal', aff: 300, food: 80, resId: 'res_primalc' },
-    crystal:       { name: 'Crystal', aff: 120, food: 50, resId: 'res_crystal' },
-    rare_flower:   { name: 'Rare Flower', aff: 100, food: 20, resId: 'res_rareflower' },
-    plant_z:       { name: 'Plant Species Z / Rare Shroom', aff: 65, food: 25, resId: 'res_rareshroom' },
-    element:       { name: 'Element', aff: 500, food: 100, resId: 'res_element' },
-    mutagel:       { name: 'Mutagel', aff: 350, food: 100, resId: 'res_mutagel' },
-    blood_pack:    { name: 'Blood Pack', aff: 100, food: 50, resId: 'res_bloodpack' },
-    fish_basket:   { name: 'Fish Basket', aff: 350, food: 100, resId: null },
-    stone:         { name: 'Stone (Gacha / Golem)', aff: 35, food: 20, resId: null },
-    owl_pellet:    { name: 'Snow Owl Pellet', aff: 250, food: 80, resId: null },
-    corpse:        { name: 'Fresh Dino Corpses', aff: 300, food: 100, resId: null },
-    spore:         { name: 'Aquatic Mushroom / Bio Toxin', aff: 150, food: 50, resId: null },
-    rotten:        { name: 'Spoiled Meat', aff: 100, food: 50, resId: null },
-    egg_magma:     { name: 'Magmasaur Egg', aff: 450, food: 80, resId: null }
+    kibble_extra:  { name: 'Extraordinary Kibble', aff: 400, food: 80, resId: 'res_kibble', img: 'https://ark.wiki.gg/images/thumb/Extraordinary_Kibble.png/64px-Extraordinary_Kibble.png' },
+    kibble_except: { name: 'Exceptional Kibble', aff: 400, food: 80, resId: 'res_kibble', img: 'https://ark.wiki.gg/images/thumb/Exceptional_Kibble.png/64px-Exceptional_Kibble.png' },
+    kibble_sup:    { name: 'Superior Kibble', aff: 400, food: 80, resId: 'res_kibble', img: 'https://ark.wiki.gg/images/thumb/Superior_Kibble.png/64px-Superior_Kibble.png' },
+    kibble_reg:    { name: 'Regular Kibble', aff: 400, food: 80, resId: 'res_kibble', img: 'https://ark.wiki.gg/images/thumb/Regular_Kibble.png/64px-Regular_Kibble.png' },
+    kibble_simple: { name: 'Simple Kibble', aff: 400, food: 80, resId: 'res_kibble', img: 'https://ark.wiki.gg/images/thumb/Simple_Kibble.png/64px-Simple_Kibble.png' },
+    kibble_basic:  { name: 'Basic Kibble', aff: 400, food: 80, resId: 'res_kibble', img: 'https://ark.wiki.gg/images/thumb/Basic_Kibble.png/64px-Basic_Kibble.png' },
+    mutton:        { name: 'Raw Mutton', aff: 187.5, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Mutton.png/64px-Raw_Mutton.png' },
+    prime:         { name: 'Raw Prime Meat', aff: 150, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Prime_Meat.png/64px-Raw_Prime_Meat.png' },
+    prime_fish:    { name: 'Raw Prime Fish Meat', aff: 60, food: 25, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Prime_Fish_Meat.png/64px-Raw_Prime_Fish_Meat.png' },
+    raw_meat:      { name: 'Raw Meat', aff: 50, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Meat.png/64px-Raw_Meat.png' },
+    raw_fish:      { name: 'Raw Fish Meat', aff: 20, food: 25, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Fish_Meat.png/64px-Raw_Fish_Meat.png' },
+    crops:         { name: 'Crops (Rockarrot/Savoroot/etc)', aff: 40, food: 40, resId: null, img: 'https://ark.wiki.gg/images/thumb/Rockarrot.png/64px-Rockarrot.png' },
+    mejo:          { name: 'Mejoberry', aff: 30, food: 30, resId: null, img: 'https://ark.wiki.gg/images/thumb/Mejoberry.png/64px-Mejoberry.png' },
+    berry:         { name: 'Other Berries', aff: 20, food: 20, resId: null, img: 'https://ark.wiki.gg/images/thumb/Amarberry.png/64px-Amarberry.png' },
+    sulfur:        { name: 'Sulfur', aff: 65, food: 25, resId: 'res_sulfur', img: 'https://ark.wiki.gg/images/thumb/Sulfur.png/64px-Sulfur.png' },
+    chitin:        { name: 'Chitin', aff: 50, food: 20, resId: 'res_chitin', img: 'https://ark.wiki.gg/images/thumb/Chitin.png/64px-Chitin.png' },
+    honey:         { name: 'Giant Bee Honey', aff: 150, food: 50, resId: 'res_honey', img: 'https://ark.wiki.gg/images/thumb/Giant_Bee_Honey.png/64px-Giant_Bee_Honey.png' },
+    primal_crystal:{ name: 'Primal Crystal', aff: 300, food: 80, resId: 'res_primalc', img: 'https://ark.wiki.gg/images/thumb/Primal_Crystal.png/64px-Primal_Crystal.png' },
+    crystal:       { name: 'Crystal', aff: 120, food: 50, resId: 'res_crystal', img: 'https://ark.wiki.gg/images/thumb/Crystal.png/64px-Crystal.png' },
+    rare_flower:   { name: 'Rare Flower', aff: 100, food: 20, resId: 'res_rareflower', img: 'https://ark.wiki.gg/images/thumb/Rare_Flower.png/64px-Rare_Flower.png' },
+    plant_z:       { name: 'Plant Species Z / Rare Shroom', aff: 65, food: 25, resId: 'res_rareshroom', img: 'https://ark.wiki.gg/images/thumb/Plant_Species_Z_Fruit.png/64px-Plant_Species_Z_Fruit.png' },
+    element:       { name: 'Element', aff: 500, food: 100, resId: 'res_element', img: 'https://ark.wiki.gg/images/thumb/Element.png/64px-Element.png' },
+    mutagel:       { name: 'Mutagel', aff: 350, food: 100, resId: 'res_mutagel', img: 'https://ark.wiki.gg/images/thumb/Mutagel.png/64px-Mutagel.png' },
+    blood_pack:    { name: 'Blood Pack', aff: 100, food: 50, resId: 'res_bloodpack', img: 'https://ark.wiki.gg/images/thumb/Blood_Pack.png/64px-Blood_Pack.png' },
+    fish_basket:   { name: 'Fish Basket', aff: 350, food: 100, resId: null, img: 'https://ark.wiki.gg/images/thumb/Fish_Basket.png/64px-Fish_Basket.png' },
+    stone:         { name: 'Stone (Gacha / Golem)', aff: 35, food: 20, resId: null, img: 'https://ark.wiki.gg/images/thumb/Stone.png/64px-Stone.png' },
+    owl_pellet:    { name: 'Snow Owl Pellet', aff: 250, food: 80, resId: null, img: 'https://ark.wiki.gg/images/thumb/Snow_Owl_Pellet.png/64px-Snow_Owl_Pellet.png' },
+    corpse:        { name: 'Fresh Dino Corpses', aff: 300, food: 100, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Meat.png/64px-Raw_Meat.png' },
+    spore:         { name: 'Aquatic Mushroom / Bio Toxin', aff: 150, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Aquatic_Mushroom.png/64px-Aquatic_Mushroom.png' },
+    rotten:        { name: 'Spoiled Meat', aff: 100, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Spoiled_Meat.png/64px-Spoiled_Meat.png' },
+    egg_magma:     { name: 'Magmasaur Egg', aff: 450, food: 80, resId: null, img: 'https://ark.wiki.gg/images/thumb/Magmasaur_Egg.png/64px-Magmasaur_Egg.png' }
   };
 
   // Narcotic items
   const NARCS = {
-    biotoxin:   { name: 'Bio Toxin', torpor: 80, resId: 'res_biotoxin' },
-    narcotic:   { name: 'Narcotic', torpor: 40, resId: null },
-    narcoberry: { name: 'Narcoberry', torpor: 7.5, resId: null }
+    biotoxin:   { name: 'Bio Toxin', torpor: 80, resId: 'res_biotoxin', img: 'https://ark.wiki.gg/images/thumb/Bio_Toxin.png/64px-Bio_Toxin.png' },
+    narcotic:   { name: 'Narcotic', torpor: 40, resId: null, img: 'https://ark.wiki.gg/images/thumb/Narcotic.png/64px-Narcotic.png' },
+    narcoberry: { name: 'Narcoberry', torpor: 7.5, resId: null, img: 'https://ark.wiki.gg/images/thumb/Narcoberry.png/64px-Narcoberry.png' }
   };
 
   function getFoodsForCreature(c) {
@@ -320,9 +334,9 @@
       hatchMin:165, matureMin:3080, saddleLvl:26, zones:['grassland'], drops:[], note:'Best berry/thatch collector early game + anti-dismount plates.' }
   ];
 
-  FOODS['res_blackpearl_food'] = { name: 'Black Pearls (x50/feed)', aff: 450, food: 80, resId: 'res_blackpearl' };
-  FOODS['venom'] = { name: 'Nameless Venom (Baby)', aff: 300, food: 100, resId: 'res_venom' };
-  FOODS['ambergris'] = { name: 'Ambergris (Baby)', aff: 300, food: 100, resId: 'res_ambergris' };
+  FOODS['res_blackpearl_food'] = { name: 'Black Pearls (x50/feed)', aff: 450, food: 80, resId: 'res_blackpearl', img: 'https://ark.wiki.gg/images/thumb/Black_Pearl.png/64px-Black_Pearl.png' };
+  FOODS['venom'] = { name: 'Nameless Venom (Baby)', aff: 300, food: 100, resId: 'res_venom', img: 'https://ark.wiki.gg/images/thumb/Nameless_Venom.png/64px-Nameless_Venom.png' };
+  FOODS['ambergris'] = { name: 'Ambergris (Baby)', aff: 300, food: 100, resId: 'res_ambergris', img: 'https://ark.wiki.gg/images/thumb/Ambergris.png/64px-Ambergris.png' };
 
   // Giant searchable Resource Codex
   const RESOURCES = [
@@ -423,7 +437,7 @@
       const hsDmg = hsShots * dmg * hsMult;
       const killRisk = bodyDmg >= estHp * 0.9;
       return {
-        id: w.id, name: w.name, ammo: w.ammo,
+        id: w.id, name: w.name, ammo: w.ammo, img: w.img || '', ammoImg: w.ammoImg || '',
         bodyShots, headShots: hsShots, hsMult,
         koSec: Math.round(bodyShots * w.fireSec),
         killRisk, killPct: Math.min(100, Math.round((bodyDmg / Math.max(1, estHp)) * 100))
@@ -460,7 +474,7 @@
         biotoxin = Math.ceil(lostTorpor / NARCS.biotoxin.torpor);
       }
       return {
-        key: fKey, name: f.name, resId: f.resId, qty, timeSec,
+        key: fKey, name: f.name, resId: f.resId, img: f.img || '', qty, timeSec,
         timeStr: formatDuration(timeSec), narcotics, narcoberries, biotoxin,
         bonusLvls: Math.floor(lvl * (fKey.startsWith('kibble') || fKey === 'primal_crystal' || fKey === 'mutagel' || fKey === 'honey' || fKey === 'mutton' ? 0.49 : 0.38))
       };
