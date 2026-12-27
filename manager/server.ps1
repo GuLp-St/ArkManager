@@ -147,6 +147,8 @@ $StartBat  = Join-Path $RootDir "start-server.bat"
 $UpdateBat = Join-Path $RootDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
+$CaballusMapImg = Join-Path $ScriptDir "caballus-map.jpg"
+$CaballusMapDataJs = Join-Path $ScriptDir "caballus-map-data.js"
 $ServerDir = Join-Path $RootDir "server"
 $BinDir    = Join-Path $ServerDir "ShooterGame\Binaries\Win64"
 $SavedDir  = Join-Path $ServerDir "ShooterGame\Saved"
@@ -1055,6 +1057,31 @@ while ($Running -and $Listener.IsListening) {
                 Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
             } else {
                 Send-Text -Response $res -Text "manager/ark-data.js not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/caballus-map-data.js") {
+            if (Test-Path $CaballusMapDataJs) {
+                $js = [System.IO.File]::ReadAllText($CaballusMapDataJs, [System.Text.Encoding]::UTF8)
+                Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
+            } else {
+                Send-Text -Response $res -Text "manager/caballus-map-data.js not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/caballus-map.jpg") {
+            if (Test-Path $CaballusMapImg) {
+                $imgBytes = [System.IO.File]::ReadAllBytes($CaballusMapImg)
+                $res.StatusCode = 200
+                $res.ContentType = "image/jpeg"
+                $res.ContentLength64 = $imgBytes.Length
+                $res.Headers.Add("Cache-Control", "public, max-age=86400")
+                $res.OutputStream.Write($imgBytes, 0, $imgBytes.Length)
+                $res.Close()
+            } else {
+                Send-Text -Response $res -Text "manager/caballus-map.jpg not found" -StatusCode 404
             }
             continue
         }

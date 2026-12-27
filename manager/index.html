@@ -108,7 +108,11 @@
   .muted { color: var(--muted); }
   .mono { font-family: var(--mono); }
   .chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .chip { background: #12151e; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; background: #12151e; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .ark-thumb { width: 28px; height: 28px; object-fit: contain; border-radius: 6px; background: #0c1018; border: 1px solid rgba(255,255,255,0.08); padding: 2px; flex-shrink: 0; }
+  .ark-thumb-md { width: 42px; height: 42px; object-fit: contain; border-radius: 9px; background: #0c1018; border: 1px solid rgba(255,255,255,0.1); padding: 3px; flex-shrink: 0; }
+  .ark-thumb-lg { width: 56px; height: 56px; object-fit: contain; border-radius: 11px; background: #0c1018; border: 1px solid rgba(255,255,255,0.12); padding: 4px; flex-shrink: 0; }
+  .ark-thumb-xs { width: 17px; height: 17px; object-fit: contain; border-radius: 3px; vertical-align: middle; flex-shrink: 0; }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
   .checklist { display: flex; flex-direction: column; gap: 8px; }
   .check-row { display: flex; align-items: center; justify-content: space-between; background: #12151e; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
@@ -295,6 +299,9 @@
         <div class="btn-row">
           <button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHeatmapMode('creatures')">Creatures</button>
           <button class="btn btn-sm" id="hmModeResources" onclick="setHeatmapMode('resources')">Resources</button>
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-left:6px;">
+            <input type="checkbox" id="hmShowBoxes" checked onchange="drawHeatmap()"> Show Spawn Boxes
+          </label>
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-left:6px;">
             <input type="checkbox" id="hmShowPins" checked onchange="drawHeatmap()"> Show Caves &amp; Pins
           </label>
@@ -698,6 +705,7 @@
 
   <div class="toast-wrap" id="toastWrap"></div>
 
+<script src="/caballus-map-data.js"></script>
 <script src="/ark-data.js"></script>
 <script>
 const D = window.ARK_DATA;
@@ -909,6 +917,15 @@ async function directListRemove(action, sid) {
 // --- SHARED RATES LOADER + HEATMAP + DODODEX + RESOURCE CODEX + CLOUD SYNC ---
 let hmMode = 'creatures', hmFilter = 'all', hmSelectedId = null, hmBound = false, hmHover = null;
 let dodoInited = false;
+const hmMapImg = new Image();
+let hmMapReady = false;
+hmMapImg.onload = () => { hmMapReady = true; drawHeatmap(); };
+hmMapImg.src = '/caballus-map.jpg';
+function imgTag(src, cls, alt) {
+  if (!src) return '';
+  const safeAlt = String(alt || '').replace(/"/g, '&quot;');
+  return `<img src="${src}" alt="${safeAlt}" class="${cls}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`;
+}
 
 async function ensureLiveRates() {
   try {
@@ -933,11 +950,24 @@ async function initHeatmap() {
       const lon = ((e.clientX - rect.left) / rect.width) * 100;
       const lat = ((e.clientY - rect.top) / rect.height) * 100;
       hmHover = { lat, lon };
-      let biomeName = 'Open Ocean';
-      for (const b of Object.values(D.BIOMES)) {
-        if (b.pts.length >= 3 && pointInPoly(lon, lat, b.pts)) { biomeName = b.label; break; }
+      let hint = '';
+      const md = window.CABALLUS_MAP_DATA;
+      if (md && md.obelisks) {
+        for (const ob of md.obelisks) {
+          if (Math.hypot(ob.lon - lon, ob.lat - lat) <= 3.0) { hint = ob.name; break; }
+        }
       }
-      document.getElementById('hmHoverReadout').textContent = `Lat ${lat.toFixed(1)} / Lon ${lon.toFixed(1)} — ${biomeName}`;
+      if (!hint && md && md.caves) {
+        for (const cv of md.caves) {
+          if (Math.hypot(cv[0] - lon, cv[1] - lat) <= 2.3) { hint = 'Cave Entrance'; break; }
+        }
+      }
+      if (!hint) {
+        for (const b of Object.values(D.BIOMES)) {
+          if (b.pts.length >= 3 && pointInPoly(lon, lat, b.pts)) { hint = b.label; break; }
+        }
+      }
+      document.getElementById('hmHoverReadout').textContent = `Lat ${lat.toFixed(1)} / Lon ${lon.toFixed(1)}` + (hint ? ` — ${hint}` : '');
       drawHeatmap();
     });
     canvas.addEventListener('mouseleave', () => {
@@ -997,8 +1027,8 @@ function renderHeatmapList() {
     const sel = it.id === hmSelectedId;
     const tag = hmMode === 'creatures' ? (it.rarity || '') : it.category;
     const tagCls = (it.rare || it.category === 'drop') ? 'warn' : 'ok';
-    return `<div onclick="selectHmItem('${it.id}')" style="cursor:pointer;padding:9px 11px;border-radius:8px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'rgba(56,189,248,0.14)':'#12151e'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <span style="font-weight:600;font-size:13px;">${it.name}</span>
+    return `<div onclick="selectHmItem('${it.id}')" style="cursor:pointer;padding:7px 10px;border-radius:8px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'rgba(56,189,248,0.14)':'#12151e'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">${imgTag(it.img,'ark-thumb',it.name)}<span style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</span></div>
       <span class="nav-pill ${tagCls}">${tag}</span>
     </div>`;
   }).join('');
@@ -1015,10 +1045,20 @@ function selectHmItem(id) {
     const best = tames[0];
     const ko = D.calcKO(c, 150, 100);
     const bestW = ko ? (ko.weapons.find(w => w.id === 'tranq_dart') || ko.weapons[0]) : null;
-    const dropLinks = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${r.name}</span>` : ''; }).join('');
+    const dropLinks = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${imgTag(r.img,'ark-thumb-xs',r.name)}${r.name}</span>` : ''; }).join('');
+    const realBoxes = D.getBoxesForCreature ? D.getBoxesForCreature(c) : [];
+    const srcBadge = realBoxes.length
+      ? `<span class="nav-pill ok">${realBoxes.length} real container box${realBoxes.length===1?'':'es'}</span>`
+      : `<span class="nav-pill">Biome fallback</span>`;
     info.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-        <strong style="font-size:16px;">${c.name}</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          ${imgTag(c.img,'ark-thumb-lg',c.name)}
+          <div>
+            <strong style="font-size:16px;display:block;">${c.name}</strong>
+            <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap;">${srcBadge}<span class="nav-pill">${c.source==='dlc'?'Added Game.ini':'Caballus Native'}</span></div>
+          </div>
+        </div>
         <button class="btn btn-primary btn-sm" onclick="jumpToDododex('${c.id}')">Open Full Dododex Calculator</button>
       </div>
       <div style="font-size:12px;color:var(--accent);margin-bottom:5px;">Zones: ${zLabels}</div>
@@ -1032,11 +1072,21 @@ function selectHmItem(id) {
     const r = D.getResourceById(id);
     if (!r) return;
     const zLabels = r.zones.map(z => D.BIOMES[z] ? D.BIOMES[z].label : z).join(', ');
-    const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
-    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r) : { mode:'fallback', rawCount:0 };
+    const rBadge = ov.mode === 'nodes'
+      ? `<span class="nav-pill ok">${ov.rawCount} real map nodes</span>`
+      : (ov.mode === 'drop_boxes' ? `<span class="nav-pill">${ov.rawCount} dropper container boxes</span>` : `<span class="nav-pill">Biome fallback</span>`);
+    const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
     info.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <strong style="font-size:16px;">${r.name}</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          ${imgTag(r.img,'ark-thumb-lg',r.name)}
+          <div>
+            <strong style="font-size:16px;display:block;">${r.name}</strong>
+            <div style="margin-top:3px;">${rBadge}</div>
+          </div>
+        </div>
         <button class="btn btn-sm" onclick="switchTab('codex')">Open Resource Codex</button>
       </div>
       <div style="font-size:12px;color:var(--accent);margin-bottom:4px;">Zones: ${zLabels}</div>
@@ -1074,59 +1124,133 @@ function drawHeatmap() {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
-  const bg = ctx.createRadialGradient(W*0.5, H*0.5, W*0.1, W*0.5, H*0.5, W*0.7);
-  bg.addColorStop(0, '#164264'); bg.addColorStop(1, '#0b1e30');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (hmMapReady) {
+    ctx.drawImage(hmMapImg, 0, 0, W, H);
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.14)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    const bg = ctx.createRadialGradient(W*0.5, H*0.5, W*0.1, W*0.5, H*0.5, W*0.7);
+    bg.addColorStop(0, '#164264'); bg.addColorStop(1, '#0b1e30');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  }
 
-  ['steppe','grassland','redwoods','swamp','snow','mountain','desert','obsidian','ab_grotto','redwood_w'].forEach(k => {
-    const b = D.BIOMES[k]; if (!b || b.pts.length < 3) return;
-    ctx.beginPath();
-    b.pts.forEach(([x,y], i) => i===0 ? ctx.moveTo(x/100*W, y/100*H) : ctx.lineTo(x/100*W, y/100*H));
-    ctx.closePath();
-    ctx.fillStyle = b.color;
-    ctx.globalAlpha = k === 'ab_grotto' ? 0.55 : 0.92;
-    ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = k === 'ab_grotto' ? '#38bdf8' : 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = k === 'ab_grotto' ? 1.5 : 1;
-    if (k === 'ab_grotto') ctx.setLineDash([4,4]);
-    ctx.stroke(); ctx.setLineDash([]);
-  });
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 1;
-  ctx.font = '10px Consolas, monospace'; ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1;
+  ctx.font = '10px Consolas, monospace'; ctx.fillStyle = 'rgba(255,255,255,0.72)';
   for (let i = 10; i < 100; i += 10) {
     const p = i / 100 * W;
     ctx.beginPath(); ctx.moveTo(p,0); ctx.lineTo(p,H); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0,p); ctx.lineTo(W,p); ctx.stroke();
     ctx.fillText(String(i), p+3, 12); ctx.fillText(String(i), 3, p-3);
   }
-  const labels = [['SNOW',20,22],['REDWOODS',34,34],['MOUNTAINS',34,54],['OBSIDIAN',26,78],['GRASSLANDS',66,30],['STEPPE',83,36],['SWAMP',65,53],['DESERT',67,75],['AB GROTTO',51,43]];
-  ctx.font = 'bold 11px Segoe UI, sans-serif'; ctx.textAlign = 'center';
-  labels.forEach(([t,lat,lon]) => { ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillText(t,lon/100*W+1,lat/100*H+1); ctx.fillStyle='rgba(255,255,255,0.75)'; ctx.fillText(t,lon/100*W,lat/100*H); });
-  ctx.textAlign = 'left';
 
-  const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelectedId);
-  if (sel) {
-    sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => {
+  const showBoxesEl = document.getElementById('hmShowBoxes');
+  const showBoxes = !showBoxesEl || showBoxesEl.checked;
+  const md = window.CABALLUS_MAP_DATA;
+
+  function drawBoxes(boxes) {
+    boxes.forEach(([x1,y1,x2,y2,u]) => {
+      const cx = ((x1 + x2) / 2) / 100 * W;
+      const cy = ((y1 + y2) / 2) / 100 * H;
+      const bw = Math.max(1.8, x2 - x1) / 100 * W;
+      const bh = Math.max(1.8, y2 - y1) / 100 * H;
+      const rad = Math.min(82, Math.max(18, Math.max(bw, bh) * 0.85));
+      const g = ctx.createRadialGradient(cx,cy,2,cx,cy,rad);
+      if (u) {
+        g.addColorStop(0,'rgba(192,132,252,0.58)');
+        g.addColorStop(0.55,'rgba(139,92,246,0.28)');
+        g.addColorStop(1,'rgba(139,92,246,0)');
+      } else {
+        g.addColorStop(0,'rgba(239,68,68,0.55)');
+        g.addColorStop(0.45,'rgba(250,204,21,0.36)');
+        g.addColorStop(0.8,'rgba(56,189,248,0.16)');
+        g.addColorStop(1,'rgba(56,189,248,0)');
+      }
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
+    });
+    if (showBoxes) {
+      boxes.forEach(([x1,y1,x2,y2,u]) => {
+        const px = x1 / 100 * W, py = y1 / 100 * H;
+        const pw = Math.max(4, (x2 - x1) / 100 * W);
+        const ph = Math.max(4, (y2 - y1) / 100 * H);
+        ctx.fillStyle = u ? 'rgba(192,132,252,0.16)' : 'rgba(56,189,248,0.15)';
+        ctx.strokeStyle = u ? 'rgba(216,180,254,0.88)' : 'rgba(56,189,248,0.82)';
+        ctx.lineWidth = 1.2;
+        if (u) ctx.setLineDash([4,3]); else ctx.setLineDash([]);
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeRect(px, py, pw, ph);
+      });
+      ctx.setLineDash([]);
+    }
+  }
+
+  function drawZoneFallback(zones) {
+    zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => {
       const cx = bl.lon/100*W, cy = bl.lat/100*H, rad = bl.r/100*W;
       const g = ctx.createRadialGradient(cx,cy,2,cx,cy,rad);
-      g.addColorStop(0,`rgba(239,68,68,${0.82*bl.w})`); g.addColorStop(0.35,`rgba(250,204,21,${0.62*bl.w})`);
-      g.addColorStop(0.7,`rgba(56,189,248,${0.32*bl.w})`); g.addColorStop(1,'rgba(56,189,248,0)');
+      g.addColorStop(0,`rgba(239,68,68,${0.72*bl.w})`); g.addColorStop(0.4,`rgba(250,204,21,${0.48*bl.w})`);
+      g.addColorStop(0.75,`rgba(56,189,248,${0.22*bl.w})`); g.addColorStop(1,'rgba(56,189,248,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
     }));
   }
+
+  const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelectedId);
+  if (sel) {
+    if (hmMode === 'creatures') {
+      const boxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel) : [];
+      if (boxes.length) drawBoxes(boxes); else drawZoneFallback(sel.zones);
+    } else {
+      const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel) : { mode:'fallback' };
+      if (ov.mode === 'nodes') {
+        const maxN = Math.max(1, ...ov.nodes.map(p => p[2] || 1));
+        ov.nodes.forEach(([lon, lat, n]) => {
+          const cx = lon/100*W, cy = lat/100*H;
+          const wt = Math.min(1, 0.35 + 0.65 * Math.sqrt((n || 1) / maxN));
+          const rad = 11 + wt * 22;
+          const g = ctx.createRadialGradient(cx,cy,1,cx,cy,rad);
+          g.addColorStop(0,`rgba(239,68,68,${0.75*wt})`);
+          g.addColorStop(0.45,`rgba(250,204,21,${0.5*wt})`);
+          g.addColorStop(1,'rgba(56,189,248,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,rad,0,Math.PI*2); ctx.fill();
+        });
+        ov.nodes.forEach(([lon, lat, n]) => {
+          const cx = lon/100*W, cy = lat/100*H;
+          ctx.beginPath(); ctx.arc(cx, cy, Math.min(5.2, 2.3 + Math.sqrt(n || 1) * 0.45), 0, Math.PI*2);
+          ctx.fillStyle = '#fde047'; ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 1; ctx.stroke();
+        });
+      } else if (ov.mode === 'drop_boxes') {
+        drawBoxes(ov.boxes);
+      } else {
+        drawZoneFallback(sel.zones);
+      }
+    }
+  }
+
   if (document.getElementById('hmShowPins').checked) {
-    D.PINS.forEach(p => {
+    if (md && md.caves) {
+      md.caves.forEach(([lon, lat]) => {
+        const px = lon/100*W, py = lat/100*H;
+        ctx.beginPath(); ctx.arc(px,py,3.3,0,Math.PI*2);
+        ctx.fillStyle = '#f8fafc'; ctx.fill();
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2; ctx.stroke();
+      });
+    }
+    const obs = (md && md.obelisks && md.obelisks.length) ? md.obelisks : [];
+    obs.forEach(p => {
       const px = p.lon/100*W, py = p.lat/100*H;
-      ctx.beginPath(); ctx.arc(px,py,5,0,Math.PI*2); ctx.fillStyle=p.color; ctx.fill();
-      ctx.strokeStyle='#0a0d12'; ctx.lineWidth=1.5; ctx.stroke();
-      ctx.font='10px Segoe UI, sans-serif'; ctx.fillStyle='rgba(0,0,0,0.75)'; ctx.fillText(p.name,px+8,py+4);
-      ctx.fillStyle='#fff'; ctx.fillText(p.name,px+7,py+3);
+      ctx.beginPath();
+      ctx.moveTo(px, py-7); ctx.lineTo(px+7, py); ctx.lineTo(px, py+7); ctx.lineTo(px-7, py);
+      ctx.closePath();
+      ctx.fillStyle = p.color; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.font='bold 10px Segoe UI, sans-serif';
+      ctx.fillStyle='rgba(0,0,0,0.8)'; ctx.fillText(p.name,px+10,py+4);
+      ctx.fillStyle='#fff'; ctx.fillText(p.name,px+9,py+3);
     });
   }
   if (hmHover) {
     const hx = hmHover.lon/100*W, hy = hmHover.lat/100*H;
-    ctx.strokeStyle='rgba(255,255,255,0.4)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+    ctx.strokeStyle='rgba(255,255,255,0.45)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
     ctx.beginPath(); ctx.moveTo(hx,0); ctx.lineTo(hx,H); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0,hy); ctx.lineTo(W,hy); ctx.stroke();
     ctx.setLineDash([]);
@@ -1156,11 +1280,11 @@ function renderDododex() {
   const tames = D.calcTame(c, lvl, cachedRates);
   const breed = D.calcBreeding(c, cachedRates);
   const zChips = c.zones.map(z => `<span class="nav-pill">${D.BIOMES[z]?.label || z}</span>`).join('');
-  const dropChips = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${r.name}</span>` : ''; }).join('');
+  const dropChips = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${imgTag(r.img,'ark-thumb-xs',r.name)}${r.name}</span>` : ''; }).join('');
 
   let html = `<div class="card mb">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-      <div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:10px;">
+      <div style="display:flex; align-items:center; gap:14px;">${imgTag(c.img,'ark-thumb-lg',c.name)}<div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div></div>
       <button class="btn btn-primary btn-sm" onclick="jumpToHeatmap('creatures','${c.id}')">Show on Heatmap</button>
     </div>
     <div class="chip-list mb">${zChips}<span class="nav-pill ok">Saddle: ${c.saddleLvl ? 'Lv ' + c.saddleLvl : 'None'}</span><span class="nav-pill ok">Hatch/Gest: ${breed.hatchStr}</span><span class="nav-pill ok">Mature: ${breed.matureStr}</span></div>
@@ -1186,7 +1310,7 @@ function renderDododex() {
       <h3>Food, Time &amp; Narcotics (at ${cachedRates.TamingSpeedMultiplier || 4}x Server Taming)</h3>
       <table><thead><tr><th>Food</th><th>Qty</th><th>Est. Time</th><th>Narcotics</th><th>Narcoberries</th><th>Bio Toxin</th><th>+Bonus Lvls</th></tr></thead><tbody>
       ${tames.map(t => `<tr>
-        <td>${t.resId ? `<a style="cursor:pointer;" onclick="jumpToResource('${t.resId}')">${t.name}</a>` : t.name}</td>
+        <td>${t.resId ? `<a style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;" onclick="jumpToResource('${t.resId}')">${imgTag((D.getResourceById(t.resId)||{}).img,'ark-thumb-xs',t.name)}${t.name}</a>` : t.name}</td>
         <td class="mono">${t.qty}</td>
         <td>${t.timeStr}</td>
         <td class="mono">${t.narcotics || '—'}</td>
@@ -1217,12 +1341,12 @@ function renderCodex() {
     return true;
   });
   document.getElementById('codexGrid').innerHTML = items.map(r => {
-    const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
-    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
-    const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${c.name}</span>` : ''; }).join('');
+    const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
+    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
+    const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name)}${c.name}</span>` : ''; }).join('');
     return `<div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
-        <strong>${r.name}</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">${imgTag(r.img,'ark-thumb-md',r.name)}<strong style="font-size:15px;">${r.name}</strong></div>
         <button class="btn btn-sm" onclick="jumpToResource('${r.id}')">Heatmap</button>
       </div>
       <div style="font-size:12px;margin-bottom:6px;">${r.whereToGet}</div>

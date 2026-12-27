@@ -480,10 +480,130 @@
   function getCreatureByBp(bp) { return CREATURES.find(c => c.bp === bp) || null; }
   function getResourceById(id) { return RESOURCES.find(r => r.id === id) || null; }
 
+  const IMAGES = {
+    'core_angler': 'https://ark.wiki.gg/images/thumb/Anglerfish.png/128px-Anglerfish.png',
+    'core_anky': 'https://ark.wiki.gg/images/thumb/Ankylosaurus.png/128px-Ankylosaurus.png',
+    'core_argy': 'https://ark.wiki.gg/images/thumb/Argentavis.png/128px-Argentavis.png',
+    'core_bary': 'https://ark.wiki.gg/images/thumb/Baryonyx.png/128px-Baryonyx.png',
+    'core_basilo': 'https://ark.wiki.gg/images/thumb/Basilosaurus.png/128px-Basilosaurus.png',
+    'core_beaver': 'https://ark.wiki.gg/images/thumb/Giant_Beaver.png/128px-Giant_Beaver.png',
+    'core_doed': 'https://ark.wiki.gg/images/thumb/Doedicurus.png/128px-Doedicurus.png',
+    'core_equus': 'https://ark.wiki.gg/images/thumb/Equus.png/128px-Equus.png',
+    'core_giga': 'https://ark.wiki.gg/images/thumb/Giganotosaurus.png/128px-Giganotosaurus.png',
+    'core_golem': 'https://ark.wiki.gg/images/thumb/Rock_Elemental.png/128px-Rock_Elemental.png',
+    'core_megatherium': 'https://ark.wiki.gg/images/thumb/Megatherium.png/128px-Megatherium.png',
+    'core_pt': 'https://ark.wiki.gg/images/thumb/Pteranodon.png/128px-Pteranodon.png',
+    'core_quetzal': 'https://ark.wiki.gg/images/thumb/Quetzal.png/128px-Quetzal.png',
+    'core_rex': 'https://ark.wiki.gg/images/thumb/Rex.png/128px-Rex.png',
+    'core_spino': 'https://ark.wiki.gg/images/thumb/Spino.png/128px-Spino.png',
+    'core_stego': 'https://ark.wiki.gg/images/thumb/Stegosaurus.png/128px-Stegosaurus.png',
+    'core_theri': 'https://ark.wiki.gg/images/thumb/Therizinosaur.png/128px-Therizinosaur.png',
+    'core_thyla': 'https://ark.wiki.gg/images/thumb/Thylacoleo.png/128px-Thylacoleo.png',
+    'core_trike': 'https://ark.wiki.gg/images/thumb/Trike.png/128px-Trike.png',
+    'core_tuso': 'https://ark.wiki.gg/images/thumb/Tusoteuthis.png/128px-Tusoteuthis.png',
+    'core_yuty': 'https://ark.wiki.gg/images/thumb/Yutyrannus.png/128px-Yutyrannus.png',
+    'dlc_amargasaurus': 'https://ark.wiki.gg/images/thumb/Amargasaurus.png/128px-Amargasaurus.png',
+    'dlc_andrewsarchus': 'https://ark.wiki.gg/images/thumb/Andrewsarchus.png/128px-Andrewsarchus.png',
+    'dlc_astrocetus': 'https://ark.wiki.gg/images/thumb/Astrocetus.png/128px-Astrocetus.png',
+    'dlc_astrodelphis': 'https://ark.wiki.gg/images/thumb/Astrodelphis.png/128px-Astrodelphis.png',
+    'dlc_carcha': 'https://ark.wiki.gg/images/thumb/Carcharodontosaurus.png/128px-Carcharodontosaurus.png',
+    'dlc_cw_blood': 'https://ark.wiki.gg/images/thumb/Blood_Crystal_Wyvern.png/128px-Blood_Crystal_Wyvern.png',
+    'dlc_cw_ember': 'https://ark.wiki.gg/images/thumb/Ember_Crystal_Wyvern.png/128px-Ember_Crystal_Wyvern.png',
+    'dlc_cw_trop': 'https://ark.wiki.gg/images/thumb/Tropical_Crystal_Wyvern.png/128px-Tropical_Crystal_Wyvern.png',
+    'dlc_desmodus': 'https://ark.wiki.gg/images/thumb/Desmodus.png/128px-Desmodus.png',
+    'dlc_dinopithecus': 'https://ark.wiki.gg/images/thumb/Dinopithecus.png/128px-Dinopithecus.png',
+    'dlc_enforcer': 'https://ark.wiki.gg/images/thumb/Enforcer.png/128px-Enforcer.png',
+    'dlc_fjordhawk': 'https://ark.wiki.gg/images/thumb/Fjordhawk.png/128px-Fjordhawk.png',
+    'dlc_maewing': 'https://ark.wiki.gg/images/thumb/Maewing.png/128px-Maewing.png',
+    'dlc_megachelon': 'https://ark.wiki.gg/images/thumb/Megachelon.png/128px-Megachelon.png',
+    'dlc_noglin': 'https://ark.wiki.gg/images/thumb/Noglin.png/128px-Noglin.png',
+    'dlc_rhynio': 'https://ark.wiki.gg/images/thumb/Rhyniognatha.png/128px-Rhyniognatha.png',
+    'dlc_scout': 'https://ark.wiki.gg/images/thumb/Scout.png/128px-Scout.png',
+    'dlc_shadowmane': 'https://ark.wiki.gg/images/thumb/Shadowmane.png/128px-Shadowmane.png',
+    'dlc_sinomacrops': 'https://ark.wiki.gg/images/thumb/Sinomacrops.png/128px-Sinomacrops.png',
+    'dlc_tropeo': 'https://ark.wiki.gg/images/thumb/Tropeognathus.png/128px-Tropeognathus.png',
+    'dlc_voidwyrm': 'https://ark.wiki.gg/images/thumb/Voidwyrm.png/128px-Voidwyrm.png',
+    'nat_alpha_sea': 'https://ark.wiki.gg/images/thumb/Alpha_Mosasaur.png/128px-Alpha_Mosasaur.png',
+    'nat_alphas': 'https://ark.wiki.gg/images/thumb/Alpha_T-Rex.png/128px-Alpha_T-Rex.png',
+    'nat_basilisk': 'https://ark.wiki.gg/images/thumb/Basilisk.png/128px-Basilisk.png',
+    'nat_bloodstalker': 'https://ark.wiki.gg/images/thumb/Bloodstalker.png/128px-Bloodstalker.png',
+    'nat_boa': 'https://ark.wiki.gg/images/thumb/Titanoboa.png/128px-Titanoboa.png',
+    'nat_deathworm': 'https://ark.wiki.gg/images/thumb/Deathworm.png/128px-Deathworm.png',
+    'nat_deino': 'https://ark.wiki.gg/images/thumb/Deinonychus.png/128px-Deinonychus.png',
+    'nat_ferox': 'https://ark.wiki.gg/images/thumb/Ferox.png/128px-Ferox.png',
+    'nat_firewyvern': 'https://ark.wiki.gg/images/thumb/Fire_Wyvern.png/128px-Fire_Wyvern.png',
+    'nat_gacha': 'https://ark.wiki.gg/images/thumb/Gacha.png/128px-Gacha.png',
+    'nat_gasbags': 'https://ark.wiki.gg/images/thumb/Gasbags.png/128px-Gasbags.png',
+    'nat_griffin': 'https://ark.wiki.gg/images/thumb/Griffin.png/128px-Griffin.png',
+    'nat_magmasaur': 'https://ark.wiki.gg/images/thumb/Magmasaur.png/128px-Magmasaur.png',
+    'nat_managarmr': 'https://ark.wiki.gg/images/thumb/Managarmr.png/128px-Managarmr.png',
+    'nat_phoenix': 'https://ark.wiki.gg/images/thumb/Phoenix.png/128px-Phoenix.png',
+    'nat_reaper': 'https://ark.wiki.gg/images/thumb/Reaper_Queen.png/128px-Reaper_Queen.png',
+    'nat_rockdrake': 'https://ark.wiki.gg/images/thumb/Rock_Drake.png/128px-Rock_Drake.png',
+    'nat_seeker': 'https://ark.wiki.gg/images/thumb/Seeker.png/128px-Seeker.png',
+    'nat_snowowl': 'https://ark.wiki.gg/images/thumb/Snow_Owl.png/128px-Snow_Owl.png',
+    'nat_velonasaur': 'https://ark.wiki.gg/images/thumb/Velonasaur.png/128px-Velonasaur.png',
+    'res_ambergris': 'https://ark.wiki.gg/images/thumb/Ambergris.png/128px-Ambergris.png',
+    'res_biotoxin': 'https://ark.wiki.gg/images/thumb/Bio_Toxin.png/128px-Bio_Toxin.png',
+    'res_blackpearl': 'https://ark.wiki.gg/images/thumb/Black_Pearl.png/128px-Black_Pearl.png',
+    'res_bloodpack': 'https://ark.wiki.gg/images/thumb/Blood_Pack.png/128px-Blood_Pack.png',
+    'res_chitin': 'https://ark.wiki.gg/images/thumb/Chitin.png/128px-Chitin.png',
+    'res_crystal': 'https://ark.wiki.gg/images/thumb/Crystal.png/128px-Crystal.png',
+    'res_el_dust': 'https://ark.wiki.gg/images/thumb/Element_Dust.png/128px-Element_Dust.png',
+    'res_element': 'https://ark.wiki.gg/images/thumb/Element.png/128px-Element.png',
+    'res_fungal': 'https://ark.wiki.gg/images/thumb/Fungal_Wood.png/128px-Fungal_Wood.png',
+    'res_gas': 'https://ark.wiki.gg/images/thumb/Congealed_Gas_Ball.png/128px-Congealed_Gas_Ball.png',
+    'res_gems': 'https://ark.wiki.gg/images/thumb/Green_Gem.png/128px-Green_Gem.png',
+    'res_honey': 'https://ark.wiki.gg/images/thumb/Giant_Bee_Honey.png/128px-Giant_Bee_Honey.png',
+    'res_kibble': 'https://ark.wiki.gg/images/thumb/Extraordinary_Kibble.png/128px-Extraordinary_Kibble.png',
+    'res_metal': 'https://ark.wiki.gg/images/thumb/Metal.png/128px-Metal.png',
+    'res_mutagel': 'https://ark.wiki.gg/images/thumb/Mutagel.png/128px-Mutagel.png',
+    'res_mutagen': 'https://ark.wiki.gg/images/thumb/Mutagen.png/128px-Mutagen.png',
+    'res_obsidian': 'https://ark.wiki.gg/images/thumb/Obsidian.png/128px-Obsidian.png',
+    'res_oil': 'https://ark.wiki.gg/images/thumb/Oil.png/128px-Oil.png',
+    'res_orgpoly': 'https://ark.wiki.gg/images/thumb/Organic_Polymer.png/128px-Organic_Polymer.png',
+    'res_primalc': 'https://ark.wiki.gg/images/thumb/Primal_Crystal.png/128px-Primal_Crystal.png',
+    'res_rareflower': 'https://ark.wiki.gg/images/thumb/Rare_Flower.png/128px-Rare_Flower.png',
+    'res_rareshroom': 'https://ark.wiki.gg/images/thumb/Rare_Mushroom.png/128px-Rare_Mushroom.png',
+    'res_silica': 'https://ark.wiki.gg/images/thumb/Silica_Pearls.png/128px-Silica_Pearls.png',
+    'res_silk': 'https://ark.wiki.gg/images/thumb/Silk.png/128px-Silk.png',
+    'res_sulfur': 'https://ark.wiki.gg/images/thumb/Sulfur.png/128px-Sulfur.png',
+    'res_venom': 'https://ark.wiki.gg/images/thumb/Nameless_Venom.png/128px-Nameless_Venom.png'
+  };
+
+  function getImg(id) { return IMAGES[id] || ''; }
+  function getBoxesForCreature(c) {
+    const md = window.CABALLUS_MAP_DATA;
+    if (md && md.creatureBoxes && Array.isArray(md.creatureBoxes[c.id]) && md.creatureBoxes[c.id].length) return md.creatureBoxes[c.id];
+    return [];
+  }
+  function getResourceMapOverlay(r) {
+    const md = window.CABALLUS_MAP_DATA;
+    if (!md) return { nodes: [], boxes: [], rawCount: 0, mode: 'fallback' };
+    const nodes = (md.resourceNodes && Array.isArray(md.resourceNodes[r.id])) ? md.resourceNodes[r.id] : [];
+    if (nodes.length) return { nodes, boxes: [], rawCount: (md.resourceRawCounts && md.resourceRawCounts[r.id]) || nodes.length, mode: 'nodes' };
+    if (Array.isArray(r.dropCreatures) && r.dropCreatures.length && md.creatureBoxes) {
+      const seen = new Set(); const union = [];
+      r.dropCreatures.forEach(cid => {
+        (md.creatureBoxes[cid] || []).forEach(b => {
+          const k = b.join(',');
+          if (!seen.has(k)) { seen.add(k); union.push(b); }
+        });
+      });
+      if (union.length) return { nodes: [], boxes: union.slice(0, 80), rawCount: union.length, mode: 'drop_boxes' };
+    }
+    return { nodes: [], boxes: [], rawCount: 0, mode: 'fallback' };
+  }
+
+  CREATURES.forEach(c => { c.img = IMAGES[c.id] || ''; });
+  RESOURCES.forEach(r => { r.img = IMAGES[r.id] || ''; });
+
   window.ARK_DATA = {
     BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
     CREATURES, RESOURCES,
     formatDuration, calcKO, calcTame, calcBreeding,
-    getCreatureById, getCreatureByBp, getResourceById
+    getCreatureById, getCreatureByBp, getResourceById,
+    IMAGES, getImg, getBoxesForCreature, getResourceMapOverlay
   };
 })();
+
