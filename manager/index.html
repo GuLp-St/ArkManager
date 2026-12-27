@@ -462,14 +462,14 @@
           <span id="portalSyncBadge" class="badge warn"><span class="dot"></span>OFF</span>
         </div>
         <div class="grid grid-2">
-          <div class="field"><label>Vercel Portal URL</label><input id="psUrl" placeholder="https://ark-companion-portal.vercel.app"></div>
+          <div class="field"><label>Vercel Portal URL</label><input id="psUrl" placeholder="https://arkmanager-vercel-portal.vercel.app"></div>
           <div class="field"><label>Unique Server ID</label><input id="psServerId" class="mono" placeholder="myworld-caballus"></div>
           <div class="field" style="grid-column: span 2;">
-            <label>Sync Secret (paste into Vercel Env Var <code>SYNC_SECRET</code>)</label>
+            <label>Manager Owner Token (auto-generated &mdash; claims your Unique Server ID; no Vercel env var needed)</label>
             <div class="pw-wrap">
               <input id="psSecret" type="password" class="mono">
               <button class="btn btn-sm" type="button" onclick="togglePw('psSecret')">Show</button>
-              <button class="btn btn-sm" type="button" onclick="navigator.clipboard.writeText(document.getElementById('psSecret').value).then(()=>toast('Copied Sync Secret','ok'))">Copy</button>
+              <button class="btn btn-sm" type="button" onclick="navigator.clipboard.writeText(document.getElementById('psSecret').value).then(()=>toast('Copied Owner Token','ok'))">Copy</button>
             </div>
           </div>
         </div>
@@ -480,7 +480,7 @@
             <button class="btn btn-primary" onclick="savePortalSync()">Save &amp; Sync</button>
           </div>
         </div>
-        <div class="muted" style="font-size:12px; margin-top:8px;" id="psStatusLine">Not synced yet. See <code>vercel-portal/README.md</code> for the 4-step deploy guide.</div>
+        <div class="muted" style="font-size:12px; margin-top:8px;" id="psStatusLine">Not synced yet. No Vercel env vars required &mdash; paste your Vercel URL and click Save &amp; Sync. See <code>vercel-portal/README.md</code>.</div>
       </div>
     </section>
 

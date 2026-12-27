@@ -518,17 +518,48 @@ function Write-AutoSettings {
     Write-TextNoBom -Path $AutoSettingsPath -Content (($Settings | ConvertTo-Json -Depth 4) + "`r`n")
 }
 
-function Read-PortalSyncSettings {
-    $defaults = @{ enabled = $false; portalUrl = ""; syncSecret = ""; serverId = "myworld-caballus" }
-    if (-not (Test-Path $PortalSyncPath)) { return $defaults }
+function New-RandomHex {
+    param([int]$ByteCount = 32)
+    $bytes = New-Object byte[] $ByteCount
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try {
-        $raw = ([System.IO.File]::ReadAllText($PortalSyncPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
-        $obj = $raw | ConvertFrom-Json
-        if ($null -ne $obj.enabled) { $defaults.enabled = [bool]$obj.enabled }
-        if ($null -ne $obj.portalUrl) { $defaults.portalUrl = [string]$obj.portalUrl }
-        if ($null -ne $obj.syncSecret) { $defaults.syncSecret = [string]$obj.syncSecret }
-        if ($null -ne $obj.serverId) { $defaults.serverId = [string]$obj.serverId }
-    } catch { }
+        $rng.GetBytes($bytes)
+    } finally {
+        $rng.Dispose()
+    }
+    return (($bytes | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
+function Read-PortalSyncSettings {
+    $defaults = @{ enabled = $false; portalUrl = ""; syncSecret = ""; serverId = "" }
+    $existed = Test-Path $PortalSyncPath
+    if ($existed) {
+        try {
+            $raw = ([System.IO.File]::ReadAllText($PortalSyncPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+            $obj = $raw | ConvertFrom-Json
+            if ($null -ne $obj.enabled) { $defaults.enabled = [bool]$obj.enabled }
+            if ($null -ne $obj.portalUrl) { $defaults.portalUrl = [string]$obj.portalUrl }
+            if ($null -ne $obj.syncSecret) { $defaults.syncSecret = [string]$obj.syncSecret }
+            if ($null -ne $obj.serverId) { $defaults.serverId = [string]$obj.serverId }
+        } catch { }
+    }
+    $changed = $false
+    if ([string]::IsNullOrWhiteSpace($defaults.syncSecret)) {
+        $defaults.syncSecret = New-RandomHex -ByteCount 32
+        $changed = $true
+    }
+    if ([string]::IsNullOrWhiteSpace($defaults.serverId)) {
+        $cfg = Read-ConfigBat
+        $rawName = [string]$cfg["SESSION_NAME"]
+        $slug = ($rawName.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+        if ([string]::IsNullOrWhiteSpace($slug)) { $slug = "ark-server" }
+        if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).TrimEnd('-') }
+        $defaults.serverId = $slug + "-" + (New-RandomHex -ByteCount 2)
+        $changed = $true
+    }
+    if ($changed -or -not $existed) {
+        try { Write-PortalSyncSettings -Settings $defaults } catch { }
+    }
     return $defaults
 }
 

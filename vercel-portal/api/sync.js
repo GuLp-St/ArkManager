@@ -1,20 +1,21 @@
 import { put } from '@vercel/blob';
-import { timingSafeEq } from './_lib.js';
+import { readBlobJson, sha256Hex, timingSafeEq } from './_lib.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  const secret = process.env.SYNC_SECRET;
-  if (!secret) {
-    return res.status(500).json({ ok: false, error: 'SYNC_SECRET not configured' });
-  }
+  const authHeader = String(req.headers?.authorization || '');
+  const token = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
 
-  const authHeader = req.headers?.authorization || '';
-  const expected = `Bearer ${secret}`;
-  if (!timingSafeEq(authHeader, expected)) {
-    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  const globalSecret = process.env.SYNC_SECRET;
+  if (globalSecret) {
+    if (!timingSafeEq(token, globalSecret)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized' });
+    }
+  } else if (token.length < 16) {
+    return res.status(401).json({ ok: false, error: 'Missing manager owner token' });
   }
 
   try {
@@ -24,9 +25,19 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'Invalid serverId (use 2-48 lowercase letters, numbers, hyphens).' });
     }
 
+    const ownerTokenHash = sha256Hex(token);
+    const existing = await readBlobJson(`servers/${serverId}.json`);
+    if (!globalSecret && existing && existing.ownerTokenHash && !timingSafeEq(existing.ownerTokenHash, ownerTokenHash)) {
+      return res.status(403).json({
+        ok: false,
+        error: 'This serverId is already claimed by another ARK Manager. Choose a different Unique Server ID.'
+      });
+    }
+
     const pushedAt = new Date().toISOString();
     const snapshot = {
       serverId,
+      ownerTokenHash,
       sessionName: String(body.sessionName || serverId).slice(0, 80),
       mapName: String(body.mapName || 'Unknown').slice(0, 64),
       mapModId: String(body.mapModId || '').replace(/[^\d]/g, ''),

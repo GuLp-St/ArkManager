@@ -16,7 +16,8 @@ export function timingSafeEq(a, b) {
 }
 
 function getSigningSecret() {
-  return process.env.SESSION_SECRET || process.env.SYNC_SECRET || '';
+  const raw = process.env.SESSION_SECRET || process.env.SYNC_SECRET || process.env.BLOB_READ_WRITE_TOKEN || 'ark-portal-default';
+  return sha256Hex(`ark-portal-session:${raw}`);
 }
 
 export function signToken(serverId) {

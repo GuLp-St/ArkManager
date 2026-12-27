@@ -60,7 +60,7 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 
 ---
 
-## 2. Deploying the Player Portal to Vercel (Same Repo)
+## 2. Deploying the Player Portal to Vercel (Same Repo, Zero Env Vars)
 
 You **do not** need a separate repository for Vercel — deploy `vercel-portal/` directly from this monorepo:
 
@@ -70,14 +70,15 @@ You **do not** need a separate repository for Vercel — deploy `vercel-portal/`
    - **Framework Preset:** `Other`
    - **Build Command:** *(leave empty)*
    - **Output Directory:** `public`
-3. Attach a **Vercel Blob** store (**Storage → Create Database → Blob**), choose **Private** access (e.g. region `sin1` for Southeast Asia / Malaysia), and link it to the project.
-4. Add **Environment Variables** in Vercel:
-   - `SYNC_SECRET` — a long random secret (matches `syncSecret` in your local `manager/portal-sync.json`).
-   - `SESSION_SECRET` — another long random secret used to sign player unlock sessions.
-5. Deploy!
-6. Copy your live Vercel URL (`https://<your-project>.vercel.app`) into the local Manager UI under **Network & Tailscale → Cloud Player Portal Sync**, set the matching `syncSecret`, choose a `serverId`, and enable sync.
+3. Attach a **Vercel Blob** store (**Storage → Create Database → Blob**), choose **Private** access (e.g. region `sin1` for Southeast Asia / Malaysia), and link it to the project. Vercel automatically injects `BLOB_READ_WRITE_TOKEN`.
+4. Deploy! **No manual environment variables are required.**
+5. Copy your live Vercel URL (`https://<your-project>.vercel.app`) into the local Manager UI under **Network & Tailscale → Cloud Player Portal (Vercel Sync)** and enable Auto-Sync.
 
-> **Security Note:** Real passwords, `config.bat`, `manager/portal-sync.json`, `server/`, `steamcmd/`, and `backups/` are excluded by `.gitignore` and never pushed to Git. Only safe player-facing metadata and password hashes are synced to the portal.
+Each local `ArkManager` auto-generates its own **Manager Owner Token** and claims its unique `serverId` on first sync — so anyone hosting `ArkManager` can opt in automatically without sharing a global secret, while nobody else can hijack another host's server entry. Players unlock any listed server using only its **in-game server password**.
+
+> **Optional private portal mode:** Set `SYNC_SECRET` (and optionally `SESSION_SECRET`) in Vercel if you want to restrict your portal to invite-only managers.
+
+> **Security Note:** Real passwords, `config.bat`, `manager/portal-sync.json`, `server/`, `steamcmd/`, and `backups/` are excluded by `.gitignore` and never pushed to Git. Only safe player-facing metadata and hashes are synced to the portal.
 
 ---
 

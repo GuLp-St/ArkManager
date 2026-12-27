@@ -1,37 +1,34 @@
 # ARK Player Companion Portal (Vercel)
 
-A public, multi-server, **in-game-password-gated** player companion portal designed to deploy straight to **Vercel** with a **Private Vercel Blob Store** (`sin1` / Singapore).
+A public, multi-server, **in-game-password-gated** player companion portal designed to deploy straight to **Vercel** with a **Private Vercel Blob Store** (`sin1` / Singapore) and **zero manual environment variables**.
 
 Players **never** get admin controls or RCON access. Each host's local **ARK Server Manager UI** automatically pushes safe live snapshots every 30 seconds (`status`, `online player names`, `rates`, `mods`, `custom spawns`, `custom resource drops`, `Tailscale join address`, and a **SHA-256 hash** of the in-game `SERVER_PASSWORD`).
 
+Any host running `ArkManager` can join the portal automatically: on the first sync for a new `serverId`, the portal saves a hash of that manager's auto-generated owner token so nobody else can overwrite or hijack that server entry.
+
 ---
 
-## 4-Step Deploy Guide
+## 3-Step Zero-Config Deploy Guide
 
 1. **Import to Vercel:**
-   - Push this `vercel-portal/` folder to a GitHub repository (or run `npx vercel --prod` from a machine with Node.js).
-   - Go to https://vercel.com/new and import the repo.
+   - Go to https://vercel.com/new and import `GuLp-St/ArkManager`.
+   - **Root Directory:** `vercel-portal`
    - **Framework Preset:** `Other`
+   - **Build Command:** *(leave empty)*
    - **Output Directory:** `public`
-   - Click **Deploy**.
+   - Click **Deploy**. *(No manual environment variables required!)*
 
 2. **Attach a Private Vercel Blob Store:**
    - Open your project in Vercel → **Storage → Create Database → Blob**.
-   - Name: `ark-portal-store`
    - Access: **`Private`**
-   - Region: **`sin1` (Singapore)** (lowest latency for Malaysia)
-   - Connect it to this project (Vercel automatically adds `BLOB_READ_WRITE_TOKEN`).
+   - Region: **`sin1` (Singapore)** (lowest latency for Malaysia / SEA)
+   - Connect it to this project (Vercel automatically injects `BLOB_READ_WRITE_TOKEN`, which is also used as the fallback key for signing player unlock cookies).
 
-3. **Set Environment Variables:**
-   - Go to **Settings → Environment Variables** and add:
-     - `SYNC_SECRET` — copy the exact secret from your local Manager UI (**Network & Ping → Cloud Player Portal** card, stored in `manager/portal-sync.json`).
-     - `SESSION_SECRET` — any random 32+ character string (used to sign player unlock cookies).
-   - Trigger a **Redeploy** so the new environment variables take effect.
+3. **Connect Any Local Manager UI:**
+   - Open `http://localhost:8787/` → **Network & Tailscale** → **Cloud Player Portal (Vercel Sync)**.
+   - Paste your live URL (e.g. `https://arkmanager-vercel-portal.vercel.app`).
+   - Check **Enable Auto-Sync (every 30s)** and click **Save & Sync**.
 
-4. **Connect Your Local Manager UI:**
-   - Open `http://localhost:8787/` → **Network & Ping** → **Cloud Player Portal (Vercel Sync)**.
-   - Paste your live URL (e.g. `https://ark-companion-portal.vercel.app`).
-   - Check **Enable Auto-Sync (30s)** and click **Save & Sync**.
+> **Optional private / invite-only mode:** If you ever want to restrict which managers are allowed to register on your portal, add a `SYNC_SECRET` environment variable in Vercel (and optionally `SESSION_SECRET` for cookie signing) and redeploy. When `SYNC_SECRET` is unset, any manager can auto-claim its own unique `serverId`!
 
-> **Adding more servers later:** Any friend hosting their own ARK Server Manager can point their `portal-sync.json` to the same `portalUrl` and `SYNC_SECRET` with a unique `serverId` (e.g. `friends-fjordur`) — it will appear automatically on the landing directory!
-
+> **Adding more servers:** Any friend hosting their own ARK Server Manager just pastes the same `portalUrl` into their Manager UI, picks a unique `serverId` (auto-generated on first run), and enables Auto-Sync — it appears automatically on the portal directory, gated only by each server's in-game password!
