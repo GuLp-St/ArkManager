@@ -98,6 +98,15 @@
   .hm-badge-surf { background: rgba(250,204,21,0.14); color: #fde047; border: 1px solid rgba(250,204,21,0.35); }
   .hm-badge-cave { background: rgba(192,132,252,0.16); color: #e9d5ff; border: 1px solid rgba(192,132,252,0.4); }
   .hm-badge-base { background: rgba(52,211,153,0.15); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.38); }
+  .hm-canvas-wrap { position: relative; width: 100%; max-width: 600px; margin: 0 auto; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #0b1d2e; }
+  .hm-canvas-wrap.hm-expanded { position: fixed; inset: 0; z-index: 9999; max-width: none; width: 100vw; height: 100vh; border-radius: 0; border: none; background: rgba(5, 8, 14, 0.94); backdrop-filter: blur(6px); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 18px; gap: 10px; }
+  .hm-canvas-wrap.hm-expanded #heatmapCanvas { width: min(85vh, 92vw) !important; height: min(85vh, 92vw) !important; border-radius: 12px; border: 1px solid rgba(56,189,248,0.35); box-shadow: 0 20px 60px rgba(0,0,0,0.7); }
+  .hm-zoom-bar { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; align-items: center; gap: 4px; background: rgba(11,15,25,0.82); border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; padding: 4px; backdrop-filter: blur(4px); }
+  .hm-canvas-wrap.hm-expanded .hm-zoom-bar { position: static; margin-bottom: 2px; }
+  .hm-zoom-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12); background: #161c2a; color: var(--text); cursor: pointer; font-weight: 600; }
+  .hm-zoom-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .hm-expanded-hud { display: none; }
+  .hm-canvas-wrap.hm-expanded .hm-expanded-hud { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text); flex-wrap: wrap; justify-content: center; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
   th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
@@ -273,8 +282,15 @@
               <span id="hmHover">Hover map for Lat / Lon &amp; biome</span>
               <span class="heat-legend" id="hmLegend">Low <span class="heat-bar"></span> Peak</span>
             </div>
-            <div style="max-width:600px; margin:0 auto;">
-              <canvas id="heatmapCanvas" width="600" height="600" style="width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--border);background:#0b1d2e;cursor:crosshair;"></canvas>
+            <div id="hmCanvasWrap" class="hm-canvas-wrap" onclick="if(hmExpanded && event.target===this) toggleHmExpand(false);">
+              <div class="hm-expanded-hud" id="hmExpandedHud"><span id="hmExpandedReadout">Hover map for Lat / Lon &amp; biome</span><span class="muted" style="font-size:11px;">Scroll to zoom &bull; Drag to pan &bull; Esc to close</span></div>
+              <div class="hm-zoom-bar">
+                <button class="hm-zoom-btn" onclick="event.stopPropagation(); zoomHeatmap(-0.5)" title="Zoom Out">&minus;</button>
+                <button class="hm-zoom-btn mono" id="hmZoomLabel" onclick="event.stopPropagation(); resetHmZoom()" title="Reset Zoom">100%</button>
+                <button class="hm-zoom-btn" onclick="event.stopPropagation(); zoomHeatmap(0.5)" title="Zoom In">+</button>
+                <button class="hm-zoom-btn" id="hmExpandBtn" onclick="event.stopPropagation(); toggleHmExpand()" title="Enlarge Map">&#x26F6; Enlarge</button>
+              </div>
+              <canvas id="heatmapCanvas" width="900" height="900" style="width:100%;height:auto;display:block;background:#0b1d2e;cursor:zoom-in;"></canvas>
             </div>
             <div id="hmDetail" class="card" style="margin-top:12px; background:#10141d; padding:14px;">
               <div class="muted" style="font-size:12px;">Click a creature or resource on the right to highlight biomes, taming summary, and linked resources.</div>
@@ -393,6 +409,65 @@ const D = window.ARK_DATA;
 let activeServer = null;
 let pendingUnlockId = null;
 let hmMode = 'creatures', hmFilter = 'all', hmLayer = 'all', hmSelId = null, hmHover = null, hmScoutPin = null;
+let hmZoom = 1, hmPanX = 0, hmPanY = 0, hmExpanded = false, hmDragging = false, hmDragMoved = false, hmDragStartX = 0, hmDragStartY = 0, hmPanStartX = 0, hmPanStartY = 0;
+
+function clampHmPan(W, H) {
+  hmPanX = Math.max(W - W * hmZoom, Math.min(0, hmPanX));
+  hmPanY = Math.max(H - H * hmZoom, Math.min(0, hmPanY));
+}
+function updateHmZoomUI() {
+  const zl = document.getElementById('hmZoomLabel');
+  if (zl) zl.textContent = Math.round(hmZoom * 100) + '%';
+  const eb = document.getElementById('hmExpandBtn');
+  if (eb) eb.innerHTML = hmExpanded ? '&#10005; Close' : '&#x26F6; Enlarge';
+  const c = document.getElementById('heatmapCanvas');
+  if (c) c.style.cursor = hmZoom > 1 ? (hmDragging ? 'grabbing' : 'grab') : (hmMode === 'bases' ? 'crosshair' : (hmExpanded ? 'crosshair' : 'zoom-in'));
+}
+function zoomHeatmap(delta, anchorCx, anchorCy) {
+  const canvas = document.getElementById('heatmapCanvas');
+  if (!canvas) return;
+  const W = canvas.width, H = canvas.height;
+  const prev = hmZoom;
+  hmZoom = Math.max(1, Math.min(4.5, +(hmZoom + delta).toFixed(2)));
+  if (hmZoom === prev) return;
+  const ax = (typeof anchorCx === 'number') ? anchorCx : W * 0.5;
+  const ay = (typeof anchorCy === 'number') ? anchorCy : H * 0.5;
+  const worldX = (ax - hmPanX) / prev;
+  const worldY = (ay - hmPanY) / prev;
+  hmPanX = ax - worldX * hmZoom;
+  hmPanY = ay - worldY * hmZoom;
+  clampHmPan(W, H);
+  updateHmZoomUI();
+  drawHeatmap();
+}
+function resetHmZoom() {
+  hmZoom = 1; hmPanX = 0; hmPanY = 0;
+  updateHmZoomUI();
+  drawHeatmap();
+}
+function toggleHmExpand(force) {
+  hmExpanded = (typeof force === 'boolean') ? force : !hmExpanded;
+  const wrap = document.getElementById('hmCanvasWrap');
+  if (wrap) wrap.classList.toggle('hm-expanded', hmExpanded);
+  document.body.style.overflow = hmExpanded ? 'hidden' : '';
+  const er = document.getElementById('hmExpandedReadout');
+  const nr = document.getElementById('hmHover');
+  if (er && nr) er.textContent = nr.textContent;
+  updateHmZoomUI();
+  drawHeatmap();
+}
+function clientToMapCoords(e, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+  const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+  const wx = (cx - hmPanX) / hmZoom;
+  const wy = (cy - hmPanY) / hmZoom;
+  return {
+    cx, cy,
+    lon: Math.max(0, Math.min(100, (wx / canvas.width) * 100)),
+    lat: Math.max(0, Math.min(100, (wy / canvas.height) * 100))
+  };
+}
 let codexFilter = 'all', codexMode = 'resources', recipeBatch = 1;
 let xpFromLvl = 1, xpToLvl = 64, xpBuffNote = false, xpBuffBroth = false, xpBuffToilet = false;
 
@@ -622,6 +697,7 @@ async function switchHeatmapMap(key) {
   if (!cat) return;
   hmMapKey = key;
   hmScoutPin = null;
+  resetHmZoom();
   const selEl = document.getElementById('hmMapSelect');
   if (selEl && selEl.value !== key) selEl.value = key;
   const titleEl = document.getElementById('hmTitle');
@@ -774,10 +850,37 @@ function initHeatmapCanvas() {
   if (hmCanvasBound) return;
   hmCanvasBound = true;
   const canvas = document.getElementById('heatmapCanvas');
-  canvas.addEventListener('mousemove', e => {
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const { cx, cy } = clientToMapCoords(e, canvas);
+    zoomHeatmap(e.deltaY < 0 ? 0.35 : -0.35, cx, cy);
+  }, { passive: false });
+  canvas.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    hmDragging = hmZoom > 1;
+    hmDragMoved = false;
+    hmDragStartX = e.clientX; hmDragStartY = e.clientY;
+    hmPanStartX = hmPanX; hmPanStartY = hmPanY;
+    if (hmDragging) updateHmZoomUI();
+  });
+  window.addEventListener('mousemove', e => {
+    if (!hmDragging) return;
     const rect = canvas.getBoundingClientRect();
-    const lon = ((e.clientX - rect.left) / rect.width) * 100;
-    const lat = ((e.clientY - rect.top) / rect.height) * 100;
+    const dx = e.clientX - hmDragStartX, dy = e.clientY - hmDragStartY;
+    if (Math.hypot(dx, dy) > 5) hmDragMoved = true;
+    hmPanX = hmPanStartX + dx * (canvas.width / Math.max(1, rect.width));
+    hmPanY = hmPanStartY + dy * (canvas.height / Math.max(1, rect.height));
+    clampHmPan(canvas.width, canvas.height);
+    drawHeatmap();
+  });
+  window.addEventListener('mouseup', () => {
+    if (hmDragging) { hmDragging = false; updateHmZoomUI(); }
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && hmExpanded) toggleHmExpand(false);
+  });
+  canvas.addEventListener('mousemove', e => {
+    const { lon, lat } = clientToMapCoords(e, canvas);
     hmHover = { lat, lon };
     let hint = '';
     const md = hmMapData || window.CABALLUS_MAP_DATA;
@@ -796,19 +899,27 @@ function initHeatmapCanvas() {
         if (b.pts.length >= 3 && pointInPoly(lon, lat, b.pts)) { hint = b.label; break; }
       }
     }
-    document.getElementById('hmHover').textContent = `Lat ${lat.toFixed(1)} / Lon ${lon.toFixed(1)}` + (hint ? ` — ${hint}` : '');
+    const txt = `Lat ${lat.toFixed(1)} / Lon ${lon.toFixed(1)}` + (hint ? ` — ${hint}` : '');
+    document.getElementById('hmHover').textContent = txt;
+    const er = document.getElementById('hmExpandedReadout');
+    if (er) er.textContent = txt;
     drawHeatmap();
   });
   canvas.addEventListener('mouseleave', () => {
     hmHover = null;
-    document.getElementById('hmHover').textContent = hmMode === 'bases' ? 'Click anywhere on map to scout nearby resources' : 'Hover map for Lat / Lon & biome';
+    const txt = hmMode === 'bases' ? 'Click anywhere on map to scout nearby resources' : 'Hover map for Lat / Lon & biome';
+    document.getElementById('hmHover').textContent = txt;
+    const er = document.getElementById('hmExpandedReadout');
+    if (er) er.textContent = txt;
     drawHeatmap();
   });
   canvas.addEventListener('click', e => {
-    if (hmMode !== 'bases') return;
-    const rect = canvas.getBoundingClientRect();
-    const lon = ((e.clientX - rect.left) / rect.width) * 100;
-    const lat = ((e.clientY - rect.top) / rect.height) * 100;
+    if (hmDragMoved) { hmDragMoved = false; return; }
+    if (hmMode !== 'bases') {
+      if (!hmExpanded) toggleHmExpand(true);
+      return;
+    }
+    const { lon, lat } = clientToMapCoords(e, canvas);
     const md = hmMapData || window.CABALLUS_MAP_DATA;
     if (md && md.baseSpots) {
       for (const bs of md.baseSpots) {
@@ -825,6 +936,14 @@ function initHeatmapCanvas() {
     renderHmList();
     drawHeatmap();
   });
+  canvas.addEventListener('dblclick', e => {
+    if (hmMode === 'bases') toggleHmExpand();
+    else {
+      const { cx, cy } = clientToMapCoords(e, canvas);
+      zoomHeatmap(hmZoom < 3.5 ? 0.75 : -hmZoom + 1, cx, cy);
+    }
+  });
+  updateHmZoomUI();
   updateHmLegend();
 }
 function pointInPoly(x, y, poly) {
@@ -1069,6 +1188,10 @@ function drawHeatmap() {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  clampHmPan(W, H);
+  ctx.translate(hmPanX, hmPanY);
+  ctx.scale(hmZoom, hmZoom);
   if (hmMapReady) {
     ctx.drawImage(hmMapImgCache[hmMapKey] || hmMapImg, 0, 0, W, H);
     ctx.fillStyle = 'rgba(8, 12, 20, 0.22)';
@@ -1274,6 +1397,7 @@ function drawHeatmap() {
     ctx.beginPath(); ctx.moveTo(0,hy); ctx.lineTo(W,hy); ctx.stroke();
     ctx.setLineDash([]);
   }
+  ctx.restore();
 }
 
 // --- DODODEX CALCULATOR ---

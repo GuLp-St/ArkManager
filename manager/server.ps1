@@ -213,7 +213,8 @@ $GameRateKeys = @(
     "BabyMatureSpeedMultiplier","BabyCuddleIntervalMultiplier","BabyImprintAmountMultiplier",
     "BabyFoodConsumptionSpeedMultiplier","LayEggIntervalMultiplier","CropGrowthSpeedMultiplier",
     "PerLevelStatsMultiplier_Player[7]","PerLevelStatsMultiplier_Player[11]",
-    "PerLevelStatsMultiplier_DinoTamed[7]","bDisableStructurePlacementCollision","bAllowUnlimitedRespecs","bUseCorpseLocator"
+    "PerLevelStatsMultiplier_DinoTamed[7]","bDisableStructurePlacementCollision","bAllowUnlimitedRespecs","bUseCorpseLocator",
+    "ResourceNoReplenishRadiusStructures","ResourceNoReplenishRadiusPlayers"
 )
 
 $ConfigKeys = @(
