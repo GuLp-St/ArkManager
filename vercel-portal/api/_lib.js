@@ -114,6 +114,7 @@ export function toUnlockedPayload(snap) {
     queryPort: snap.queryPort || '27015',
     steamConnectUrl: snap.steamConnectUrl || '',
     hasPassword: !!snap.hasPassword,
+    modCollectionId: snap.modCollectionId || '',
     mods: Array.isArray(snap.mods) ? snap.mods : [],
     rates: snap.rates || {},
     customSpawns: Array.isArray(snap.customSpawns) ? snap.customSpawns : [],

@@ -585,14 +585,116 @@
     'res_venom': 'https://ark.wiki.gg/images/thumb/Nameless_Venom.png/128px-Nameless_Venom.png'
   };
 
+  const MAP_CATALOG = {
+    caballus:     { key: 'caballus',     label: 'Caballus (Mod)',  mapNames: ['caballus_p', 'caballus'], img: '/maps/caballus.jpg',     dataUrl: '/maps/caballus.json' },
+    theisland:    { key: 'theisland',    label: 'The Island',      mapNames: ['theisland'],              img: '/maps/theisland.jpg',    dataUrl: '/maps/theisland.json' },
+    ragnarok:     { key: 'ragnarok',     label: 'Ragnarok',        mapNames: ['ragnarok'],               img: '/maps/ragnarok.jpg',     dataUrl: '/maps/ragnarok.json' },
+    fjordur:      { key: 'fjordur',      label: 'Fjordur',         mapNames: ['fjordur'],                img: '/maps/fjordur.jpg',      dataUrl: '/maps/fjordur.json' },
+    valguero:     { key: 'valguero',     label: 'Valguero',        mapNames: ['valguero_p', 'valguero'], img: '/maps/valguero.jpg',     dataUrl: '/maps/valguero.json' },
+    crystalisles: { key: 'crystalisles', label: 'Crystal Isles',   mapNames: ['crystalisles'],           img: '/maps/crystalisles.jpg', dataUrl: '/maps/crystalisles.json' },
+    lostisland:   { key: 'lostisland',   label: 'Lost Island',     mapNames: ['lostisland'],             img: '/maps/lostisland.jpg',   dataUrl: '/maps/lostisland.json' }
+  };
+
+  function resolveMapKey(mapName) {
+    const n = String(mapName || '').trim().toLowerCase();
+    for (const k of Object.keys(MAP_CATALOG)) {
+      if (MAP_CATALOG[k].mapNames.includes(n)) return k;
+    }
+    if (n.includes('fjord')) return 'fjordur';
+    if (n.includes('rag')) return 'ragnarok';
+    if (n.includes('val')) return 'valguero';
+    if (n.includes('crystal')) return 'crystalisles';
+    if (n.includes('lost')) return 'lostisland';
+    if (n.includes('island')) return 'theisland';
+    return 'caballus';
+  }
+
+  const KIBBLE_RECIPES = {
+    kibble_basic: {
+      name: 'Basic Kibble', color: '#e2e8f0', img: FOODS.kibble_basic.img,
+      egg: 'Extra Small Egg (Dodo / Lystro / Kairuku)',
+      mats: [[1,'Extra Small Egg',null],[10,'Amarberry',null],[5,'Mejoberry',null],[10,'Tintoberry',null],[1,'Cooked Meat',null],[5,'Fiber',null],[1,'Water',null]]
+    },
+    kibble_simple: {
+      name: 'Simple Kibble', color: '#86efac', img: FOODS.kibble_simple.img,
+      egg: 'Small Egg (Pteranodon / Raptor / Trike)',
+      mats: [[1,'Small Egg',null],[1,'Cooked Fish Meat',null],[2,'Rockarrot',null],[5,'Mejoberry',null],[5,'Fiber',null],[1,'Water',null]]
+    },
+    kibble_reg: {
+      name: 'Regular Kibble', color: '#60a5fa', img: FOODS.kibble_reg.img,
+      egg: 'Medium Egg (Anky / Baryonyx / Stego / Velona)',
+      mats: [[1,'Medium Egg',null],[1,'Cooked Meat Jerky',null],[2,'Longrass',null],[2,'Savoroot',null],[5,'Fiber',null],[1,'Water',null]]
+    },
+    kibble_sup: {
+      name: 'Superior Kibble', color: '#c084fc', img: FOODS.kibble_sup.img,
+      egg: 'Large Egg (Argentavis / Snow Owl / Tapejara)',
+      mats: [[1,'Large Egg',null],[1,'Prime Meat Jerky',null],[2,'Citronal',null],[1,'Sap',null],[2,'Rare Mushroom','res_rareshroom'],[5,'Fiber',null],[1,'Water',null]]
+    },
+    kibble_except: {
+      name: 'Exceptional Kibble', color: '#facc15', img: FOODS.kibble_except.img,
+      egg: 'Extra Large Egg (Rex / Spino / Theri / Quetzal)',
+      mats: [[1,'Extra Large Egg',null],[1,'Focal Chili',null],[1,'Rare Flower','res_rareflower'],[10,'Mejoberry',null],[5,'Fiber',null],[1,'Water',null]]
+    },
+    kibble_extra: {
+      name: 'Extraordinary Kibble', color: '#67e8f9', img: FOODS.kibble_extra.img,
+      egg: 'Special Egg (Yuty / Deinonychus / Wyvern / Rock Drake)',
+      mats: [[1,'Special Egg',null],[1,'Giant Bee Honey','res_honey'],[1,'Lazarus Chowder',null],[10,'Mejoberry',null],[5,'Fiber',null],[1,'Water',null]]
+    }
+  };
+
+  const SADDLES = {
+    dlc_maewing:       { lvl: 19, station: 'Inventory', mats: [[115,'Hide',null],[70,'Fiber',null],[20,'Thatch',null],[5,'Wood',null]] },
+    dlc_andrewsarchus: { lvl: 74, station: 'Fabricator', mats: [[320,'Hide',null],[210,'Fiber',null],[145,'Metal Ingot','res_metal'],[65,'Cementing Paste',null],[40,'Polymer','res_orgpoly']] },
+    dlc_tropeo:        { lvl: 65, station: 'Smithy', mats: [[260,'Hide',null],[160,'Fiber',null],[100,'Metal Ingot','res_metal'],[45,'Polymer','res_orgpoly'],[35,'Electronics',null]] },
+    dlc_rhynio:        { lvl: 90, station: 'Smithy', mats: [[450,'Hide',null],[260,'Fiber',null],[160,'Chitin','res_chitin'],[120,'Metal Ingot','res_metal'],[60,'Cementing Paste',null]] },
+    dlc_amargasaurus:  { lvl: 55, station: 'Smithy', mats: [[290,'Hide',null],[155,'Fiber',null],[85,'Metal Ingot','res_metal']] },
+    dlc_carcha:        { lvl: 96, station: 'Smithy', mats: [[680,'Hide',null],[350,'Fiber',null],[120,'Metal Ingot','res_metal']] },
+    dlc_desmodus:      { lvl: 74, station: 'Smithy', mats: [[290,'Hide',null],[155,'Fiber',null],[80,'Chitin','res_chitin'],[45,'Metal Ingot','res_metal']] },
+    dlc_megachelon:    { lvl: 45, station: 'Smithy', mats: [[450,'Hide',null],[240,'Fiber',null],[150,'Cementing Paste',null],[135,'Metal Ingot','res_metal'],[45,'Wood',null]] },
+    dlc_astrocetus:    { lvl: 94, station: 'Tek Replicator', mats: [[420,'Polymer','res_orgpoly'],[550,'Metal Ingot','res_metal'],[180,'Crystal','res_crystal'],[220,'Black Pearls','res_blackpearl'],[20,'Element','res_element']] },
+    dlc_astrodelphis:  { lvl: 120, station: 'Tek Replicator', mats: [[120,'Polymer','res_orgpoly'],[240,'Metal Ingot','res_metal'],[90,'Crystal','res_crystal'],[100,'Black Pearls','res_blackpearl'],[15,'Element','res_element']] },
+    nat_rockdrake:     { lvl: 75, station: 'Smithy', mats: [[350,'Hide',null],[225,'Fiber',null],[125,'Metal Ingot','res_metal'],[85,'Blue/Green Gem','res_gems']] },
+    nat_magmasaur:     { lvl: 95, station: 'Fabricator', mats: [[350,'Hide',null],[240,'Fiber',null],[180,'Metal Ingot','res_metal'],[110,'Cementing Paste',null],[85,'Sulfur','res_sulfur']] },
+    nat_managarmr:     { lvl: 66, station: 'Smithy', mats: [[290,'Hide',null],[155,'Fiber',null],[75,'Metal Ingot','res_metal']] },
+    nat_snowowl:       { lvl: 61, station: 'Smithy', mats: [[290,'Hide',null],[155,'Fiber',null],[65,'Metal Ingot','res_metal']] },
+    nat_velonasaur:    { lvl: 27, station: 'Inventory', mats: [[190,'Hide',null],[110,'Fiber',null],[15,'Wood',null]] },
+    nat_gacha:         { lvl: 38, station: 'Smithy', mats: [[230,'Hide',null],[140,'Fiber',null],[45,'Metal Ingot','res_metal']] },
+    nat_gasbags:       { lvl: 43, station: 'Smithy', mats: [[250,'Hide',null],[145,'Fiber',null],[60,'Silk','res_silk']] },
+    nat_basilisk:      { lvl: 85, station: 'Smithy', mats: [[320,'Hide',null],[200,'Fiber',null],[100,'Metal Ingot','res_metal'],[45,'Green Gem','res_gems']] },
+    nat_deino:         { lvl: 32, station: 'Inventory', mats: [[180,'Hide',null],[110,'Fiber',null],[20,'Wood',null]] },
+    core_rex:          { lvl: 74, station: 'Smithy', mats: [[380,'Hide',null],[200,'Fiber',null],[50,'Metal Ingot','res_metal']] },
+    core_giga:         { lvl: 96, station: 'Smithy', mats: [[680,'Hide',null],[350,'Fiber',null],[120,'Metal Ingot','res_metal']] },
+    core_argy:         { lvl: 62, station: 'Smithy', mats: [[350,'Hide',null],[185,'Fiber',null],[150,'Chitin','res_chitin']] },
+    core_anky:         { lvl: 36, station: 'Smithy', mats: [[260,'Hide',null],[140,'Fiber',null],[10,'Metal Ingot','res_metal']] },
+    core_doed:         { lvl: 34, station: 'Smithy', mats: [[200,'Hide',null],[110,'Fiber',null],[15,'Stone',null],[5,'Metal Ingot','res_metal']] },
+    core_beaver:       { lvl: 61, station: 'Smithy', mats: [[290,'Hide',null],[155,'Fiber',null],[140,'Metal Ingot','res_metal'],[100,'Cementing Paste',null]] },
+    core_theri:        { lvl: 69, station: 'Smithy', mats: [[285,'Hide',null],[160,'Fiber',null],[120,'Wood',null],[55,'Metal Ingot','res_metal']] },
+    core_thyla:        { lvl: 51, station: 'Smithy', mats: [[290,'Hide',null],[155,'Fiber',null],[20,'Metal Ingot','res_metal']] },
+    core_bary:         { lvl: 49, station: 'Smithy', mats: [[225,'Hide',null],[120,'Fiber',null],[25,'Metal Ingot','res_metal']] },
+    core_yuty:         { lvl: 80, station: 'Smithy', mats: [[425,'Hide',null],[245,'Fiber',null],[110,'Metal Ingot','res_metal'],[100,'Silica Pearls','res_silica']] },
+    core_basilo:       { lvl: 60, station: 'Smithy', mats: [[200,'Hide',null],[110,'Fiber',null],[55,'Metal Ingot','res_metal']] },
+    core_tuso:         { lvl: 91, station: 'Smithy', mats: [[320,'Hide',null],[180,'Fiber',null],[85,'Metal Ingot','res_metal'],[45,'Cementing Paste',null]] },
+    core_pt:           { lvl: 38, station: 'Inventory', mats: [[230,'Hide',null],[125,'Fiber',null],[75,'Chitin','res_chitin']] },
+    core_equus:        { lvl: 20, station: 'Inventory', mats: [[240,'Hide',null],[160,'Fiber',null],[85,'Wood',null]] },
+    core_spino:        { lvl: 71, station: 'Smithy', mats: [[380,'Hide',null],[200,'Fiber',null],[45,'Silica Pearls','res_silica'],[25,'Cementing Paste',null]] },
+    core_megatherium:  { lvl: 52, station: 'Smithy', mats: [[325,'Hide',null],[130,'Fiber',null],[55,'Metal Ingot','res_metal']] },
+    core_golem:        { lvl: 70, station: 'Smithy', mats: [[270,'Hide',null],[150,'Fiber',null],[120,'Metal Ingot','res_metal'],[100,'Clay',null]] },
+    core_quetzal:      { lvl: 76, station: 'Smithy', mats: [[750,'Hide',null],[500,'Fiber',null],[100,'Cementing Paste',null],[85,'Silica Pearls','res_silica']] },
+    core_trike:        { lvl: 16, station: 'Inventory', mats: [[140,'Hide',null],[80,'Fiber',null],[25,'Wood',null]] },
+    core_stego:        { lvl: 26, station: 'Inventory', mats: [[200,'Hide',null],[110,'Fiber',null],[35,'Wood',null]] }
+  };
+
+  function getSaddleForCreature(c) { return c ? (SADDLES[c.id] || null) : null; }
+  function getKibbleRecipeForCreature(c) { return (c && c.kibble && KIBBLE_RECIPES[c.kibble]) ? KIBBLE_RECIPES[c.kibble] : null; }
+
   function getImg(id) { return IMAGES[id] || ''; }
-  function getBoxesForCreature(c) {
-    const md = window.CABALLUS_MAP_DATA;
+  function getBoxesForCreature(c, mapData) {
+    const md = mapData || window.CABALLUS_MAP_DATA;
     if (md && md.creatureBoxes && Array.isArray(md.creatureBoxes[c.id]) && md.creatureBoxes[c.id].length) return md.creatureBoxes[c.id];
     return [];
   }
-  function getResourceMapOverlay(r) {
-    const md = window.CABALLUS_MAP_DATA;
+  function getResourceMapOverlay(r, mapData) {
+    const md = mapData || window.CABALLUS_MAP_DATA;
     if (!md) return { nodes: [], boxes: [], rawCount: 0, mode: 'fallback' };
     const nodes = (md.resourceNodes && Array.isArray(md.resourceNodes[r.id])) ? md.resourceNodes[r.id] : [];
     if (nodes.length) return { nodes, boxes: [], rawCount: (md.resourceRawCounts && md.resourceRawCounts[r.id]) || nodes.length, mode: 'nodes' };
@@ -614,9 +716,10 @@
 
   window.ARK_DATA = {
     BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
-    CREATURES, RESOURCES,
+    CREATURES, RESOURCES, MAP_CATALOG, resolveMapKey, KIBBLE_RECIPES, SADDLES,
     formatDuration, calcKO, calcTame, calcBreeding,
     getCreatureById, getCreatureByBp, getResourceById,
+    getSaddleForCreature, getKibbleRecipeForCreature,
     IMAGES, getImg, getBoxesForCreature, getResourceMapOverlay
   };
 })();

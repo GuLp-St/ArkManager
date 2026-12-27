@@ -27,6 +27,9 @@ REM Optional: Comma-separated Steam Workshop Mod IDs (no spaces)
 REM Example: set "MOD_IDS=731604991,1404697612"
 set "MOD_IDS=731604991,1609138312,1404697612,1967741708,1428596566,2859999627,566885854,761535755"
 
+REM Optional: Steam Workshop Collection ID for 1-click Subscribe All link
+set "MOD_COLLECTION_ID="
+
 REM Optional: Password required to join the server (leave blank for none)
 set "SERVER_PASSWORD="
 

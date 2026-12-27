@@ -221,9 +221,16 @@
         <div class="page-header">
           <div><h2>Mods &amp; Steam Workshop</h2><p>Subscribe to every mod below before joining to avoid timeouts.</p></div>
         </div>
+        <div id="modsCollectionBanner" class="card mb" style="display:none;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div><strong>1-Click Steam Workshop Collection</strong><div class="muted" style="font-size:12px;">Subscribe to all required mods at once directly inside Steam.</div></div>
+          <div class="btn-row">
+            <a class="btn btn-green btn-sm" id="modsColSteam" href="#" style="text-decoration:none;">Open Collection in Steam</a>
+            <a class="btn btn-sm" id="modsColWeb" href="#" target="_blank" rel="noopener" style="text-decoration:none;">Open in Browser</a>
+          </div>
+        </div>
         <div class="card">
           <table>
-            <thead><tr><th style="width:50px;">#</th><th>Mod Name</th><th style="width:140px;">Workshop ID</th><th style="width:130px;">Action</th></tr></thead>
+            <thead><tr><th style="width:50px;">#</th><th>Mod Name</th><th style="width:140px;">Workshop ID</th><th style="width:185px;">Action</th></tr></thead>
             <tbody id="modsBody"></tbody>
           </table>
         </div>
@@ -232,9 +239,9 @@
       <!-- HEATMAP -->
       <section class="page" id="tab-heatmap">
         <div class="page-header">
-          <div><h2>Caballus Biome &amp; Thermal Heatmap</h2><p>Click any creature or resource for detailed taming calculator stats &amp; farming links.</p></div>
+          <div><h2 id="hmTitle">Caballus Biome &amp; Thermal Heatmap</h2><p>Click any creature or resource for detailed taming calculator stats &amp; farming links.</p></div>
           <div class="btn-row">
-            <button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHmMode('creatures')">Creatures</button>
+            <select id="hmMapSelect" class="input" onchange="switchHeatmapMap(this.value)" style="padding:5px 9px;font-size:12px;"></select><button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHmMode('creatures')">Creatures</button>
             <button class="btn btn-sm" id="hmModeResources" onclick="setHmMode('resources')">Resources</button>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="hmShowBoxes" onchange="drawHeatmap()"> Show Boxes / Nodes</label>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;"><input type="checkbox" id="hmPins" checked onchange="drawHeatmap()"> Caves &amp; Pins</label>
@@ -284,6 +291,40 @@
             <div>
               <div class="stat-label">Weapon Damage %</div>
               <input id="dodoWeaponDmg" class="input mono" type="number" min="100" max="755" value="100" style="width:100%;" oninput="renderDododex()">
+            </div>
+          </div>
+        </div>
+        <div class="card mb">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <h3 style="margin:0;">Live Starve Taming &amp; Breeding Timers</h3>
+            <span class="muted" style="font-size:11px;">Stays running while you browse other creatures</span>
+          </div>
+          <div class="grid grid-2">
+            <div style="background:#10141d;border:1px solid var(--border);border-radius:10px;padding:12px;">
+              <div class="stat-label">Starve Taming Timer</div>
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <span class="mono" style="font-size:24px;font-weight:700;color:var(--accent);" id="tmStarveDisplay">00:00:00</span>
+                <span class="muted" style="font-size:11px;" id="tmStarveLabel">Select a KO creature</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm btn-primary" onclick="loadStarveFromCreature()">Load Best</button>
+                <button class="btn btn-sm btn-green" onclick="toggleTimer('starve')" id="tmStarveBtn">Start</button>
+                <button class="btn btn-sm" onclick="resetTimer('starve')">Reset</button>
+              </div>
+            </div>
+            <div style="background:#10141d;border:1px solid var(--border);border-radius:10px;padding:12px;">
+              <div class="stat-label">Breeding / Imprint Alarm</div>
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <span class="mono" style="font-size:24px;font-weight:700;color:var(--green);" id="tmBreedDisplay">00:00:00</span>
+                <span class="muted" style="font-size:11px;" id="tmBreedLabel">Pick Hatch / Cuddle / Mature</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm" onclick="loadBreedTimer('hatch')">Hatch</button>
+                <button class="btn btn-sm" onclick="loadBreedTimer('cuddle')">Cuddle</button>
+                <button class="btn btn-sm" onclick="loadBreedTimer('mature')">Mature</button>
+                <button class="btn btn-sm btn-green" onclick="toggleTimer('breed')" id="tmBreedBtn">Start</button>
+                <button class="btn btn-sm" onclick="resetTimer('breed')">Reset</button>
+              </div>
             </div>
           </div>
         </div>
@@ -484,8 +525,14 @@ function populatePortal() {
     `<div style="background:#10141d;border:1px solid var(--border);border-radius:8px;padding:10px 12px;"><div class="stat-label">${k}</div><div style="font-size:16px;font-weight:700;">${v}</div></div>`
   ).join('');
 
+  const cb = document.getElementById('modsCollectionBanner');
+  if (s.modCollectionId) {
+    cb.style.display = 'flex';
+    document.getElementById('modsColSteam').href = `steam://url/CommunityFilePage/${s.modCollectionId}`;
+    document.getElementById('modsColWeb').href = `https://steamcommunity.com/sharedfiles/filedetails/?id=${s.modCollectionId}`;
+  } else { cb.style.display = 'none'; }
   document.getElementById('modsBody').innerHTML = (s.mods || []).map((m, i) =>
-    `<tr><td class="muted">${i+1}</td><td>${m.name}</td><td class="mono">${m.id}</td><td><a class="btn btn-sm" href="${m.url}" target="_blank" rel="noopener">Subscribe</a></td></tr>`
+    `<tr><td class="muted">${i+1}</td><td>${m.name}</td><td class="mono">${m.id}</td><td><div class="btn-row"><a class="btn btn-sm btn-green" href="steam://url/CommunityFilePage/${m.id}" style="text-decoration:none;">Open in Steam</a><a class="btn btn-sm" href="${m.url}" target="_blank" rel="noopener" style="text-decoration:none;">Web</a></div></td></tr>`
   ).join('');
 
   document.getElementById('dodoRateBanner').textContent =
@@ -506,10 +553,39 @@ async function refreshActiveServer() {
 
 // --- INTERACTIVE HEATMAP + LINKED DETAILS ---
 let hmCanvasBound = false;
+let hmMapKey = 'caballus';
+let hmMapData = window.CABALLUS_MAP_DATA || null;
+const hmMapDataCache = { caballus: window.CABALLUS_MAP_DATA || null };
+const hmMapImgCache = {};
 const hmMapImg = new Image();
 let hmMapReady = false;
 hmMapImg.onload = () => { hmMapReady = true; drawHeatmap(); };
-hmMapImg.src = '/caballus-map.jpg';
+hmMapImg.src = '/maps/caballus.jpg';
+hmMapImgCache.caballus = hmMapImg;
+
+async function switchHeatmapMap(key) {
+  const cat = D.MAP_CATALOG && D.MAP_CATALOG[key];
+  if (!cat) return;
+  hmMapKey = key;
+  const selEl = document.getElementById('hmMapSelect');
+  if (selEl && selEl.value !== key) selEl.value = key;
+  const titleEl = document.getElementById('hmTitle');
+  if (titleEl) titleEl.textContent = `${cat.label} Biome & Thermal Heatmap`;
+  if (!hmMapImgCache[key]) {
+    const im = new Image();
+    im.onload = () => { if (hmMapKey === key) { hmMapReady = true; drawHeatmap(); } };
+    im.src = cat.img;
+    hmMapImgCache[key] = im;
+  }
+  hmMapReady = !!(hmMapImgCache[key] && hmMapImgCache[key].complete && hmMapImgCache[key].naturalWidth > 0);
+  if (hmMapDataCache[key]) { hmMapData = hmMapDataCache[key]; }
+  else {
+    hmMapData = null;
+    try { const r = await fetch(cat.dataUrl); if (r.ok) { hmMapDataCache[key] = await r.json(); if (hmMapKey === key) hmMapData = hmMapDataCache[key]; } } catch (e) { }
+  }
+  if (hmSelId) selectHmItem(hmSelId);
+  drawHeatmap();
+}
 function imgTag(src, cls, alt, isCreature) {
   if (!src) return '';
   const safeAlt = String(alt || '').replace(/"/g, '&quot;');
@@ -616,6 +692,15 @@ function addBoxDensity(grid, x1, y1, x2, y2, weight) {
   }
 }
 function initHeatmapCanvas() {
+  const ms = document.getElementById('hmMapSelect');
+  if (ms && !ms.options.length && D.MAP_CATALOG) {
+    ms.innerHTML = Object.values(D.MAP_CATALOG).map(m => `<option value="${m.key}">${m.label}</option>`).join('');
+  }
+  if (activeServer && activeServer.mapName && D.resolveMapKey) {
+    const ak = D.resolveMapKey(activeServer.mapName);
+    if (ms) ms.value = ak;
+    if (ak !== hmMapKey) switchHeatmapMap(ak);
+  }
   if (hmCanvasBound) return;
   hmCanvasBound = true;
   const canvas = document.getElementById('heatmapCanvas');
@@ -625,7 +710,7 @@ function initHeatmapCanvas() {
     const lat = ((e.clientY - rect.top) / rect.height) * 100;
     hmHover = { lat, lon };
     let hint = '';
-    const md = window.CABALLUS_MAP_DATA;
+    const md = hmMapData || window.CABALLUS_MAP_DATA;
     if (md && md.obelisks) {
       for (const ob of md.obelisks) {
         if (Math.hypot(ob.lon - lon, ob.lat - lat) <= 3.0) { hint = ob.name; break; }
@@ -709,7 +794,7 @@ function selectHmItem(id) {
     const ko = D.calcKO(c, 150, 100);
     const bestW = ko ? ko.weapons.find(w => w.id === 'tranq_dart') || ko.weapons[0] : null;
     const dropLinks = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${imgTag(r.img,'ark-thumb-xs',r.name)}${r.name}</span>` : ''; }).join('');
-    const realBoxes = D.getBoxesForCreature ? D.getBoxesForCreature(c) : [];
+    const realBoxes = D.getBoxesForCreature ? D.getBoxesForCreature(c, hmMapData) : [];
     const srcBadge = realBoxes.length
       ? `<span class="pill ok">${realBoxes.length} real container box${realBoxes.length===1?'':'es'}</span>`
       : `<span class="pill">Biome fallback</span>`;
@@ -735,7 +820,7 @@ function selectHmItem(id) {
     const r = D.getResourceById(id);
     if (!r) return;
     const zones = r.zones.map(z => D.BIOMES[z]?.label || z).join(', ');
-    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r) : { mode:'fallback', rawCount:0 };
+    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r, hmMapData) : { mode:'fallback', rawCount:0 };
     const rBadge = ov.mode === 'nodes'
       ? `<span class="pill ok">${ov.rawCount} real map nodes</span>`
       : (ov.mode === 'drop_boxes' ? `<span class="pill">${ov.rawCount} dropper container boxes</span>` : `<span class="pill">Biome fallback</span>`);
@@ -784,7 +869,7 @@ function drawHeatmap() {
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
   if (hmMapReady) {
-    ctx.drawImage(hmMapImg, 0, 0, W, H);
+    ctx.drawImage(hmMapImgCache[hmMapKey] || hmMapImg, 0, 0, W, H);
     ctx.fillStyle = 'rgba(8, 12, 20, 0.22)';
     ctx.fillRect(0, 0, W, H);
   } else {
@@ -804,7 +889,7 @@ function drawHeatmap() {
 
   const showBoxesEl = document.getElementById('hmShowBoxes');
   const showBoxes = !!(showBoxesEl && showBoxesEl.checked);
-  const md = window.CABALLUS_MAP_DATA;
+  const md = hmMapData || window.CABALLUS_MAP_DATA;
   const grid = new Float32Array(HM_GRID * HM_GRID);
 
   function drawBoxesOverlay(boxes) {
@@ -826,7 +911,7 @@ function drawHeatmap() {
   const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelId);
   if (sel) {
     if (hmMode === 'creatures') {
-      const boxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel) : [];
+      const boxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel, hmMapData) : [];
       if (boxes.length) {
         boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
         renderDensityLayer(ctx, W, H, grid);
@@ -836,7 +921,7 @@ function drawHeatmap() {
         renderDensityLayer(ctx, W, H, grid);
       }
     } else {
-      const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel) : { mode:'fallback' };
+      const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel, hmMapData) : { mode:'fallback' };
       if (ov.mode === 'nodes') {
         ov.nodes.forEach(([lon, lat, n]) => addGaussianPoint(grid, lon, lat, Math.pow(n || 1, 0.85), 5.0));
         renderDensityLayer(ctx, W, H, grid);
@@ -949,7 +1034,93 @@ function renderDododex() {
       </tr>`).join('')}
       </tbody></table></div>`;
   }
+  const saddle = D.getSaddleForCreature ? D.getSaddleForCreature(c) : null;
+  const kibbleRec = D.getKibbleRecipeForCreature ? D.getKibbleRecipeForCreature(c) : null;
+  if (saddle || kibbleRec) {
+    html += '<div class="grid grid-2" style="margin-top:16px;">';
+    if (saddle) {
+      const mChips = saddle.mats.map(([q, n, rid]) => rid
+        ? `<span class="chip" onclick="jumpToResource('${rid}')">${imgTag((D.getResourceById(rid)||{}).img,'ark-thumb-xs',n)}<strong>${q}x</strong> ${n}</span>`
+        : `<span class="chip" style="cursor:default;"><strong>${q}x</strong> ${n}</span>`).join('');
+      html += `<div class="card"><h3>Saddle Crafting Recipe <span class="pill ok" style="margin-left:6px;">Lv ${saddle.lvl} &bull; ${saddle.station}</span></h3><div class="chip-list">${mChips}</div></div>`;
+    }
+    if (kibbleRec) {
+      const kChips = kibbleRec.mats.map(([q, n, rid]) => rid
+        ? `<span class="chip" onclick="jumpToResource('${rid}')">${imgTag((D.getResourceById(rid)||{}).img,'ark-thumb-xs',n)}<strong>${q}x</strong> ${n}</span>`
+        : `<span class="chip" style="cursor:default;"><strong>${q}x</strong> ${n}</span>`).join('');
+      html += `<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">${imgTag(kibbleRec.img,'ark-thumb-sm',kibbleRec.name)}<div><h3 style="margin:0;">${kibbleRec.name} Recipe</h3><div class="muted" style="font-size:11px;">${kibbleRec.egg}</div></div></div><div class="chip-list">${kChips}</div></div>`;
+    }
+    html += '</div>';
+  }
   document.getElementById('dodoContent').innerHTML = html;
+}
+
+const dodoTimers = { starve: { rem: 0, iv: null }, breed: { rem: 0, iv: null } };
+function fmtTimer(s) {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return [h, m, sec].map(v => String(v).padStart(2, '0')).join(':');
+}
+function playChime() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g); g.connect(ac.destination); o.start();
+    setTimeout(() => { o.frequency.value = 1175; }, 140);
+    setTimeout(() => { o.stop(); ac.close(); }, 340);
+  } catch (e) { }
+}
+function updateTimerUI(k) {
+  const disp = document.getElementById(k === 'starve' ? 'tmStarveDisplay' : 'tmBreedDisplay');
+  const btn = document.getElementById(k === 'starve' ? 'tmStarveBtn' : 'tmBreedBtn');
+  if (disp) disp.textContent = fmtTimer(dodoTimers[k].rem);
+  if (btn) btn.textContent = dodoTimers[k].iv ? 'Pause' : 'Start';
+}
+function toggleTimer(k) {
+  const t = dodoTimers[k];
+  if (t.iv) { clearInterval(t.iv); t.iv = null; updateTimerUI(k); return; }
+  if (t.rem <= 0) return toast('Load a timer duration first!', 'err');
+  t.iv = setInterval(() => {
+    t.rem--;
+    updateTimerUI(k);
+    if (t.rem <= 0) { clearInterval(t.iv); t.iv = null; updateTimerUI(k); playChime(); toast((k==='starve'?'Starve taming':'Breeding') + ' timer finished!', 'ok'); }
+  }, 1000);
+  updateTimerUI(k);
+}
+function resetTimer(k) {
+  const t = dodoTimers[k]; if (t.iv) clearInterval(t.iv); t.iv = null; t.rem = 0; updateTimerUI(k);
+}
+function loadStarveFromCreature() {
+  const c = D.getCreatureById(document.getElementById('dodoCreature').value);
+  if (!c) return;
+  const lvl = Math.max(1, parseInt(document.getElementById('dodoLevel').value, 10) || 150);
+  const rates = (activeServer && activeServer.rates) || { TamingSpeedMultiplier: 4 };
+  const tames = D.calcTame(c, lvl, rates);
+  if (!tames.length) return toast(c.name + ' does not use starve taming.', 'err');
+  resetTimer('starve');
+  dodoTimers.starve.rem = tames[0].timeSec;
+  document.getElementById('tmStarveLabel').textContent = `${c.name} Lv${lvl} (${tames[0].qty}x ${tames[0].name})`;
+  updateTimerUI('starve');
+  toast(`Loaded starve timer: ${D.formatDuration(tames[0].timeSec)}`, 'ok');
+}
+function loadBreedTimer(mode) {
+  const c = D.getCreatureById(document.getElementById('dodoCreature').value);
+  if (!c) return;
+  const rates = (activeServer && activeServer.rates) || { EggHatchSpeedMultiplier: 8, BabyMatureSpeedMultiplier: 8, BabyCuddleIntervalMultiplier: 0.2 };
+  const hMult = Math.max(0.1, parseFloat(rates.EggHatchSpeedMultiplier || 8));
+  const mMult = Math.max(0.1, parseFloat(rates.BabyMatureSpeedMultiplier || 8));
+  const cMult = Math.max(0.05, parseFloat(rates.BabyCuddleIntervalMultiplier || 0.2));
+  let sec = 0, lbl = '';
+  if (mode === 'hatch') { sec = c.hatchMin > 0 ? Math.round((c.hatchMin * 60) / hMult) : 0; lbl = `${c.name} Hatch/Gest`; }
+  if (mode === 'mature') { sec = c.matureMin > 0 ? Math.round((c.matureMin * 60) / mMult) : 0; lbl = `${c.name} Maturation`; }
+  if (mode === 'cuddle') { sec = Math.round(8 * 3600 * cMult); lbl = `Imprint Cuddle (${cMult}x)`; }
+  if (sec <= 0) return toast('No breeding data for ' + c.name, 'err');
+  resetTimer('breed');
+  dodoTimers.breed.rem = sec;
+  document.getElementById('tmBreedLabel').textContent = lbl;
+  updateTimerUI('breed');
+  toast(`Loaded ${lbl}: ${D.formatDuration(sec)}`, 'ok');
 }
 
 // --- RESOURCE CODEX ---

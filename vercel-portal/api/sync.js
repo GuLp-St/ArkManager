@@ -51,6 +51,7 @@ export default async function handler(req, res) {
       steamConnectUrl: String(body.steamConnectUrl || '').slice(0, 200),
       hasPassword: !!body.hasPassword,
       passwordHash: body.hasPassword ? String(body.passwordHash || '') : '',
+      modCollectionId: String(body.modCollectionId || '').replace(/[^\d]/g, ''),
       mods: Array.isArray(body.mods) ? body.mods.slice(0, 100) : [],
       rates: body.rates && typeof body.rates === 'object' ? body.rates : {},
       customSpawns: Array.isArray(body.customSpawns) ? body.customSpawns.slice(0, 300) : [],

@@ -149,6 +149,7 @@ $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
 $CaballusMapImg = Join-Path $ScriptDir "caballus-map.jpg"
 $CaballusMapDataJs = Join-Path $ScriptDir "caballus-map-data.js"
+$MapsDir = Join-Path $ScriptDir "maps"
 $ServerDir = Join-Path $RootDir "server"
 $BinDir    = Join-Path $ServerDir "ShooterGame\Binaries\Win64"
 $SavedDir  = Join-Path $ServerDir "ShooterGame\Saved"
@@ -213,11 +214,12 @@ $GameRateKeys = @(
 )
 
 $ConfigKeys = @(
-    "SESSION_NAME","MAP_NAME","MAP_MOD_ID","MOD_IDS","SERVER_PASSWORD","ADMIN_PASSWORD",
+    "SESSION_NAME","MAP_NAME","MAP_MOD_ID","MOD_IDS","MOD_COLLECTION_ID","SERVER_PASSWORD","ADMIN_PASSWORD",
     "MAX_PLAYERS","GAME_PORT","QUERY_PORT","ENABLE_RCON","RCON_PORT","USE_BATTLEYE","STEAM_BRANCH"
 )
 
 # Runtime state for caching & watchdog
+$script:ChatHistory = [System.Collections.Generic.List[object]]::new()
 $script:WasServerRunning = ($null -ne (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue))
 $script:IntentionalStop  = $false
 $script:LastWatchdogCheck = (Get-Date).AddMinutes(-5)
@@ -684,6 +686,7 @@ function Build-PortalSnapshot {
         steamConnectUrl = $steamUrl
         hasPassword = $hasPw
         passwordHash = $pwHash
+        modCollectionId = (Sanitize-ModId $cfg["MOD_COLLECTION_ID"])
         mods = @($mods)
         rates = $rates
         customSpawns = @($hm.customSpawns)
@@ -812,6 +815,58 @@ function Get-SaveHistory {
         lastZip = $lastZip
         lastSaveTime = $lastSaveTime
         events = @($sorted)
+    }
+}
+
+function Send-SafeBroadcast {
+    param([hashtable]$Cfg, [string]$Message)
+    if ([string]::IsNullOrWhiteSpace($Message)) { return }
+    if ($Cfg["ENABLE_RCON"] -ine "true") { return }
+    if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) { return }
+    try {
+        [void][ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], ("Broadcast " + $Message))
+    } catch { }
+}
+
+function Poll-RconChat {
+    param([hashtable]$Cfg)
+    if ($Cfg["ENABLE_RCON"] -ine "true") { return $false }
+    if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) { return $false }
+    try {
+        $raw = [ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], "GetChat")
+        if (-not [string]::IsNullOrWhiteSpace($raw)) {
+            $trimmed = $raw.Trim()
+            if ($trimmed -notmatch '^Server received, But no response') {
+                foreach ($line in ($trimmed -split "\r?\n")) {
+                    $lt = $line.Trim()
+                    if ($lt -and $lt -notmatch '^Server received, But no response') {
+                        $script:ChatHistory.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = $lt; isAdmin = $false })
+                    }
+                }
+                while ($script:ChatHistory.Count -gt 100) { $script:ChatHistory.RemoveAt(0) }
+            }
+        }
+        return $true
+    } catch { return $false }
+}
+
+function New-SafetyBackupZip {
+    param([string]$Prefix = "ark-pre-restore")
+    if (-not (Test-Path $BackupDir)) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null }
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $zipName = "$Prefix-$stamp.zip"
+    $zipPath = Join-Path $BackupDir $zipName
+    $stageDir = Join-Path $BackupDir "_stage_$stamp"
+    try {
+        New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        if (Test-Path $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
+        if (Test-Path $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
+        if (Test-Path $ConfigBat) { Copy-Item -Path $ConfigBat -Destination (Join-Path $stageDir "config.bat") -Force }
+        if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+        return $zipName
+    } finally {
+        if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -1188,6 +1243,23 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
 
+        if ($method -eq "GET" -and $path -match '^/maps/([a-z0-9-]+\.(jpg|json))$') {
+            $mf = Join-Path $MapsDir $Matches[1]
+            if (Test-Path $mf) {
+                $ext = $Matches[2]
+                $bytes = [System.IO.File]::ReadAllBytes($mf)
+                $res.StatusCode = 200
+                $res.ContentType = if ($ext -eq "jpg") { "image/jpeg" } else { "application/json; charset=utf-8" }
+                $res.ContentLength64 = $bytes.Length
+                $res.Headers.Add("Cache-Control", "public, max-age=86400")
+                $res.OutputStream.Write($bytes, 0, $bytes.Length)
+                $res.Close()
+            } else {
+                Send-Text -Response $res -Text "Map asset not found" -StatusCode 404
+            }
+            continue
+        }
+
         if ($method -eq "GET" -and $path -eq "/api/health") {
             Send-Json -Response $res -Data @{ ok = $true; port = $Port; version = 2 }
             continue
@@ -1314,10 +1386,12 @@ while ($Running -and $Listener.IsListening) {
             try {
                 $rconPort = [int]$cfg["RCON_PORT"]
                 $rconPass = $cfg["ADMIN_PASSWORD"]
+                Send-SafeBroadcast -Cfg $cfg -Message "Server shutting down in 5 seconds - saving world!"
+                Start-Sleep -Seconds 5
                 [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "SaveWorld")
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
-                Send-Json -Response $res -Data @{ ok = $true; message = "Sent SaveWorld and DoExit via RCON." }
+                Send-Json -Response $res -Data @{ ok = $true; message = "Broadcast sent, saved world, and sent DoExit via RCON." }
             } catch {
                 Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = $_.Exception.Message }
             }
@@ -1335,7 +1409,8 @@ while ($Running -and $Listener.IsListening) {
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
                         $rp = [int]$cfg["RCON_PORT"]; $pw = $cfg["ADMIN_PASSWORD"]
-                        try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "Broadcast Server restarting in 5 seconds...") } catch { }
+                        $rMsg = if ($backupFirst) { "Server restarting in 5 seconds - saving world and creating backup!" } else { "Server restarting in 5 seconds - saving world!" }
+                        Send-SafeBroadcast -Cfg $cfg -Message $rMsg
                         Start-Sleep -Seconds 5
                         [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
                         Start-Sleep -Seconds 2
@@ -1553,8 +1628,50 @@ while ($Running -and $Listener.IsListening) {
                 continue
             }
             try {
-                $output = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $cmd.Trim())
+                $ct = $cmd.Trim()
+                if ($ct -imatch '^SaveWorld\b') { Send-SafeBroadcast -Cfg $cfg -Message "Saving world..." }
+                if ($ct -imatch '^DestroyWildDinos\b') { Send-SafeBroadcast -Cfg $cfg -Message "Refreshing wild dinosaurs across the map..." }
+                $output = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $ct)
+                if ($ct -imatch '^SaveWorld\b') { Send-SafeBroadcast -Cfg $cfg -Message "World saved!" }
                 Send-Json -Response $res -Data @{ ok = $true; output = $output }
+            } catch {
+                Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message }
+            }
+            continue
+        }
+
+        # --- Live Chat ---
+        if ($method -eq "GET" -and $path -eq "/api/chat") {
+            $cfg = Read-ConfigBat
+            $isRunning = ($null -ne (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue))
+            if ($isRunning) { [void](Poll-RconChat -Cfg $cfg) }
+            Send-Json -Response $res -Data @{ ok = $true; online = $isRunning; messages = @($script:ChatHistory) }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/chat/send") {
+            $body = Read-RequestJson -Request $req
+            $msg = ([string]$body["message"]).Trim()
+            $mode = ([string]$body["mode"]).Trim().ToLowerInvariant()
+            if ([string]::IsNullOrWhiteSpace($msg)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Message cannot be empty." } -StatusCode 400
+                continue
+            }
+            $cfg = Read-ConfigBat
+            if ($cfg["ENABLE_RCON"] -ine "true") {
+                Send-Json -Response $res -Data @{ ok = $false; error = "RCON is disabled in config.bat." }
+                continue
+            }
+            if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Server is not running." }
+                continue
+            }
+            try {
+                $rCmd = if ($mode -eq "broadcast") { "Broadcast " + $msg } else { "ServerChat " + $msg }
+                [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $rCmd)
+                $tag = if ($mode -eq "broadcast") { "[Broadcast] " } else { "[Admin] " }
+                $script:ChatHistory.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = ($tag + $msg); isAdmin = $true })
+                while ($script:ChatHistory.Count -gt 100) { $script:ChatHistory.RemoveAt(0) }
+                Send-Json -Response $res -Data @{ ok = $true; messages = @($script:ChatHistory) }
             } catch {
                 Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message }
             }
@@ -1659,7 +1776,7 @@ while ($Running -and $Listener.IsListening) {
                     $clean = Sanitize-ModId $id
                     if ($clean) {
                         $name = if ($KnownMods.ContainsKey($clean)) { $KnownMods[$clean] } else { "Workshop Mod $clean" }
-                        $modList.Add(@{ id = $clean; name = $name; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean" })
+                        $modList.Add(@{ id = $clean; name = $name; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean"; steamUrl = "steam://url/CommunityFilePage/$clean" })
                     }
                 }
             }
@@ -1672,10 +1789,14 @@ while ($Running -and $Listener.IsListening) {
             $inSync = ($gusActive -eq $expectedStr) -and ($gameModIds -eq $expectedStr)
             $mapObj = if ($mapModId) {
                 $mn = if ($KnownMods.ContainsKey($mapModId)) { $KnownMods[$mapModId] } else { "Workshop Map $mapModId" }
-                @{ id = $mapModId; name = $mn; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$mapModId" }
+                @{ id = $mapModId; name = $mn; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$mapModId"; steamUrl = "steam://url/CommunityFilePage/$mapModId" }
             } else { $null }
+            $colId = Sanitize-ModId $cfg["MOD_COLLECTION_ID"]
             Send-Json -Response $res -Data @{
                 ok = $true; mapMod = $mapObj; mods = @($modList); inSync = $inSync
+                collectionId = $colId
+                collectionWebUrl = if ($colId) { "https://steamcommunity.com/sharedfiles/filedetails/?id=$colId" } else { "" }
+                collectionSteamUrl = if ($colId) { "steam://url/CommunityFilePage/$colId" } else { "" }
                 knownCatalog = @(
                     @{ id = "731604991";  name = "Structures Plus (S+)" },
                     @{ id = "1609138312"; name = "Dino Storage v2" },
@@ -1706,7 +1827,8 @@ while ($Running -and $Listener.IsListening) {
             $allIds = [System.Collections.Generic.List[string]]::new()
             if ($mapModId) { $allIds.Add($mapModId) }
             foreach ($c in $cleanMods) { $allIds.Add($c) }
-            Write-ConfigBat -Updates @{ MAP_MOD_ID = $mapModId; MOD_IDS = ($cleanMods -join ",") }
+            $colId = if ($body.ContainsKey("collectionId")) { Sanitize-ModId ([string]$body["collectionId"]) } else { Sanitize-ModId (Read-ConfigBat)["MOD_COLLECTION_ID"] }
+            Write-ConfigBat -Updates @{ MAP_MOD_ID = $mapModId; MOD_IDS = ($cleanMods -join ","); MOD_COLLECTION_ID = $colId }
             Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues @{ ActiveMods = ($allIds -join ",") }
             Set-ModInstallerSection -Ids @($allIds)
             Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) mod(s) across all 3 configs."; total = $allIds.Count }
@@ -1733,6 +1855,17 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/backups/create") {
+            $cfg = Read-ConfigBat
+            $isRunning = ($null -ne (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue))
+            if ($isRunning) {
+                Send-SafeBroadcast -Cfg $cfg -Message "Creating world backup - brief lag possible..."
+                if ($cfg["ENABLE_RCON"] -ieq "true") {
+                    try {
+                        [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "SaveWorld")
+                        Start-Sleep -Seconds 2
+                    } catch { }
+                }
+            }
             if (-not (Test-Path $BackupDir)) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null }
             $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
             $zipName = "ark-backup-$stamp.zip"
@@ -1746,9 +1879,65 @@ while ($Running -and $Listener.IsListening) {
                 if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
                 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
                 $info = Get-Item $zipPath
+                if ($isRunning) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
                 Send-Json -Response $res -Data @{ ok = $true; name = $zipName; sizeMB = [math]::Round($info.Length / 1MB, 2); message = "Created backup $zipName" }
             } finally {
                 if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/backups/restore") {
+            if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop the server first before restoring a backup." } -StatusCode 409
+                continue
+            }
+            $body = Read-RequestJson -Request $req
+            $kind = ([string]$body["kind"]).Trim().ToLowerInvariant()
+            $name = ([string]$body["name"]).Trim()
+            $restoreConfigs = ($body["restoreConfigs"] -eq $true)
+            if (($kind -ne "zip" -and $kind -ne "snapshot") -or ($name -notmatch '^[A-Za-z0-9._-]+$') -or $name.Contains("..")) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Invalid restore target." } -StatusCode 400
+                continue
+            }
+            if ($kind -eq "zip") {
+                $targetZip = Join-Path $BackupDir $name
+                if (-not (Test-Path $targetZip)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip not found." } -StatusCode 404
+                    continue
+                }
+                $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
+                $extDir = Join-Path $BackupDir ("_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+                try {
+                    New-Item -ItemType Directory -Force -Path $extDir | Out-Null
+                    [System.IO.Compression.ZipFile]::ExtractToDirectory($targetZip, $extDir)
+                    $extSaves = Join-Path $extDir "SavedArks"
+                    if (-not (Test-Path $extSaves)) {
+                        Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip does not contain a SavedArks folder." } -StatusCode 400
+                        continue
+                    }
+                    if (-not (Test-Path $SavesDir)) { New-Item -ItemType Directory -Force -Path $SavesDir | Out-Null }
+                    Get-ChildItem -Path $SavesDir -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+                    Copy-Item -Path (Join-Path $extSaves "*") -Destination $SavesDir -Recurse -Force
+                    $extCfg = Join-Path $extDir "WindowsServerConfig"
+                    if ($restoreConfigs -and (Test-Path $extCfg)) {
+                        if (-not (Test-Path $ConfigDir)) { New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null }
+                        Copy-Item -Path (Join-Path $extCfg "*") -Destination $ConfigDir -Recurse -Force
+                    }
+                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored $name! Safety copy saved as $safety" }
+                } finally {
+                    if (Test-Path $extDir) { Remove-Item -Path $extDir -Recurse -Force -ErrorAction SilentlyContinue }
+                }
+            } else {
+                $snapPath = Join-Path $SavesDir $name
+                if (-not (Test-Path $snapPath)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Snapshot file not found in SavedArks." } -StatusCode 404
+                    continue
+                }
+                $cfg = Read-ConfigBat
+                $mapName = if ([string]::IsNullOrWhiteSpace($cfg["MAP_NAME"])) { "Caballus_P" } else { $cfg["MAP_NAME"].Trim() }
+                $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
+                Copy-Item -Path $snapPath -Destination (Join-Path $SavesDir ($mapName + ".ark")) -Force
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Rolled back $mapName.ark from $name! Safety copy saved as $safety" }
             }
             continue
         }
