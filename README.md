@@ -6,9 +6,10 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 
 ## Features
 
-- **One-Click SteamCMD Setup (`install-or-update.bat`)**
-  - Downloads SteamCMD automatically, installs/updates ARK Dedicated Server (`376030`), wires up `-automanagedmods`, and copies starter configs from `templates/WindowsServer/` on first run (never overwriting existing configs).
-- **Local Web Server Manager (`open-manager.bat` → `http://localhost:8787/`)**
+- **One-Click Launcher (`ARK-Manager.bat`)**
+  - The **only `.bat` file in the root folder** — double-click it to auto-create `scripts/config.bat`, download SteamCMD + install ARK Dedicated Server (`376030`) on a fresh clone, seed starter INIs, and open the local Web Server Manager (`http://localhost:8787/`).
+  - Optional shortcuts: `ARK-Manager.bat start` (boot server + open UI), `update` (update ARK), `backup` (create zip backup), `firewall` (add Windows Firewall rules).
+- **Local Web Server Manager (`http://localhost:8787/`)**
   - **Dashboard & Controls:** Start, stop, safe-save, restart, live resource usage, RCON console & live server logs.
   - **Players Manager:** Online player tracking, kick/ban/whitelist helpers, and quick admin commands.
   - **Interactive Caballus Heatmap:** Browse creature and custom resource zones without dino-finder cheating.
@@ -32,14 +33,10 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 
 ## Repository Structure
 
-- `install-or-update.bat` — Installs/updates SteamCMD & ARK server and seeds starter `.ini` files.
-- `open-manager.bat` — Launches the local ARK Server Manager Web UI at `http://localhost:8787/`.
-- `start-server.bat` — Launches `ShooterGameServer.exe` directly using `config.bat`.
-- `config.example.bat` — Sanitized starter configuration (auto-copied to `config.bat` on first run; `config.bat` is gitignored).
-- `backup-now.ps1` — Creates timestamped `.zip` world save backups and prunes old ones.
-- `setup-firewall.ps1` — Adds inbound Windows Firewall rules for ports `7777-7778` (UDP), `27015` (UDP), and `27020` (TCP).
+- **`ARK-Manager.bat`** — **Single main launcher** (fresh setup, server start, updates, backups, firewall, and Web UI).
+- `scripts/` — Internal helper scripts & config (`config.example.bat`, `config.bat` [gitignored], `install-or-update.bat`, `start-server.bat`, `backup-now.ps1`, `setup-firewall.ps1`).
 - `templates/WindowsServer/` — Starter `GameUserSettings.ini`, `Game.ini`, and `Engine.ini` templates.
-- `manager/` — Local web manager backend (`server.ps1`), UI (`index.html`), shared dataset (`ark-data.js`), and `portal-sync.example.json`.
+- `manager/` — Local web manager backend (`server.ps1`), UI (`index.html`), shared dataset (`ark-data.js`), multi-map assets (`maps/`), and app icon (`icon.png`, `favicon.ico`).
 - `vercel-portal/` — Deployable Vercel Player Companion Portal (frontend in `public/`, serverless API in `api/`).
 
 ---
@@ -51,12 +48,18 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
    git clone https://github.com/GuLp-St/ArkManager.git
    cd ArkManager
    ```
-2. Run **`install-or-update.bat`** to download SteamCMD, install the ARK Dedicated Server (`server/`), and seed starter `.ini` templates into `server/ShooterGame/Saved/Config/WindowsServer/`.
-   - On first run, `config.example.bat` is automatically copied to `config.bat`.
-3. Double-click **`open-manager.bat`** to launch the Server Manager Web UI at `http://localhost:8787/`.
-4. Open **Server Settings** and **change `ADMIN_PASSWORD`** from `ChangeMeAdmin123` (and optionally set a `SERVER_PASSWORD`).
-5. Click **Start Server** on the Dashboard (first boot + mod downloads take a few minutes).
-6. *(Optional)* Run **`setup-firewall.ps1`** in an elevated PowerShell prompt to open the required Windows Firewall ports.
+2. Double-click **`ARK-Manager.bat`**.
+   - On a fresh clone, it automatically creates `scripts/config.bat` from `scripts/config.example.bat`, downloads SteamCMD, installs ARK Dedicated Server (`server/`), seeds starter `.ini` templates, and launches the Web Server Manager at `http://localhost:8787/`.
+3. Open **Server Settings** and **change `ADMIN_PASSWORD`** from `ChangeMeAdmin123` (and optionally set a `SERVER_PASSWORD`).
+4. Click **Start Server** on the Dashboard (first boot + mod downloads take a few minutes).
+5. *(Optional)* Run `ARK-Manager.bat firewall` in an elevated PowerShell/CMD prompt to open the required Windows Firewall ports.
+
+### CLI Shortcuts
+- `ARK-Manager.bat` — Fresh setup (if needed) + open Manager UI
+- `ARK-Manager.bat start` — Launch ARK server (if not running) + open Manager UI
+- `ARK-Manager.bat update` — Update SteamCMD & ARK server files (stop server first)
+- `ARK-Manager.bat backup` — Create a timestamped `.zip` backup immediately
+- `ARK-Manager.bat firewall` — Add inbound Windows Firewall rules
 
 ---
 

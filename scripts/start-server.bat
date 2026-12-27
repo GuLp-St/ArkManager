@@ -6,8 +6,7 @@ if not exist "%~dp0config.bat" if exist "%~dp0config.example.bat" (
 )
 call "%~dp0config.bat"
 
-set "ROOT=%~dp0"
-if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "SERVER_BIN=%ROOT%\server\ShooterGame\Binaries\Win64"
 set "SERVER_EXE=%SERVER_BIN%\ShooterGameServer.exe"
 

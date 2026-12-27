@@ -947,7 +947,7 @@ document.getElementById('btnDashBackup').onclick = () => createBackup();
 document.getElementById('btnShutdownUi').onclick = async () => {
   if (!confirm('Stop the Manager UI? Your ARK server will keep running untouched.')) return;
   await api('/api/manager/shutdown', 'POST');
-  document.body.innerHTML = '<div style="margin:auto;text-align:center;padding:60px;"><h2>Manager UI stopped</h2><p style="color:#8e97ad;">Run open-manager.bat anytime to reopen it. Your ARK server was not touched.</p></div>';
+  document.body.innerHTML = '<div style="margin:auto;text-align:center;padding:60px;"><h2>Manager UI stopped</h2><p style="color:#8e97ad;">Run ARK-Manager.bat anytime to reopen it. Your ARK server was not touched.</p></div>';
 };
 async function setPriority() {
   const p = document.getElementById('prioritySelect').value;

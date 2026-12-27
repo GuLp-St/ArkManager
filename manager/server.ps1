@@ -141,10 +141,11 @@ if (-not ("ArkRconClient" -as [type])) {
 }
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RootDir   = Split-Path -Parent $ScriptDir
-$ConfigBat = Join-Path $RootDir "config.bat"
-$StartBat  = Join-Path $RootDir "start-server.bat"
-$UpdateBat = Join-Path $RootDir "install-or-update.bat"
+$RootDir    = Split-Path -Parent $ScriptDir
+$ScriptsDir = Join-Path $RootDir "scripts"
+$ConfigBat  = Join-Path $ScriptsDir "config.bat"
+$StartBat   = Join-Path $ScriptsDir "start-server.bat"
+$UpdateBat  = Join-Path $ScriptsDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
 $CaballusMapImg = Join-Path $ScriptDir "caballus-map.jpg"
@@ -168,7 +169,7 @@ $BanListBin   = Join-Path $BinDir "BanList.txt"
 $WhitelistPath = Join-Path $BinDir "PlayersExclusiveJoinList.txt"
 $AdminListPath = Join-Path $BinDir "AllowedCheaterAccountIDs.txt"
 $BackupDir = Join-Path $RootDir "backups"
-$BackupScript = Join-Path $RootDir "backup-now.ps1"
+$BackupScript = Join-Path $ScriptsDir "backup-now.ps1"
 $BackupSettingsPath = Join-Path $ScriptDir "backup-settings.json"
 $AutoSettingsPath   = Join-Path $ScriptDir "automation-settings.json"
 $PortalSyncPath     = Join-Path $ScriptDir "portal-sync.json"

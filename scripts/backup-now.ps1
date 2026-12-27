@@ -7,8 +7,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$RootDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ConfigBat = Join-Path $RootDir "config.bat"
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RootDir   = Split-Path -Parent $ScriptDir
+$ConfigBat = Join-Path $ScriptDir "config.bat"
 $ServerDir = Join-Path $RootDir "server"
 $SavedDir  = Join-Path $ServerDir "ShooterGame\Saved"
 $ConfigDir = Join-Path $SavedDir "Config\WindowsServer"

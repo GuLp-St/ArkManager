@@ -6,8 +6,7 @@ if not exist "%~dp0config.bat" if exist "%~dp0config.example.bat" (
 )
 call "%~dp0config.bat"
 
-set "ROOT=%~dp0"
-if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "STEAMCMD_DIR=%ROOT%\steamcmd"
 set "STEAMCMD_EXE=%STEAMCMD_DIR%\steamcmd.exe"
 set "SERVER_DIR=%ROOT%\server"
