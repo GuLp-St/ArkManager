@@ -379,7 +379,7 @@
         </div>
         <div class="card mb">
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <input id="codexSearch" class="input" placeholder="Search resource (Mutagel, Venom, Fungal Wood, Metal...)" style="flex:1; min-width:220px;" oninput="renderCodex()">
+            <input id="codexSearch" class="input" placeholder="Search any resource (Cementing Paste, Metal, Wood, Mutagel...)" style="flex:1; min-width:220px;" oninput="renderCodex()">
             <div id="recipeBatchWrap" style="display:none; align-items:center; gap:5px; flex-wrap:wrap;">
               <span class="muted" style="font-size:12px;">Batch:</span>
               <button class="btn btn-sm" onclick="setRecipeBatch(1)">x1</button>
@@ -1136,12 +1136,14 @@ function selectHmItem(id) {
     const r = D.getResourceById(id);
     if (!r) return;
     const zones = r.zones.map(z => D.BIOMES[z]?.label || z).join(', ');
-    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r, hmMapData, 'all') : { mode:'fallback', rawCount:0, surfaceCount:0, undergroundCount:0, undergroundNote:'' };
-    const rBadge = (ov.mode === 'nodes' || ov.mode === 'drop_boxes')
+    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r, hmMapData, 'all') : { mode:'fallback', rawCount:0, surfaceCount:0, undergroundCount:0, undergroundNote:'', sourceLabel:'' };
+    const rBadge = ov.mode === 'nodes'
       ? `<span class="pill hm-badge-surf">&#9679; Surface: ${ov.surfaceCount}</span><span class="pill hm-badge-cave">&#9670; Cave/UG: ${ov.undergroundCount}</span>`
-      : `<span class="pill">Biome fallback</span>`;
+      : (ov.mode === 'drop_boxes'
+        ? `<span class="pill ok">${ov.rawCount} ${ov.sourceLabel || 'container boxes'}</span><span class="pill hm-badge-surf">&#9679; ${ov.surfaceCount}</span><span class="pill hm-badge-cave">&#9670; ${ov.undergroundCount}</span>`
+        : `<span class="pill">Biome fallback</span>`);
     const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
-    const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
+    const thHtml = renderTopHarvestersHtml(r);
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -1154,11 +1156,12 @@ function selectHmItem(id) {
         <span class="pill ${r.category==='drop'?'warn':'ok'}">${r.category}</span>
       </div>
       <div style="font-size:12px;color:var(--accent);margin-bottom:4px;">Zones: ${zones}</div>
-      ${ov.undergroundNote && ov.mode !== 'fallback' ? `<div style="font-size:11px;color:#c4b5fd;margin-bottom:5px;">${ov.undergroundNote}</div>` : ''}
+      ${ov.undergroundNote && ov.mode === 'nodes' ? `<div style="font-size:11px;color:#c4b5fd;margin-bottom:5px;">${ov.undergroundNote}</div>` : ''}
+      ${r.recipe ? `<div style="font-size:11.5px;background:#181d29;border:1px solid var(--border);border-radius:7px;padding:6px 9px;margin-bottom:6px;"><strong style="color:#fde047;">Recipe:</strong> ${r.recipe}</div>` : ''}
       <div style="font-size:12px;margin-bottom:4px;">${r.whereToGet}</div>
       <div style="font-size:12px;color:var(--muted);">${r.tip}</div>
       ${dLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Dropped by:</span>${dLinks}</div>` : ''}
-      ${hLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Best Harvesters:</span>${hLinks}</div>` : ''}
+      ${thHtml}
     `;
   }
   renderHmList(); drawHeatmap();
@@ -1571,7 +1574,7 @@ function setCodexMode(mode, keepFilter) {
   const srch = document.getElementById('codexSearch');
   if (srch) srch.placeholder = mode === 'soups'
     ? 'Search soup, brew, effect or ingredient (Battle Tartare, Honey, Oxygen...)'
-    : (mode === 'xp' ? 'Filter crafting XP items (Narcotic, Raft, Grinder, Stone...)' : 'Search resource (Mutagel, Venom, Fungal Wood, Metal...)');
+    : (mode === 'xp' ? 'Filter crafting XP items (Narcotic, Raft, Grinder, Stone...)' : 'Search any resource (Cementing Paste, Metal, Wood, Mutagel...)');
   const ttl = document.getElementById('codexTitle');
   if (ttl) ttl.textContent = mode === 'soups' ? 'ARK Soups, Brews & Recipes' : (mode === 'xp' ? 'ARK Leveling & Crafting XP Guide' : 'Giant Resource Codex');
   renderCodexFilters();
@@ -1683,6 +1686,26 @@ function renderCodexFilters() {
     `<span class="chip ${codexFilter===k?'active':''}" onclick="codexFilter='${k}';renderCodexFilters();renderCodex();">${lbl}</span>`
   ).join('');
 }
+function renderTopHarvestersHtml(r) {
+  const list = Array.isArray(r.topHarvesters) && r.topHarvesters.length ? r.topHarvesters : null;
+  if (list) {
+    const rows = list.map(h => {
+      const icon = D.getHarvesterImg ? D.getHarvesterImg(h) : '';
+      const clickable = !!(h.cid && D.getCreatureById(h.cid));
+      const clickAttr = clickable ? `onclick="jumpToDododex('${h.cid}')" style="cursor:pointer;display:flex;align-items:center;gap:7px;background:#10141d;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px;"` : `style="display:flex;align-items:center;gap:7px;background:#10141d;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px;opacity:0.95;"`;
+      return `<div ${clickAttr} title="${clickable?'Open in Dododex Calculator':''}">
+        ${icon ? imgTag(icon,'ark-thumb-xs',h.name,true) : ''}
+        <span style="color:#facc15;font-weight:700;white-space:nowrap;">&#9733; ${Number(h.stars).toFixed(1)}</span>
+        <strong style="white-space:nowrap;">${h.name}</strong>
+        <span class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">&mdash; ${h.note}</span>
+      </div>`;
+    }).join('');
+    return `<div style="margin-top:8px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:4px;">Best Farmers / Harvesters</div><div style="display:flex;flex-direction:column;gap:4px;">${rows}</div></div>`;
+  }
+  const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
+  return hLinks ? `<div class="chip-list" style="margin-top:6px;"><span class="muted" style="font-size:11px;align-self:center;">Best Harvesters:</span>${hLinks}</div>` : '';
+}
+
 function renderCodex() {
   if (codexMode === 'xp') { renderXpGuide(); return; }
   const q = (document.getElementById('codexSearch').value || '').toLowerCase().trim();
@@ -1729,23 +1752,29 @@ function renderCodex() {
   }
   const items = D.RESOURCES.filter(r => {
     if (codexFilter !== 'all' && r.category !== codexFilter) return false;
-    if (q && !r.name.toLowerCase().includes(q) && !r.whereToGet.toLowerCase().includes(q) && !r.tip.toLowerCase().includes(q)) return false;
+    if (q) {
+      const thStr = (r.topHarvesters || []).map(h => h.name + ' ' + h.note).join(' ');
+      const hay = [r.name, r.whereToGet || '', r.tip || '', r.recipe || '', thStr].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
   document.getElementById('codexGrid').innerHTML = items.map(r => {
     const dLinks = (r.dropCreatures || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
-    const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
     const tLinks = (r.usedToTame || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
+    const thHtml = renderTopHarvestersHtml(r);
+    const hasSrcMap = !!(r.mapSourceCreatures && r.mapSourceCreatures.length);
     return `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">${imgTag(r.img,'ark-thumb-md',r.name)}<strong style="font-size:15px;">${r.name}</strong></div>
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">${imgTag(r.img,'ark-thumb-md',r.name)}<div style="min-width:0;"><strong style="font-size:15px;display:block;">${r.name}</strong><span class="pill ${r.category==='drop'?'warn':(r.category==='craft'?'info':'ok')}" style="margin-top:2px;font-size:10px;">${hasSrcMap?r.mapSourceLabel:r.category}</span></div></div>
         <button class="btn btn-sm" onclick="jumpToResource('${r.id}')">Heatmap</button>
       </div>
-      <div style="font-size:12px;margin-bottom:6px;">${r.whereToGet}</div>
-      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${r.tip}</div>
-      ${dLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Drops from:</span>${dLinks}</div>` : ''}
-      ${hLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Harvesters:</span>${hLinks}</div>` : ''}
-      ${tLinks ? `<div class="chip-list"><span class="muted" style="font-size:11px;align-self:center;">Tames:</span>${tLinks}</div>` : ''}
+      ${r.recipe ? `<div style="font-size:11.5px;background:#10141d;border:1px solid var(--border);border-radius:7px;padding:6px 9px;margin-bottom:6px;"><strong style="color:#fde047;">Recipe:</strong> ${r.recipe}</div>` : ''}
+      <div style="font-size:12px;margin-bottom:5px;">${r.whereToGet}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">${r.tip}</div>
+      ${thHtml}
+      ${dLinks ? `<div class="chip-list" style="margin-top:7px;"><span class="muted" style="font-size:11px;align-self:center;">Drops from:</span>${dLinks}</div>` : ''}
+      ${tLinks ? `<div class="chip-list" style="margin-top:7px;"><span class="muted" style="font-size:11px;align-self:center;">Tames:</span>${tLinks}</div>` : ''}
     </div>`;
   }).join('') || '<div class="card"><span class="muted">No matching resources.</span></div>';
 }

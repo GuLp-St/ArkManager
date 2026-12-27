@@ -338,74 +338,441 @@
   FOODS['venom'] = { name: 'Nameless Venom (Baby)', aff: 300, food: 100, resId: 'res_venom', img: 'https://ark.wiki.gg/images/thumb/Nameless_Venom.png/64px-Nameless_Venom.png' };
   FOODS['ambergris'] = { name: 'Ambergris (Baby)', aff: 300, food: 100, resId: 'res_ambergris', img: 'https://ark.wiki.gg/images/thumb/Ambergris.png/64px-Ambergris.png' };
 
-  // Giant searchable Resource Codex
+  // Complete searchable Resource Codex (57 resources with Dododex-ranked harvesters, crafting recipes & creature/node heatmap links)
+  const HARVESTER_IMGS = {
+    'Mammoth': 'https://ark.wiki.gg/images/thumb/Mammoth.png/64px-Mammoth.png',
+    'Brontosaurus': 'https://ark.wiki.gg/images/thumb/Brontosaurus.png/64px-Brontosaurus.png',
+    'Beelzebufo': 'https://ark.wiki.gg/images/thumb/Beelzebufo.png/64px-Beelzebufo.png',
+    'Achatina': 'https://ark.wiki.gg/images/thumb/Achatina.png/64px-Achatina.png',
+    'Megaloceros': 'https://ark.wiki.gg/images/thumb/Megaloceros.png/64px-Megaloceros.png',
+    'Direwolf': 'https://ark.wiki.gg/images/thumb/Direwolf.png/64px-Direwolf.png',
+    'Sabertooth': 'https://ark.wiki.gg/images/thumb/Sabertooth.png/64px-Sabertooth.png',
+    'Mantis': 'https://ark.wiki.gg/images/thumb/Mantis.png/64px-Mantis.png',
+    'Dunkleosteus': 'https://ark.wiki.gg/images/thumb/Dunkleosteus.png/64px-Dunkleosteus.png',
+    'Moschops': 'https://ark.wiki.gg/images/thumb/Moschops.png/64px-Moschops.png',
+    'Dire Bear': 'https://ark.wiki.gg/images/thumb/Dire_Bear.png/64px-Dire_Bear.png',
+    'Gigantopithecus': 'https://ark.wiki.gg/images/thumb/Gigantopithecus.png/64px-Gigantopithecus.png',
+    'Ovis': 'https://ark.wiki.gg/images/thumb/Ovis.png/64px-Ovis.png',
+    'Roll Rat': 'https://ark.wiki.gg/images/thumb/Roll_Rat.png/64px-Roll_Rat.png',
+    'Kairuku': 'https://ark.wiki.gg/images/thumb/Kairuku.png/64px-Kairuku.png'
+  };
+
+  function getHarvesterImg(h) {
+    if (!h) return '';
+    if (h.cid && IMAGES[h.cid]) return IMAGES[h.cid];
+    return HARVESTER_IMGS[h.name] || '';
+  }
+
   const RESOURCES = [
     { id:'res_metal', name:'Metal', category:'map', zones:['mountain','obsidian','redwoods'], harvesters:['nat_magmasaur','core_anky'], dropCreatures:['core_golem'], usedToTame:[],
-      whereToGet:'Rich gold/silver veins on Central / Griffin Mountains, Obsidian Island, and caves.', tip:'Use an Anky carried by an Argentavis (50% weight reduction) or a Magmasaur.' },
+      topHarvesters:[
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:5.0, note:'Top raw Metal & mobile forge' },
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.9, note:'85% Metal weight reduction; carry with Argy' },
+        { name:'Dunkleosteus', cid:null, stars:4.4, note:'Best underwater Metal harvester' },
+        { name:'Mantis', cid:null, stars:4.3, note:'Dual high-tier metal Picks' }
+      ],
+      whereToGet:'Rich gold/silver veins on mountain peaks, North Birch Ridge, cliffs, Obsidian Island, and caves.', tip:'Use an Anky carried by an Argentavis (50% weight reduction) or a Magmasaur.' },
+    { id:'res_paste', name:'Cementing Paste', category:'craft', zones:['redwood_w','swamp','grassland'], harvesters:['core_beaver'], dropCreatures:[], usedToTame:[],
+      mapSourceCreatures:['core_beaver'], mapSourceLabel:'Beaver Dam spawn boxes',
+      recipe:'4x Chitin/Keratin + 8x Stone (Mortar & Pestle / Chem Bench) — or loot Giant Beaver Dams!',
+      topHarvesters:[
+        { name:'Giant Beaver (Dams)', cid:'core_beaver', stars:5.0, note:'Loot 100–600 per dam! Empty whole dam so it respawns' },
+        { name:'Beelzebufo (Frog)', cid:null, stars:4.9, note:'Turns eaten bugs in Swamp Cave into instant Paste' },
+        { name:'Achatina (Snail)', cid:null, stars:4.8, note:'Passive 100 Achatina Paste/hr (eats Veggie Cakes)' },
+        { name:'Megatherium', cid:'core_megatherium', stars:4.3, note:'Fastest Chitin farm for crafting Paste' }
+      ],
+      whereToGet:'Loot Giant Beaver Dams in rivers/lakes (shown on Heatmap!), kill bugs with a Beelzebufo frog, keep tamed Achatinas, or craft from Chitin + Stone.',
+      tip:'ALWAYS drop unwanted Wood out of Beaver Dams so they break and respawn fresh Paste dams!' },
     { id:'res_crystal', name:'Crystal', category:'map', zones:['mountain','snow','ab_grotto'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:[], usedToTame:['dlc_cw_trop','dlc_cw_blood','dlc_cw_ember'],
-      whereToGet:'Mountain peaks, Snow ridges, and Aberration glowing caverns.', tip:'Also usable to tame Crystal Wyverns if you lack Primal Crystal.' },
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Highest yield & reduced carry weight' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.9, note:'Wide AoE smash on dense clusters' },
+        { name:'Mantis', cid:null, stars:4.5, note:'High-tier Pick swings fast' }
+      ],
+      whereToGet:'Mountain peaks, Snow ridges, Volcanic slopes, and Aberration glowing caverns.', tip:'Also usable to tame Crystal Wyverns if you lack Primal Crystal.' },
     { id:'res_obsidian', name:'Obsidian', category:'map', zones:['obsidian','mountain'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:['core_golem'], usedToTame:[],
-      whereToGet:'Obsidian Island (NE), volcanic slopes, and high mountain peaks.', tip:'Pair with Cementing Paste for hard Polymer.' },
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Best Obsidian yield & weight efficiency' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.8, note:'Clears volcanic clusters quickly' },
+        { name:'Mantis', cid:null, stars:4.4, note:'Strong with ascendant Pick' }
+      ],
+      whereToGet:'NE Volcanic/Obsidian coast, volcanic slopes, and high mountain peaks.', tip:'Pair 2x Obsidian + 2x Cementing Paste in a Fabricator for hard Polymer.' },
     { id:'res_oil', name:'Oil', category:'map', zones:['snow','deep_ocean','ocean'], harvesters:['core_anky','core_basilo'], dropCreatures:['core_basilo'], usedToTame:[],
-      whereToGet:'Northern Snow shoreline rocks, underwater oil seeps, and tamed Basilosaurus inventory.', tip:'Tame a Basilosaurus for effortless passive Oil generation.' },
+      topHarvesters:[
+        { name:'Basilosaurus', cid:'core_basilo', stars:5.0, note:'Passively generates free Oil in inventory!' },
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.8, note:'Smacks snow-shore & seabed oil rocks' },
+        { name:'Dunkleosteus', cid:null, stars:4.7, note:'Fastest underwater oil rock farmer' }
+      ],
+      whereToGet:'Northern Snow shoreline rocks, underwater oil seeps, oil veins, and tamed Basilosaurus inventory.', tip:'Cook 6x Oil + 5x Hide in a Forge for Gasoline.' },
     { id:'res_silica', name:'Silica Pearls', category:'map', zones:['ocean','redwood_w','snow'], harvesters:['core_angler'], dropCreatures:[], usedToTame:[],
-      whereToGet:'Ocean floor clams, shallow cold northern water, and riverbeds.', tip:'An Anglerfish harvests massive amounts in minutes.' },
+      topHarvesters:[
+        { name:'Anglerfish', cid:'core_angler', stars:5.0, note:'Insane pearl yield — #1 in ARK' },
+        { name:'Phoenix', cid:'nat_phoenix', stars:4.1, note:'Poops Silica Pearls passively' },
+        { name:'Giant Beaver (Dams)', cid:'core_beaver', stars:4.0, note:'Bonus pearls inside Beaver Dams' }
+      ],
+      whereToGet:'Ocean floor clams, shallow cold northern water, riverbeds, and Giant Beaver Dams.', tip:'An Anglerfish harvests thousands in minutes.' },
     { id:'res_blackpearl', name:'Black Pearls', category:'map', zones:['deep_ocean','ab_grotto'], harvesters:['nat_gacha'], dropCreatures:['nat_alpha_sea','nat_deathworm','core_tuso'], usedToTame:['core_tuso'],
-      whereToGet:'Deep ocean trenches, Eye of Shell underwater cave, Alpha Mosa/Tuso, Deathworms, and Gachas.', tip:'Needed in bulk (50/feed) to tame Tusoteuthis.' },
-    { id:'res_gems', name:'Green / Blue / Red Gems', category:'map', zones:['ab_grotto'], harvesters:['core_anky','nat_gacha'], dropCreatures:[], usedToTame:[],
-      whereToGet:'Underground Aberration domes (entrance near 64.4 / 44.0) or Gacha crystals.', tip:'Use Gas Collector/Gasbags + Gems for Hazard Suits and Gliders.' },
-    { id:'res_element', name:'Element Ore / Shards', category:'map', zones:['ab_grotto','obsidian'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:[], usedToTame:['dlc_astrodelphis','nat_ferox'],
-      whereToGet:'Endgame Aberration caverns, Magma Cave, and boss fights.', tip:'Also required to tame Astrodelphis & transform Ferox.' },
-    { id:'res_el_dust', name:'Element Dust', category:'drop', zones:['mountain','obsidian','ab_grotto'], harvesters:['nat_gacha'], dropCreatures:['dlc_enforcer','dlc_scout'], usedToTame:[],
-      whereToGet:'Kill wild Enforcers/Scouts in Mountains & Obsidian Island, Tek dinos, or farm from Gachas.', tip:'1000 Dust crafts 1 unstable Element.' },
-    { id:'res_sulfur', name:'Sulfur', category:'map', zones:['desert','obsidian'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:['core_golem'], usedToTame:['core_golem','nat_phoenix','nat_magmasaur'],
-      whereToGet:'Yellow rocky deposits across Black Wideness desert and Obsidian Island.', tip:'Primary food for taming Rock Elementals & feeding Phoenix.' },
-    { id:'res_silk', name:'Silk', category:'map', zones:['desert','steppe'], harvesters:['core_theri'], dropCreatures:[], usedToTame:[],
-      whereToGet:'Purple flowers in the Desert / Steppe biomes and Lymantria moths.', tip:'Whip or Therizinosaur gathers Silk fast.' },
+      topHarvesters:[
+        { name:'Gacha', cid:'nat_gacha', stars:5.0, note:'Infinite passive Black Pearl crystals' },
+        { name:'Tusoteuthis', cid:'core_tuso', stars:4.7, note:'Hunts Alpha sea mobs & Eurypterids' },
+        { name:'Basilosaurus', cid:'core_basilo', stars:4.4, note:'Shock-immune Alpha killer' }
+      ],
+      whereToGet:'Deep ocean trenches, underwater caves, Alpha Mosa/Tuso, Deathworms, Eurypterids, and Gachas.', tip:'Needed in bulk (50/feed) to tame Tusoteuthis.' },
+    { id:'res_polymer', name:'Polymer (Hard)', category:'craft', zones:['obsidian','mountain'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'2x Obsidian + 2x Cementing Paste (Fabricator / Tek Replicator)',
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Farms the Obsidian half' },
+        { name:'Giant Beaver (Dams)', cid:'core_beaver', stars:4.9, note:'Farms the Cementing Paste half' },
+        { name:'Achatina (Snail)', cid:null, stars:4.7, note:'Makes free Paste + Organic Polymer' }
+      ],
+      whereToGet:'Crafted inside a Fabricator from 2x Obsidian + 2x Cementing Paste. Never spoils!', tip:'For cheaper bulk crafting, substitute Organic Polymer (counts 1:1 in most recipes).' },
     { id:'res_orgpoly', name:'Organic Polymer', category:'drop', zones:['snow','swamp','desert'], harvesters:['core_bary','core_argy'], dropCreatures:['nat_deathworm'], usedToTame:[],
-      whereToGet:'Kairuku penguins (Snow), Hesperornis, Mantis & Deathworms (Desert).', tip:'With Ultra Stacks, Polymer stacks higher and weighs less.' },
+      topHarvesters:[
+        { name:'Moschops', cid:null, stars:5.0, note:'Huge bonus yield on Kairuku/Mantis corpses' },
+        { name:'Dire Bear', cid:null, stars:4.7, note:'Fast & safe Mantis/penguin killer' },
+        { name:'Achatina (Snail)', cid:null, stars:4.5, note:'Generates passively in inventory' },
+        { name:'Kairuku', cid:null, stars:4.3, note:'Primary snow target (harvest with Club!)' }
+      ],
+      whereToGet:'Kairuku penguins (Snow), Hesperornis, Mantis & Deathworms (Desert), Karkinos, and Organic Polymer plants on some maps.', tip:'Hit penguin corpses with a Wooden Club for max early yield; use Soap to store Polymer permanently!' },
+    { id:'res_electronics', name:'Electronics', category:'craft', zones:['ocean','mountain'], harvesters:[], dropCreatures:['dlc_enforcer','dlc_scout'], usedToTame:[],
+      recipe:'3x Silica Pearls + 1x Metal Ingot (Fabricator / Tek Replicator)',
+      topHarvesters:[
+        { name:'Anglerfish', cid:'core_angler', stars:5.0, note:'Farms the Silica Pearls fast' },
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.9, note:'Farms the Metal Ore fast' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.7, note:'Smelts Metal Ingots on the move' }
+      ],
+      whereToGet:'Crafted in a Fabricator (3x Silica Pearls + 1x Metal Ingot), or kill Tek dinos, Enforcers, and Scouts.', tip:'Tame an Anglerfish once and you will never run short of Electronics.' },
     { id:'res_chitin', name:'Chitin / Keratin', category:'drop', zones:['swamp','redwoods','desert'], harvesters:['core_megatherium'], dropCreatures:[], usedToTame:['dlc_sinomacrops'],
-      whereToGet:'Bugs, Scorpions, Mantis, and Trilobites (huge yield with Megatherium).', tip:'Keep in your last hotbar slot to passively tame Sinomacrops.' },
-    { id:'res_honey', name:'Giant Bee Honey', category:'map', zones:['redwoods'], harvesters:['core_argy'], dropCreatures:[], usedToTame:['dlc_andrewsarchus'],
-      whereToGet:'Giant Beehives on Redwood tree trunks & cliff walls (use Ghillie + Bug Repellent).', tip:'Essential to tame Andrewsarchus and craft Extraordinary/Exceptional Kibble.' },
-    { id:'res_rareflower', name:'Rare Flower', category:'map', zones:['swamp','snow'], harvesters:['core_stego','core_theri','dlc_megachelon'], dropCreatures:[], usedToTame:[],
-      whereToGet:'Swamp cattails, mountain red bushes, Beaver dams, and Megachelon back.', tip:'Used in kibble and lure recipes.' },
-    { id:'res_rareshroom', name:'Rare Mushroom', category:'map', zones:['swamp','redwoods','ab_grotto'], harvesters:['core_stego','core_theri','dlc_megachelon'], dropCreatures:[], usedToTame:[],
-      whereToGet:'Swamp trees, crystal nodes, Aberration mushrooms, and Megachelon back.', tip:'Used in Superior/Exceptional kibble and Mindwipe.' },
-    { id:'res_bloodpack', name:'Blood Pack', category:'craft', zones:['grassland','obsidian','ab_grotto'], harvesters:[], dropCreatures:[], usedToTame:['dlc_desmodus','nat_bloodstalker'],
-      whereToGet:'Crafted using a Blood Extraction Syringe on yourself (press Attack).', tip:'Bring 40-100+ packs when taming Desmodus or Bloodstalkers.' },
+      topHarvesters:[
+        { name:'Megatherium', cid:'core_megatherium', stars:5.0, note:'Bug-killer buff = massive Chitin!' },
+        { name:'Sabertooth', cid:null, stars:4.6, note:'Strong cave chitin/keratin gatherer' },
+        { name:'Direwolf', cid:null, stars:4.5, note:'High melee cave clearer' },
+        { name:'Beelzebufo', cid:null, stars:4.3, note:'Auto-converts bugs straight to Paste' }
+      ],
+      whereToGet:'Bugs, Scorpions, Meganeura, Mantis, Trilobites, and Keratin shells (Trike/Stego/Turtle).', tip:'Keep Chitin in your last hotbar slot to passively tame Sinomacrops.' },
+    { id:'res_wood', name:'Wood', category:'map', zones:['redwoods','grassland','swamp'], harvesters:['core_theri','core_beaver'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Castoroides (Beaver)', cid:'core_beaver', stars:5.0, note:'50% Wood weight reduction & auto-harvests' },
+        { name:'Mammoth', cid:null, stars:4.9, note:'75% Wood weight reduction — #1 hauler' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.8, note:'Insane Wood/sec with Delicates level' },
+        { name:'Roll Rat', cid:null, stars:4.7, note:'80% Wood weight reduction' }
+      ],
+      whereToGet:'Every tree across Redwoods, Grasslands, Forests, and Swamp.', tip:'Also grinds inside an Industrial Grinder into Thatch + huge AFK XP!' },
+    { id:'res_thatch', name:'Thatch', category:'map', zones:['grassland','steppe','redwoods'], harvesters:['core_stego','core_trike'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Megaloceros', cid:null, stars:5.0, note:'#1 Thatch farmer in ARK (male antlers)' },
+        { name:'Brontosaurus', cid:null, stars:4.8, note:'Massive tail swipe clears whole groves' },
+        { name:'Triceratops', cid:'core_trike', stars:4.5, note:'Best early-game starter gatherer' },
+        { name:'Stegosaurus', cid:'core_stego', stars:4.5, note:'Heavy plate mode boosts Thatch yield' }
+      ],
+      whereToGet:'Harvest trees with a Pick (or grind Wood in an Industrial Grinder for 1:1 Thatch).', tip:'Use Thatch as fuel in Cooking Pots so Wood Charcoal does not turn recipes into Dye!' },
+    { id:'res_stone', name:'Stone', category:'map', zones:['mountain','steppe','grassland'], harvesters:['core_doed','nat_magmasaur'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Doedicurus', cid:'core_doed', stars:5.0, note:'75% Stone weight reduction & auto-smashes!' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.8, note:'Strong AoE alternative to Doedicurus' },
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.2, note:'Solid backup when mining metal' }
+      ],
+      whereToGet:'Boulders everywhere, riverbanks, beaches, and cliffs.', tip:'Carry a Doedicurus with an Argentavis for effortless Stone runs.' },
+    { id:'res_flint', name:'Flint', category:'map', zones:['mountain','steppe','grassland'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Best Flint farmer on river & cliff boulders' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.8, note:'Huge yield from rocks & stone' },
+        { name:'Mantis', cid:null, stars:4.4, note:'High-tier metal Picks shred boulders' }
+      ],
+      whereToGet:'Harvest boulders with a Pick/Anky, or grind Stone inside an Industrial Grinder (1 Stone → 1 Flint).', tip:'Flint + Stone = Sparkpowder; Flint + Wood = Arrows.' },
+    { id:'res_fiber', name:'Fiber', category:'map', zones:['grassland','steppe','swamp'], harvesters:['core_theri'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Therizinosaur', cid:'core_theri', stars:5.0, note:'Thousands of Fiber in seconds!' },
+        { name:'Gigantopithecus', cid:null, stars:4.8, note:'Wander mode auto-gathers Fiber passively' },
+        { name:'Dire Bear', cid:null, stars:4.6, note:'Fast sprint-sweeping through bushes' },
+        { name:'Moschops', cid:null, stars:4.4, note:'Great early saddle-free Fiber farmer' }
+      ],
+      whereToGet:'Hand-pick any bush early, switch to Metal Sickle, then Therizinosaur.', tip:'Pump Delicate Harvesting levels on a Therizinosaur for obscene Fiber stacks.' },
+    { id:'res_berries', name:'Berries (Mejoberry / All)', category:'map', zones:['grassland','steppe','swamp'], harvesters:['core_stego','core_trike'], dropCreatures:[], usedToTame:['core_stego','core_trike','core_doed'],
+      topHarvesters:[
+        { name:'Brontosaurus', cid:null, stars:5.0, note:'One tail swing clears an entire field' },
+        { name:'Stegosaurus', cid:'core_stego', stars:4.8, note:'Early-mid king (toggle Hardened Plate)' },
+        { name:'Triceratops', cid:'core_trike', stars:4.5, note:'Best starter berry & Narcoberry farmer' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.5, note:'Huge yield in Delicate mode' }
+      ],
+      whereToGet:'Bushes across every grassland, forest, swamp, and shoreline.', tip:'Keep Narcoberries for Narcotics and Mejoberries for Kibble & herbivore taming.' },
+    { id:'res_hide', name:'Hide', category:'drop', zones:['grassland','redwoods','mountain'], harvesters:['core_rex','core_thyla'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Therizinosaur', cid:'core_theri', stars:5.0, note:'Power Harvesting mode = tons of Hide!' },
+        { name:'Direwolf', cid:null, stars:4.7, note:'Strong early/mid Hide & Pelt gatherer' },
+        { name:'Sabertooth', cid:null, stars:4.6, note:'High hide multiplier on corpses' },
+        { name:'Rex', cid:'core_rex', stars:4.4, note:'Easy bulk farming on meat runs' }
+      ],
+      whereToGet:'Harvest almost any creature corpse (highest from large herbivores, Brontos, Rexes & Ovis).', tip:'You will need thousands of Hide for Ascendant saddles — breed a Power Theri.' },
+    { id:'res_pelt', name:'Pelt / Hair / Wool', category:'drop', zones:['snow','grassland'], harvesters:['core_thyla','core_megatherium'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Ovis (Sheep)', cid:null, stars:5.0, note:'Shear alive with Scissors for infinite Wool!' },
+        { name:'Direwolf', cid:null, stars:4.8, note:'Best corpse Pelt harvester' },
+        { name:'Sabertooth', cid:null, stars:4.7, note:'Strong Pelt bonus on snow mobs' },
+        { name:'Thylacoleo', cid:'core_thyla', stars:4.5, note:'Fast snow hunter for Mammoths/Rhinos' }
+      ],
+      whereToGet:'Kill Mammoths, Megaloceros, Direwolves, Yutys & Rhinos in Snow — or shear tamed Ovis for Wool (counts as Pelt).', tip:'Used for Fur Armor and Bug Repellant.' },
+    { id:'res_meat', name:'Raw Meat', category:'drop', zones:['grassland','redwoods','mountain'], harvesters:['core_rex','dlc_carcha'], dropCreatures:[], usedToTame:['core_rex','core_argy'],
+      topHarvesters:[
+        { name:'Carcharodontosaurus', cid:'dlc_carcha', stars:5.0, note:'Fastest meat run killer in ARK' },
+        { name:'Giganotosaurus', cid:'core_giga', stars:4.9, note:'Clears whole mountains in seconds' },
+        { name:'Rex', cid:'core_rex', stars:4.6, note:'Reliable boss-army meat farmer' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.3, note:'Great when leveled in Power' }
+      ],
+      whereToGet:'Harvest any land dino corpse.', tip:'Split meat stacks to spoil rapidly for mass Narcotic crafting!' },
+    { id:'res_prime', name:'Raw Prime Meat', category:'drop', zones:['mountain','grassland','swamp'], harvesters:['core_rex','core_giga'], dropCreatures:[], usedToTame:['core_rex','core_argy','core_spino'],
+      topHarvesters:[
+        { name:'Giganotosaurus', cid:'core_giga', stars:5.0, note:'Massive Prime yield on large dinos' },
+        { name:'Rex', cid:'core_rex', stars:4.7, note:'Easy Paracer/Bronto/Stego hunter' },
+        { name:'Spinosaur', cid:'core_spino', stars:4.6, note:'Great for Prime Meat & Prime Fish' }
+      ],
+      whereToGet:'Large creatures: Bronto, Paracer, Stego, Trike (small chance), Rex, Spino, Alpha dinos & baby dinos.', tip:'Keep inside a Preserving Bin/Fridge or cook into Jerky for Kibble.' },
+    { id:'res_mutton', name:'Raw Mutton', category:'drop', zones:['snow','grassland','mountain'], harvesters:['core_theri','core_rex'], dropCreatures:[], usedToTame:['core_rex','core_argy','nat_griffin'],
+      topHarvesters:[
+        { name:'Ovis (Slaughter)', cid:null, stars:5.0, note:'Only creature that drops Raw Mutton!' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.9, note:'Power mode multiplies Mutton massively' },
+        { name:'Sabertooth', cid:null, stars:4.6, note:'High corpse harvest multiplier' }
+      ],
+      whereToGet:'Harvest wild or tamed Ovis (sheep) — higher HP on the Ovis = MORE Raw Mutton!', tip:'Best non-kibble carnivore taming food in ARK (beats Raw Prime Meat!).' },
+    { id:'res_fish', name:'Raw Fish Meat', category:'drop', zones:['ocean','redwood_w','swamp'], harvesters:['core_bary','core_spino'], dropCreatures:[], usedToTame:['core_bary','core_spino'],
+      topHarvesters:[
+        { name:'Spinosaur', cid:'core_spino', stars:5.0, note:'Crushes fish & gets water speed buff' },
+        { name:'Baryonyx', cid:'core_bary', stars:4.8, note:'Fastest river fish harvester' },
+        { name:'Basilosaurus', cid:'core_basilo', stars:4.5, note:'Safe deep ocean fish runs' }
+      ],
+      whereToGet:'Coelacanth, Sabertooth Salmon, Megalodon, Leedsichthys & ocean fish.', tip:'Essential for taming & feeding Baryonyx, Spinos, Otters & Pelagornis.' },
+    { id:'res_charcoal', name:'Charcoal', category:'craft', zones:['grassland','obsidian'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'Burn Wood in Campfire, Refining Forge, or Industrial Forge (1 Wood → 1 Charcoal)',
+      topHarvesters:[
+        { name:'Castoroides (Beaver)', cid:'core_beaver', stars:5.0, note:'Farms the Wood fastest' },
+        { name:'Mammoth', cid:null, stars:4.9, note:'Best Wood weight reduction' }
+      ],
+      whereToGet:'Leftover byproduct of burning Wood inside any Campfire or Forge (or burnt volcanic trees on Scorched/Rag).', tip:'Burn Wood in an Industrial Forge for huge bulk Charcoal to feed Gunpowder crafting.' },
+    { id:'res_sparkpowder', name:'Sparkpowder', category:'craft', zones:['mountain','steppe'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'2x Flint + 1x Stone → 2x Sparkpowder (Mortar & Pestle / Chem Bench)',
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Farms the Flint' },
+        { name:'Doedicurus', cid:'core_doed', stars:5.0, note:'Farms the Stone' }
+      ],
+      whereToGet:'Crafted in Mortar & Pestle or Chemistry Bench (4x faster!).', tip:'Best fuel for Preserving Bins and Cooking Pots (never makes Charcoal/Dye!).' },
+    { id:'res_gunpowder', name:'Gunpowder', category:'craft', zones:['mountain','grassland'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'1x Sparkpowder + 1x Charcoal → 1x Gunpowder (Mortar & Pestle / Chem Bench)',
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.9, note:'Farms Flint for Sparkpowder' },
+        { name:'Doedicurus', cid:'core_doed', stars:4.9, note:'Farms Stone for Sparkpowder' },
+        { name:'Mammoth', cid:null, stars:4.8, note:'Farms Wood for Charcoal' }
+      ],
+      whereToGet:'Crafted in Mortar & Pestle or Chemistry Bench.', tip:'Required for all Rifle Ammo, Turrets, C4, and Rockets.' },
+    { id:'res_gasoline', name:'Gasoline', category:'craft', zones:['snow','ocean'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'6x Oil + 5x Hide → 5x Gasoline (Refining Forge / Industrial Forge)',
+      topHarvesters:[
+        { name:'Basilosaurus', cid:'core_basilo', stars:5.0, note:'Passive Oil while swimming' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.8, note:'Bulk Hide via Power Harvesting' }
+      ],
+      whereToGet:'Smelt 6x Oil + 5x Hide inside a Refining Forge or Industrial Forge (takes 30s per 5 Gasoline).', tip:'Powers Fabricator, Chemistry Bench, Industrial Forge/Grill/Grinder & Tropeo jetpack.' },
+    { id:'res_narcotic', name:'Narcotic', category:'craft', zones:['grassland','swamp'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'5x Narcoberry + 1x Spoiled Meat → 1x Narcotic (Mortar & Pestle / Chem Bench)',
+      topHarvesters:[
+        { name:'Brontosaurus', cid:null, stars:5.0, note:'Massive Narcoberry hauls' },
+        { name:'Stegosaurus', cid:'core_stego', stars:4.8, note:'Best mid-game berry farmer' },
+        { name:'Rex', cid:'core_rex', stars:4.6, note:'Bulk Raw Meat to spoil' }
+      ],
+      whereToGet:'Crafted in Mortar & Pestle (2.0 base XP each!) or Chemistry Bench (8.0 XP per 4x cycle).', tip:'#1 early-mid AFK leveling craft AND core ingredient for Tranq Arrows/Darts.' },
+    { id:'res_stimulant', name:'Stimulant', category:'craft', zones:['grassland','steppe'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'5x Stimberry + 2x Sparkpowder → 1x Stimulant (Mortar & Pestle / Chem Bench)',
+      topHarvesters:[
+        { name:'Brontosaurus', cid:null, stars:5.0, note:'Huge Stimberry stacks' },
+        { name:'Stegosaurus', cid:'core_stego', stars:4.7, note:'Fast early berry sweeps' }
+      ],
+      whereToGet:'Crafted in Mortar & Pestle or Chemistry Bench.', tip:'Used in Battle Tartare, Calien Soup, Enduro Stew, Energy Brew, Mindwipe & Veggie Cakes!' },
     { id:'res_biotoxin', name:'Bio Toxin', category:'drop', zones:['ocean','deep_ocean'], harvesters:['core_basilo'], dropCreatures:[], usedToTame:[],
-      whereToGet:'Kill Cnidaria jellyfish in the ocean (best with a shock-immune Basilosaurus!).', tip:'2x stronger than Narcotic (80 torpor vs 40) for knocking out/keeping Giga asleep.' },
+      topHarvesters:[
+        { name:'Basilosaurus', cid:'core_basilo', stars:5.0, note:'100% immune to jellyfish shock!' },
+        { name:'Tusoteuthis', cid:'core_tuso', stars:4.7, note:'Huge reach safely clears swarms' }
+      ],
+      whereToGet:'Kill Cnidaria jellyfish in the ocean (best with a shock-immune Basilosaurus!).', tip:'2x stronger than Narcotic (80 torpor vs 40) & crafts Shocking Tranq Darts!' },
+    { id:'res_gems', name:'Green / Blue / Red Gems', category:'map', zones:['ab_grotto'], harvesters:['core_anky','nat_gacha'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Highest raw crystal-cluster yield' },
+        { name:'Gacha', cid:'nat_gacha', stars:4.8, note:'Produces all 3 Gem colors passively' },
+        { name:'Roll Rat', cid:null, stars:4.5, note:'Digs up free gems when burrowing' }
+      ],
+      whereToGet:'Underground Aberration domes (Caballus tree stump entrance near 64.4 / 44.0) or Gacha crystals.', tip:'Use Gas + Gems for Hazard Suits, Climbing Picks, Gliders & Rock Drake saddles.' },
+    { id:'res_element', name:'Element Ore / Shards', category:'map', zones:['ab_grotto','obsidian'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:[], usedToTame:['dlc_astrodelphis','nat_ferox'],
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Mines Element Veins & Shard nodes' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.9, note:'Lava-immune Element farmer' },
+        { name:'Mantis', cid:null, stars:4.6, note:'Great on Element Shard crystals' }
+      ],
+      whereToGet:'Endgame Aberration caverns, Magma Cave, Boss arena drops, and Charge Node crafting (1,000 Dust = 1 Element).', tip:'Also required to tame Astrodelphis & transform Ferox.' },
+    { id:'res_el_dust', name:'Element Dust', category:'drop', zones:['mountain','obsidian','ab_grotto'], harvesters:['nat_gacha'], dropCreatures:['dlc_enforcer','dlc_scout'], usedToTame:[],
+      topHarvesters:[
+        { name:'Gacha', cid:'nat_gacha', stars:5.0, note:'Dedicated Element Dust Gachas = infinite Element' },
+        { name:'Enforcer / Tek Dinos', cid:'dlc_enforcer', stars:4.5, note:'Kill & harvest with high-tier Pick/Chainsaw' }
+      ],
+      whereToGet:'Kill wild Enforcers/Scouts, Tek dinos (Rex/Stego/Raptor/Parasaur), or breed Element Dust Gachas.', tip:'1,000 Dust crafts 1 Unstable Element.' },
+    { id:'res_sulfur', name:'Sulfur', category:'map', zones:['desert','obsidian'], harvesters:['core_anky','nat_magmasaur'], dropCreatures:['core_golem'], usedToTame:['core_golem','nat_phoenix','nat_magmasaur'],
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'Top yield on yellow sulfur rocks' },
+        { name:'Magmasaur', cid:'nat_magmasaur', stars:4.8, note:'Clears desert/lava clusters fast' }
+      ],
+      whereToGet:'Yellow rocky deposits across Desert / Black Wideness, Volcanic slopes, and Rock Elementals.', tip:'Primary food for taming Rock Elementals & feeding Phoenix.' },
+    { id:'res_clay', name:'Clay', category:'craft', zones:['desert','steppe'], harvesters:['core_doed'], dropCreatures:[], usedToTame:[],
+      recipe:'2x Sand + 1x Cactus Sap (Mortar & Pestle) — or mine Clay deposits on Rag/Valguero',
+      topHarvesters:[
+        { name:'Doedicurus', cid:'core_doed', stars:5.0, note:'Farms the Sand component fast' },
+        { name:'Mantis', cid:null, stars:4.6, note:'Harvests Cactus Sap & Clay veins' }
+      ],
+      whereToGet:'Crafted from 2x Sand + 1x Cactus Sap, or mined directly on Ragnarok/Valguero.', tip:'Used in Adobe structures and Rock Elemental saddles!' },
+    { id:'res_salt', name:'Raw Salt', category:'map', zones:['desert','obsidian'], harvesters:['core_anky','core_doed'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Ankylosaurus', cid:'core_anky', stars:5.0, note:'High yield on white salt deposits' },
+        { name:'Doedicurus', cid:'core_doed', stars:4.6, note:'Good secondary option' }
+      ],
+      whereToGet:'White crystalline salt rocks in Desert / Salt Flats / Volcanic areas.', tip:'Combine with Sulfur in Mortar & Pestle for Preserving Salt (doubles spoil timers!).' },
+    { id:'res_sand', name:'Sand', category:'map', zones:['desert','steppe'], harvesters:['core_doed'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Doedicurus', cid:'core_doed', stars:5.0, note:'Massive Sand from desert boulders' },
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.4, note:'Decent secondary harvester' }
+      ],
+      whereToGet:'Yellow/tan sandstone rocks in the Desert / Black Wideness biome.', tip:'Pair with Cactus Sap to craft Clay for Adobe & Rock Golem saddles.' },
+    { id:'res_cactus', name:'Cactus Sap', category:'map', zones:['desert','steppe'], harvesters:['core_theri'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Mantis', cid:null, stars:4.9, note:'Fastest cactus chopper with high-tier Hatchet' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.7, note:'Quickly clears cactus patches' }
+      ],
+      whereToGet:'Harvest cacti across Desert / Steppe biomes (shown on Heatmap!).', tip:'Key ingredient for Cactus Broth (reduces wild dino aggro!) and Clay.' },
+    { id:'res_sap', name:'Sap (Redwood Tree Sap)', category:'map', zones:['redwoods'], harvesters:['nat_gacha'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Gacha', cid:'nat_gacha', stars:5.0, note:'Passive Sap without tree taps!' },
+        { name:'Tree Sap Tap', cid:null, stars:4.7, note:'Place on giant Redwood trunks (20 Sap/tap)' }
+      ],
+      whereToGet:'Tree Sap Taps attached to huge Redwood trunks, Joshua trees in Desert, or Sap Gachas.', tip:'Required for Sweet Vegetable Cakes & Superior Kibble!' },
+    { id:'res_silk', name:'Silk', category:'map', zones:['desert','steppe'], harvesters:['core_theri'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Therizinosaur', cid:'core_theri', stars:5.0, note:'Tons of Silk from purple flowers' },
+        { name:'Moschops', cid:null, stars:4.6, note:'Great early alternative' }
+      ],
+      whereToGet:'Purple flowers in Desert / Steppe biomes and Lymantria moths.', tip:'Used in Desert Armor, Whips, Tents & Gasbags saddles.' },
+    { id:'res_honey', name:'Giant Bee Honey', category:'map', zones:['redwoods'], harvesters:['core_argy'], dropCreatures:[], usedToTame:['dlc_andrewsarchus'],
+      topHarvesters:[
+        { name:'Dire Bear', cid:null, stars:5.0, note:'Swipes hives with 3x yield & immune to bees!' },
+        { name:'Moschops', cid:null, stars:4.5, note:'High bonus from broken hives' }
+      ],
+      whereToGet:'Giant Beehives on Redwood tree trunks & cliff walls (use Ghillie + Bug Repellant or a Dire Bear!).', tip:'Essential to tame Andrewsarchus, Extraordinary Kibble & Sweet Vegetable Cakes.' },
+    { id:'res_rareflower', name:'Rare Flower', category:'map', zones:['swamp','snow'], harvesters:['core_stego','core_theri','dlc_megachelon'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Therizinosaur', cid:'core_theri', stars:5.0, note:'Clears swamp cattails in seconds' },
+        { name:'Megachelon', cid:'dlc_megachelon', stars:4.8, note:'Generates Rare Flowers passively on back' },
+        { name:'Giant Beaver (Dams)', cid:'core_beaver', stars:4.5, note:'Bonus stacks inside Beaver Dams' },
+        { name:'Brontosaurus', cid:null, stars:4.4, note:'Giant swamp sweep' }
+      ],
+      whereToGet:'Swamp cattails, mountain red bushes, Beaver dams, and Megachelon back.', tip:'Used in Exceptional Kibble, Battle Tartare, Mindwipe & Lesser Antidote.' },
+    { id:'res_rareshroom', name:'Rare Mushroom', category:'map', zones:['swamp','redwoods','ab_grotto'], harvesters:['core_stego','core_theri','dlc_megachelon'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Therizinosaur', cid:'core_theri', stars:5.0, note:'Best yield on swamp mangrove trees' },
+        { name:'Ankylosaurus', cid:'core_anky', stars:4.8, note:'Bonus mushrooms while mining Crystal' },
+        { name:'Megachelon', cid:'dlc_megachelon', stars:4.7, note:'Generates Rare Mushrooms passively' }
+      ],
+      whereToGet:'Swamp mangrove trees, crystal nodes, Aberration mushrooms, Beaver Dams, and Megachelon back.', tip:'Used in Superior Kibble, Shadow Steak, Mindwipe & Lesser Antidote.' },
+    { id:'res_anglergel', name:'AnglerGel', category:'drop', zones:['deep_ocean'], harvesters:['core_basilo','core_angler'], dropCreatures:['core_angler'], usedToTame:[],
+      mapSourceCreatures:['core_angler'], mapSourceLabel:'Anglerfish spawn boxes',
+      topHarvesters:[
+        { name:'Basilosaurus', cid:'core_basilo', stars:5.0, note:'Safest deep-sea Anglerfish hunter' },
+        { name:'Tusoteuthis', cid:'core_tuso', stars:4.8, note:'Strong harvest & massive range' }
+      ],
+      whereToGet:'Kill & harvest Anglerfish in deep ocean trenches (spawn boxes shown on Heatmap!).', tip:'Long-lasting blue fuel for Standing Torches & Electric Prod ammo.' },
+    { id:'res_leechblood', name:'Leech Blood', category:'drop', zones:['swamp'], harvesters:['core_bary','core_spino'], dropCreatures:[], usedToTame:[],
+      topHarvesters:[
+        { name:'Baryonyx', cid:'core_bary', stars:5.0, note:'Clears swamp leeches safely' },
+        { name:'Therizinosaur', cid:'core_theri', stars:4.8, note:'High harvest multiplier on leeches' }
+      ],
+      whereToGet:'Kill Leeches (and Deathworms drop Horns which substitute!) in Swamps.', tip:'Used in Lesser Antidote (cures Swamp Fever!) and Fishing Rod bait.' },
+    { id:'res_absorbent', name:'Absorbent Substrate', category:'craft', zones:['ocean','swamp'], harvesters:[], dropCreatures:[], usedToTame:[],
+      recipe:'8x Black Pearls + 8x Sap + 8x Oil (Fabricator)',
+      topHarvesters:[
+        { name:'Gacha', cid:'nat_gacha', stars:5.0, note:'Farms Black Pearls + Sap passively' },
+        { name:'Basilosaurus', cid:'core_basilo', stars:4.8, note:'Generates Oil passively' }
+      ],
+      whereToGet:'Crafted in a Fabricator from 8x Black Pearls + 8x Sap + 8x Oil.', tip:'Used for Gas Masks and Night Vision Goggles.' },
+    { id:'res_horn', name:'Deathworm / Rhino Horn', category:'drop', zones:['desert','snow'], harvesters:['core_rex','core_giga'], dropCreatures:['nat_deathworm'], usedToTame:[],
+      mapSourceCreatures:['nat_deathworm'], mapSourceLabel:'Deathworm spawn boxes',
+      topHarvesters:[
+        { name:'Giganotosaurus', cid:'core_giga', stars:5.0, note:'Shreds Deathworms in seconds' },
+        { name:'Rex', cid:'core_rex', stars:4.7, note:'Strong Woolly Rhino & worm hunter' }
+      ],
+      whereToGet:'Kill Deathworms in the Desert (spawn boxes shown on Heatmap!) or Woolly Rhinos in Snow.', tip:'Essential for Broth of Enlightenment (+50% XP!), Lesser Antidote & Mantis taming.' },
+    { id:'res_wyvernmilk', name:'Wyvern Milk', category:'drop', zones:['obsidian'], harvesters:['nat_griffin','core_argy'], dropCreatures:['nat_firewyvern'], usedToTame:[],
+      mapSourceCreatures:['nat_firewyvern'], mapSourceLabel:'Fire Wyvern spawn boxes',
+      topHarvesters:[
+        { name:'Griffin', cid:'nat_griffin', stars:5.0, note:'Lures female Wyverns cleanly into trap' },
+        { name:'Snow Owl', cid:'nat_snowowl', stars:4.6, note:'Heals trapped flyer & scouts alphas' }
+      ],
+      whereToGet:'KO wild female Fire/Lightning/Poison Wyverns (5x Milk) or kill Alpha Fire Wyverns (50x Milk).', tip:'Only food baby classic Wyverns eat! Store with Preserving Salt to double spoil timer.' },
+    { id:'res_bloodpack', name:'Blood Pack', category:'craft', zones:['grassland','obsidian','ab_grotto'], harvesters:[], dropCreatures:[], usedToTame:['dlc_desmodus','nat_bloodstalker'],
+      recipe:'Use Blood Extraction Syringe on yourself (press Attack)',
+      whereToGet:'Crafted using a Blood Extraction Syringe on yourself (press Attack) — or harvest with a Desmodus.', tip:'Bring 40–100+ packs when taming Desmodus or Bloodstalkers.' },
     { id:'res_kibble', name:'Kibble (All Tiers)', category:'craft', zones:['grassland'], harvesters:[], dropCreatures:[], usedToTame:['core_rex','core_giga','core_argy','nat_managarmr','nat_griffin','nat_yuty'],
-      whereToGet:'Craft in S+ Industrial Cooker using fertilized eggs, crops, jerky, honey, and fiber.', tip:'Saves huge time and gives near-100% taming effectiveness (+50% bonus levels).' },
+      recipe:'Fertilized Egg + Crops/Jerky/Honey + Berries + Fiber + Water (Cooking Pot / Industrial Cooker)',
+      whereToGet:'Craft in S+ Industrial Cooker (see exact recipes inside the Dododex tab!).', tip:'Saves huge time and gives near-100% taming effectiveness (+49% bonus levels).' },
     // --- Custom Added Game.ini Drop Resources ---
     { id:'res_mutagel', name:'Mutagel (Custom Drop)', category:'drop', zones:['redwood_w','swamp','ab_grotto','mountain','deep_ocean'], harvesters:[],
       dropCreatures:['dlc_shadowmane','nat_alphas','nat_alpha_sea'], usedToTame:['dlc_voidwyrm'],
+      topHarvesters:[
+        { name:'Shadowmane', cid:'dlc_shadowmane', stars:5.0, note:'Drops 5–15 Mutagel per kill' },
+        { name:'Alpha Rex / Carno / Raptor', cid:'nat_alphas', stars:4.9, note:'Drops 10–50 Mutagel' },
+        { name:'Alpha Mosa / Tuso', cid:'nat_alpha_sea', stars:4.9, note:'Drops 25–50 Mutagel' }
+      ],
       whereToGet:'CUSTOM SERVER DROP: Shadowmanes (5-15), Alpha Raptor (10-25), Alpha Carno (15-30), Alpha Rex/Mosa/Tuso (25-50).',
       tip:'Primary food required to tame Voidwyrms!' },
     { id:'res_mutagen', name:'Mutagen (Custom Drop)', category:'drop', zones:['mountain','obsidian','deep_ocean'], harvesters:[],
       dropCreatures:['nat_alphas','nat_alpha_sea'], usedToTame:[],
+      topHarvesters:[
+        { name:'Alpha Rex / Carno', cid:'nat_alphas', stars:5.0, note:'Drops 1–5 Mutagen per kill' },
+        { name:'Alpha Mosa / Tuso', cid:'nat_alpha_sea', stars:5.0, note:'Drops 2–5 Mutagen per kill' }
+      ],
       whereToGet:'CUSTOM SERVER DROP: Alpha Carno (1-2), Alpha Rex (2-5), Alpha Mosa (2-5), Alpha Tuso (2-5).',
       tip:'Permanently boosts your best dinos (+20 base stat levels).' },
     { id:'res_venom', name:'Nameless Venom (Custom Drop)', category:'drop', zones:['ab_grotto','swamp','obsidian'], harvesters:[],
       dropCreatures:['nat_boa','nat_seeker','nat_basilisk'], usedToTame:['nat_rockdrake'],
+      topHarvesters:[
+        { name:'Basilisk', cid:'nat_basilisk', stars:5.0, note:'Drops 3–6 Nameless Venom' },
+        { name:'Seeker', cid:'nat_seeker', stars:4.6, note:'Drops 2–4 Nameless Venom' },
+        { name:'Titanoboa', cid:'nat_boa', stars:4.4, note:'Drops 1–3 Nameless Venom' }
+      ],
       whereToGet:'CUSTOM SERVER DROP: Titanoboa (1-3), Seeker (2-4), Basilisk (3-6).',
       tip:'Required to feed and raise baby Rock Drakes!' },
     { id:'res_gas', name:'Congealed & Condensed Gas (Custom Drop)', category:'drop', zones:['desert','grassland'], harvesters:[],
       dropCreatures:['nat_gasbags'], usedToTame:[],
-      whereToGet:'CUSTOM SERVER DROP: Gasbags drop 15-35 Congealed Gas Ball + 10-25 Condensed Gas.',
+      topHarvesters:[
+        { name:'Gasbags', cid:'nat_gasbags', stars:5.0, note:'Drops 15–35 Congealed + 10–25 Condensed Gas' }
+      ],
+      whereToGet:'Gas Veins on Fjordur/Valguero/Crystal Isles + CUSTOM SERVER DROP on Caballus: Gasbags drop 15-35 Congealed Gas Ball + 10-25 Condensed Gas.',
       tip:'Used for Hazard Suits, Cryofridges, Gas Mask & Extinction gear.' },
     { id:'res_fungal', name:'Fungal Wood (Custom Drop)', category:'drop', zones:['redwoods','grassland'], harvesters:[],
       dropCreatures:['core_thyla','core_theri'], usedToTame:[],
+      topHarvesters:[
+        { name:'Therizinosaur', cid:'core_theri', stars:5.0, note:'Drops 40–100 Fungal Wood' },
+        { name:'Thylacoleo', cid:'core_thyla', stars:4.8, note:'Drops 30–75 Fungal Wood' }
+      ],
       whereToGet:'CUSTOM SERVER DROP: Thylacoleo (30-75) and Therizinosaur (40-100).',
       tip:'Used in Aberration saddles, Zipline & Climbing Picks.' },
     { id:'res_primalc', name:'Primal Crystal (Custom Drop)', category:'drop', zones:['steppe','swamp','obsidian'], harvesters:[],
       dropCreatures:['dlc_cw_trop','dlc_cw_blood','dlc_cw_ember'], usedToTame:['dlc_cw_trop','dlc_cw_blood','dlc_cw_ember'],
+      topHarvesters:[
+        { name:'Tropical Crystal Wyvern', cid:'dlc_cw_trop', stars:5.0, note:'Drops 3–8 (Alphas 15–30)' },
+        { name:'Blood Crystal Wyvern', cid:'dlc_cw_blood', stars:4.9, note:'Drops 3–8 Primal Crystal' },
+        { name:'Ember Crystal Wyvern', cid:'dlc_cw_ember', stars:4.9, note:'Drops 3–8 Primal Crystal' }
+      ],
       whereToGet:'CUSTOM SERVER DROP: Crystal Wyvern (3-8) and Alpha Crystal Wyvern (15-30).',
       tip:'Far faster than regular Crystal for taming & raising Crystal Wyverns.' },
     { id:'res_ambergris', name:'Ambergris (Custom Drop)', category:'drop', zones:['obsidian','desert'], harvesters:[],
       dropCreatures:['nat_firewyvern','nat_deathworm'], usedToTame:['nat_magmasaur'],
-      whereToGet:'Caballus glowing cave nodes + CUSTOM SERVER DROP: Fire Wyvern (3-8) & Deathworm (3-8).',
+      topHarvesters:[
+        { name:'Fire Wyvern', cid:'nat_firewyvern', stars:5.0, note:'Drops 3–8 Ambergris' },
+        { name:'Deathworm', cid:'nat_deathworm', stars:4.9, note:'Drops 3–8 Ambergris' }
+      ],
+      whereToGet:'Fjordur glowing cave nodes + CUSTOM SERVER DROP on Caballus: Fire Wyvern (3-8) & Deathworm (3-8).',
       tip:'Essential for raising baby Magmasaurs!' }
   ];
 
@@ -582,7 +949,38 @@
     'res_silica': 'https://ark.wiki.gg/images/thumb/Silica_Pearls.png/128px-Silica_Pearls.png',
     'res_silk': 'https://ark.wiki.gg/images/thumb/Silk.png/128px-Silk.png',
     'res_sulfur': 'https://ark.wiki.gg/images/thumb/Sulfur.png/128px-Sulfur.png',
-    'res_venom': 'https://ark.wiki.gg/images/thumb/Nameless_Venom.png/128px-Nameless_Venom.png'
+    'res_venom': 'https://ark.wiki.gg/images/thumb/Nameless_Venom.png/128px-Nameless_Venom.png',
+    'res_absorbent': 'https://ark.wiki.gg/images/thumb/Absorbent_Substrate.png/128px-Absorbent_Substrate.png',
+    'res_anglergel': 'https://ark.wiki.gg/images/thumb/AnglerGel.png/128px-AnglerGel.png',
+    'res_berries': 'https://ark.wiki.gg/images/thumb/Mejoberry.png/128px-Mejoberry.png',
+    'res_cactus': 'https://ark.wiki.gg/images/thumb/Cactus_Sap.png/128px-Cactus_Sap.png',
+    'res_charcoal': 'https://ark.wiki.gg/images/thumb/Charcoal.png/128px-Charcoal.png',
+    'res_clay': 'https://ark.wiki.gg/images/thumb/Clay.png/128px-Clay.png',
+    'res_electronics': 'https://ark.wiki.gg/images/thumb/Electronics.png/128px-Electronics.png',
+    'res_fiber': 'https://ark.wiki.gg/images/thumb/Fiber.png/128px-Fiber.png',
+    'res_fish': 'https://ark.wiki.gg/images/thumb/Raw_Fish_Meat.png/128px-Raw_Fish_Meat.png',
+    'res_flint': 'https://ark.wiki.gg/images/thumb/Flint.png/128px-Flint.png',
+    'res_gasoline': 'https://ark.wiki.gg/images/thumb/Gasoline.png/128px-Gasoline.png',
+    'res_gunpowder': 'https://ark.wiki.gg/images/thumb/Gunpowder.png/128px-Gunpowder.png',
+    'res_hide': 'https://ark.wiki.gg/images/thumb/Hide.png/128px-Hide.png',
+    'res_horn': 'https://ark.wiki.gg/images/thumb/Deathworm_Horn.png/128px-Deathworm_Horn.png',
+    'res_leechblood': 'https://ark.wiki.gg/images/thumb/Leech_Blood.png/128px-Leech_Blood.png',
+    'res_meat': 'https://ark.wiki.gg/images/thumb/Raw_Meat.png/128px-Raw_Meat.png',
+    'res_mutton': 'https://ark.wiki.gg/images/thumb/Raw_Mutton.png/128px-Raw_Mutton.png',
+    'res_narcotic': 'https://ark.wiki.gg/images/thumb/Narcotic.png/128px-Narcotic.png',
+    'res_paste': 'https://ark.wiki.gg/images/thumb/Cementing_Paste.png/128px-Cementing_Paste.png',
+    'res_pelt': 'https://ark.wiki.gg/images/thumb/Pelt.png/128px-Pelt.png',
+    'res_polymer': 'https://ark.wiki.gg/images/thumb/Polymer.png/128px-Polymer.png',
+    'res_prime': 'https://ark.wiki.gg/images/thumb/Raw_Prime_Meat.png/128px-Raw_Prime_Meat.png',
+    'res_salt': 'https://ark.wiki.gg/images/thumb/Raw_Salt.png/128px-Raw_Salt.png',
+    'res_sand': 'https://ark.wiki.gg/images/thumb/Sand.png/128px-Sand.png',
+    'res_sap': 'https://ark.wiki.gg/images/thumb/Sap.png/128px-Sap.png',
+    'res_sparkpowder': 'https://ark.wiki.gg/images/thumb/Sparkpowder.png/128px-Sparkpowder.png',
+    'res_stimulant': 'https://ark.wiki.gg/images/thumb/Stimulant.png/128px-Stimulant.png',
+    'res_stone': 'https://ark.wiki.gg/images/thumb/Stone.png/128px-Stone.png',
+    'res_thatch': 'https://ark.wiki.gg/images/thumb/Thatch.png/128px-Thatch.png',
+    'res_wood': 'https://ark.wiki.gg/images/thumb/Wood.png/128px-Wood.png',
+    'res_wyvernmilk': 'https://ark.wiki.gg/images/thumb/Wyvern_Milk.png/128px-Wyvern_Milk.png'
   };
 
   const MAP_CATALOG = {
@@ -883,9 +1281,12 @@
       const nodes = layer === 'surface' ? norm.filter(x => !x[3]) : (layer === 'underground' ? norm.filter(x => x[3]) : norm);
       return { nodes, boxes: [], rawCount: surfaceCount + undergroundCount, surfaceCount, undergroundCount, undergroundNote, mode: 'nodes' };
     }
-    if (Array.isArray(r.dropCreatures) && r.dropCreatures.length && md.creatureBoxes) {
+    const boxIds = (Array.isArray(r.mapSourceCreatures) && r.mapSourceCreatures.length)
+      ? r.mapSourceCreatures
+      : (Array.isArray(r.dropCreatures) ? r.dropCreatures : []);
+    if (boxIds.length && md.creatureBoxes) {
       const seen = new Set(); const union = [];
-      r.dropCreatures.forEach(cid => {
+      boxIds.forEach(cid => {
         (md.creatureBoxes[cid] || []).forEach(b => {
           const k = b.join(',');
           if (!seen.has(k)) { seen.add(k); union.push(b); }
@@ -894,7 +1295,7 @@
       if (union.length) {
         const counts = getLayerCountsForBoxes(union);
         const filtered = layer === 'surface' ? union.filter(b => !b[4]) : (layer === 'underground' ? union.filter(b => !!b[4]) : union);
-        return { nodes: [], boxes: filtered.slice(0, 120), rawCount: union.length, surfaceCount: counts.surface, undergroundCount: counts.underground, undergroundNote, mode: 'drop_boxes' };
+        return { nodes: [], boxes: filtered.slice(0, 120), rawCount: union.length, surfaceCount: counts.surface, undergroundCount: counts.underground, undergroundNote, sourceLabel: r.mapSourceLabel || 'dropper container boxes', mode: 'drop_boxes' };
       }
     }
     return { nodes: [], boxes: [], rawCount: 0, surfaceCount: 0, undergroundCount: 0, undergroundNote, mode: 'fallback' };
@@ -940,7 +1341,7 @@
     formatDuration, calcKO, calcTame, calcBreeding, calcXpRange,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,
-    IMAGES, getImg, getLayerCountsForBoxes, getBoxesForCreature, getResourceMapOverlay, scoutResourcesNear
+    IMAGES, HARVESTER_IMGS, getImg, getHarvesterImg, getLayerCountsForBoxes, getBoxesForCreature, getResourceMapOverlay, scoutResourcesNear
   };
 })();
 
