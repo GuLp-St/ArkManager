@@ -714,6 +714,107 @@ function Invoke-PortalSync {
     }
 }
 
+function Get-SaveHistory {
+    $cfg = Read-ConfigBat
+    $mapName = if ([string]::IsNullOrWhiteSpace($cfg["MAP_NAME"])) { "Caballus_P" } else { $cfg["MAP_NAME"].Trim() }
+    $activeWorld = $null
+    $profilesCount = 0
+    $tribesCount = 0
+    $events = [System.Collections.Generic.List[object]]::new()
+
+    if (Test-Path $SavesDir) {
+        $mainArk = Join-Path $SavesDir ($mapName + ".ark")
+        if (Test-Path $mainArk) {
+            $fi = Get-Item $mainArk
+            $activeWorld = @{
+                name = $fi.Name
+                sizeMB = [math]::Round($fi.Length / 1MB, 2)
+                updatedAt = $fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+            }
+        }
+        $profilesCount = @(Get-ChildItem -Path $SavesDir -Filter "*.arkprofile" -File -ErrorAction SilentlyContinue).Count
+        $tribesCount = @(Get-ChildItem -Path $SavesDir -Filter "*.arktribe" -File -ErrorAction SilentlyContinue).Count
+
+        $snaps = @(Get-ChildItem -Path $SavesDir -File -ErrorAction SilentlyContinue | Where-Object {
+            ($_.Extension -eq ".bak") -or ($_.Extension -eq ".ark" -and $_.Name -ine ($mapName + ".ark"))
+        })
+        foreach ($sf in $snaps) {
+            $events.Add([PSCustomObject]@{
+                type = "snapshot"
+                time = $sf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                sortKey = $sf.LastWriteTime.ToString("o")
+                label = $sf.Name
+                detail = ("{0:N2} MB (SavedArks)" -f ($sf.Length / 1MB))
+            })
+        }
+    }
+
+    $zipCount = 0
+    $lastZip = $null
+    if (Test-Path $BackupDir) {
+        $zips = @(Get-ChildItem -Path $BackupDir -Filter "*.zip" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+        $zipCount = $zips.Count
+        if ($zips.Count -gt 0) {
+            $lastZip = @{
+                name = $zips[0].Name
+                sizeMB = [math]::Round($zips[0].Length / 1MB, 2)
+                created = $zips[0].LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+            }
+        }
+        foreach ($zf in ($zips | Select-Object -First 15)) {
+            $events.Add([PSCustomObject]@{
+                type = "zip_backup"
+                time = $zf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                sortKey = $zf.LastWriteTime.ToString("o")
+                label = $zf.Name
+                detail = ("{0:N2} MB (Full Backup)" -f ($zf.Length / 1MB))
+            })
+        }
+    }
+
+    if (Test-Path $LogsDir) {
+        $logFiles = @(Get-ChildItem -Path $LogsDir -Filter "ShooterGame*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 4)
+        foreach ($lf in $logFiles) {
+            try {
+                $matches = @(Select-String -Path $lf.FullName -Pattern '\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):\d+\].*World Save Complete\. Took ([0-9.]+)' -ErrorAction SilentlyContinue | Select-Object -Last 15)
+                foreach ($m in $matches) {
+                    $g = $m.Matches[0].Groups
+                    $utc = [DateTime]::new([int]$g[1].Value, [int]$g[2].Value, [int]$g[3].Value, [int]$g[4].Value, [int]$g[5].Value, [int]$g[6].Value, [DateTimeKind]::Utc)
+                    $loc = $utc.ToLocalTime()
+                    $took = [double]$g[7].Value
+                    $events.Add([PSCustomObject]@{
+                        type = "world_save"
+                        time = $loc.ToString("yyyy-MM-dd HH:mm:ss")
+                        sortKey = $loc.ToString("o")
+                        label = "World Save Complete"
+                        detail = ("Took {0:N2}s ({1})" -f $took, $lf.Name)
+                    })
+                }
+            } catch { }
+        }
+    }
+
+    $sorted = @($events | Sort-Object sortKey -Descending | Select-Object -First 25)
+    $lastSaveTime = $null
+    $lastWorldEv = $sorted | Where-Object { $_.type -eq "world_save" } | Select-Object -First 1
+    if ($lastWorldEv) {
+        $lastSaveTime = $lastWorldEv.time
+    } elseif ($activeWorld) {
+        $lastSaveTime = $activeWorld.updatedAt
+    }
+
+    return @{
+        ok = $true
+        activeWorld = $activeWorld
+        profilesCount = $profilesCount
+        tribesCount = $tribesCount
+        zipCount = $zipCount
+        lastZip = $lastZip
+        lastSaveTime = $lastSaveTime
+        events = @($sorted)
+    }
+}
+
 function Get-BackupTaskStatus {
     $task = Get-ScheduledTask -TaskName $BackupTaskName -ErrorAction SilentlyContinue
     if (-not $task) {
@@ -1609,6 +1710,12 @@ while ($Running -and $Listener.IsListening) {
             Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues @{ ActiveMods = ($allIds -join ",") }
             Set-ModInstallerSection -Ids @($allIds)
             Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) mod(s) across all 3 configs."; total = $allIds.Count }
+            continue
+        }
+
+        # --- Save History ---
+        if ($method -eq "GET" -and $path -eq "/api/saves/history") {
+            Send-Json -Response $res -Data (Get-SaveHistory)
             continue
         }
 

@@ -254,6 +254,41 @@
           <div class="copy-box"><span id="connSteamLink">—</span><button class="btn btn-sm" onclick="copyText('connSteamLink')">Copy</button></div>
         </div>
       </div>
+      <div class="card" style="margin-top:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <h3 style="margin:0;">Save History</h3>
+            <span class="badge online" id="dashLastSaveBadge" style="display:none;"><span class="dot"></span>Last save: &mdash;</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-sm" onclick="loadSaveHistory()">Refresh</button>
+            <button class="btn btn-sm" onclick="switchTab('backups')">Manage Backups</button>
+          </div>
+        </div>
+        <div class="grid grid-3 mb">
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div class="stat-label">Active World Save</div>
+            <div style="font-size:15px; font-weight:700;" id="shActiveWorld">&mdash;</div>
+            <div class="stat-sub" id="shActiveWorldSub">Waiting...</div>
+          </div>
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div class="stat-label">Players &amp; Tribes Saved</div>
+            <div style="font-size:15px; font-weight:700;" id="shProfiles">&mdash;</div>
+            <div class="stat-sub" id="shTribes">&mdash;</div>
+          </div>
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div class="stat-label">Archive Backups (.zip)</div>
+            <div style="font-size:15px; font-weight:700;" id="shZips">&mdash;</div>
+            <div class="stat-sub" id="shLastZip">&mdash;</div>
+          </div>
+        </div>
+        <div style="max-height:280px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; background:#12151e;">
+          <table>
+            <thead><tr><th style="width:165px;">Time</th><th style="width:115px;">Type</th><th>Entry</th><th>Details</th></tr></thead>
+            <tbody id="saveHistoryBody"><tr><td colspan="4" class="muted">Loading save history...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- PLAYERS -->
@@ -737,6 +772,7 @@ async function api(url, method = 'GET', body = null) {
 function switchTab(tab) {
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
+  if (tab === 'dashboard') loadSaveHistory();
   if (tab === 'players') loadPlayers();
   if (tab === 'heatmap') initHeatmap();
   if (tab === 'dododex') initDododex();
@@ -821,7 +857,7 @@ document.getElementById('btnStart').onclick = async () => {
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   setTimeout(refreshStatus, 2500);
 };
-document.getElementById('btnSaveWorld').onclick = () => sendRcon('SaveWorld');
+document.getElementById('btnSaveWorld').onclick = () => { sendRcon('SaveWorld'); setTimeout(loadSaveHistory, 2200); };
 document.getElementById('btnStop').onclick = async () => {
   toast('Saving world and shutting down via RCON...', 'warn');
   const { data } = await api('/api/server/stop', 'POST', { force: false });
@@ -858,7 +894,7 @@ async function setPriority() {
   const p = document.getElementById('prioritySelect').value;
   const { data } = await api('/api/server/priority', 'POST', { priority: p });
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
-  refreshStatus(); loadPortalSync();
+  refreshStatus(); loadPortalSync(); loadSaveHistory();
 }
 
 // --- PLAYERS ---
@@ -1508,7 +1544,7 @@ async function checkUpdates(cached = false) {
           <td><span class="badge ${m.updateAvailable ? 'warn' : 'online'}"><span class="dot"></span>${m.updateAvailable ? 'Update' : 'Up to date'}</span></td>
         </tr>`).join('');
     }
-    refreshStatus(); loadPortalSync();
+    refreshStatus(); loadPortalSync(); loadSaveHistory();
   } finally {
     btn.disabled = false; btn.textContent = 'Check Updates Now';
   }
@@ -1613,7 +1649,7 @@ async function saveConfig() {
   keys.forEach(k => { const el = document.getElementById('cfg_' + k); if (el) payload[k] = el.value.trim(); });
   const { data } = await api('/api/config', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
-  refreshStatus(); loadPortalSync();
+  refreshStatus(); loadPortalSync(); loadSaveHistory();
 }
 
 // --- RATES ---
@@ -1671,7 +1707,7 @@ function addModFromInput() { const inp = document.getElementById('newModInput');
 function quickAddMod(id, name) { if (currentMods.some(m => m.id === id)) return; currentMods.push({ id, name }); renderModsTable(); toast('Added ' + name + ' (click Save & Sync)', 'warn'); }
 function moveMod(i, d) { const j = i + d; if (j < 0 || j >= currentMods.length) return; [currentMods[i], currentMods[j]] = [currentMods[j], currentMods[i]]; renderModsTable(); }
 function removeMod(i) { currentMods.splice(i, 1); renderModsTable(); }
-async function saveMods() { const { data } = await api('/api/mods', 'POST', { mapModId: extractModId(document.getElementById('modMapInput').value), mods: currentMods.map(m => m.id) }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadMods(); refreshStatus(); loadPortalSync(); }
+async function saveMods() { const { data } = await api('/api/mods', 'POST', { mapModId: extractModId(document.getElementById('modMapInput').value), mods: currentMods.map(m => m.id) }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadMods(); refreshStatus(); loadPortalSync(); loadSaveHistory(); }
 
 // --- BACKUPS ---
 async function loadBackupSchedule() {
@@ -1703,7 +1739,46 @@ async function loadBackups() {
   if (list.length === 0) { tbody.innerHTML = '<tr><td colspan="4" class="muted">No backups yet.</td></tr>'; return; }
   tbody.innerHTML = list.map(b => `<tr><td class="mono">${b.name}</td><td>${b.sizeMB} MB</td><td class="muted">${b.created}</td><td><button class="btn btn-sm btn-red" onclick="deleteBackup('${b.name}')">Delete</button></td></tr>`).join('');
 }
-async function createBackup() { toast('Creating backup zip...', 'warn'); const { data } = await api('/api/backups/create', 'POST'); toast(data.ok ? `${data.message} (${data.sizeMB} MB)` : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
+async function loadSaveHistory() {
+  try {
+    const { data } = await api('/api/saves/history');
+    if (!data.ok) return;
+    const aw = data.activeWorld;
+    document.getElementById('shActiveWorld').textContent = aw ? `${aw.name} (${aw.sizeMB} MB)` : 'No save yet';
+    document.getElementById('shActiveWorldSub').textContent = aw ? `Updated ${aw.updatedAt}` : 'Start server to generate save';
+    document.getElementById('shProfiles').textContent = `${data.profilesCount || 0} Player Profiles`;
+    document.getElementById('shTribes').textContent = `${data.tribesCount || 0} Tribes`;
+    document.getElementById('shZips').textContent = `${data.zipCount || 0} Zip Backup${data.zipCount === 1 ? '' : 's'}`;
+    document.getElementById('shLastZip').textContent = data.lastZip ? `Latest: ${data.lastZip.created} (${data.lastZip.sizeMB} MB)` : 'No zip backups yet';
+    const b = document.getElementById('dashLastSaveBadge');
+    if (data.lastSaveTime) {
+      b.style.display = 'inline-flex';
+      b.innerHTML = `<span class="dot"></span>Last save: ${data.lastSaveTime}`;
+    } else {
+      b.style.display = 'none';
+    }
+    const events = asArr(data.events);
+    const tbody = document.getElementById('saveHistoryBody');
+    if (events.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="muted">No save events found yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = events.map(ev => {
+      const pill = ev.type === 'world_save'
+        ? '<span class="nav-pill ok">World Save</span>'
+        : (ev.type === 'zip_backup'
+          ? '<span class="nav-pill" style="background:rgba(56,189,248,0.16);color:var(--accent);">Zip Backup</span>'
+          : '<span class="nav-pill">Snapshot</span>');
+      return `<tr>
+        <td class="mono muted" style="font-size:12px;">${ev.time}</td>
+        <td>${pill}</td>
+        <td class="${ev.type==='world_save'?'':'mono'}" style="font-size:12.5px;">${ev.label}</td>
+        <td class="muted" style="font-size:12px;">${ev.detail}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) { }
+}
+async function createBackup() { toast('Creating backup zip...', 'warn'); const { data } = await api('/api/backups/create', 'POST'); toast(data.ok ? `${data.message} (${data.sizeMB} MB)` : data.error, data.ok ? 'ok' : 'err'); loadBackups(); loadSaveHistory(); }
 async function deleteBackup(name) { if (!confirm('Delete backup ' + name + '?')) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
 async function openBackupsFolder() { await api('/api/backups/open-folder', 'POST'); }
 
@@ -1719,7 +1794,7 @@ async function saveIni() {
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
 }
 
-refreshStatus(); loadPortalSync();
+refreshStatus(); loadPortalSync(); loadSaveHistory();
 setInterval(refreshStatus, 5000);
 setInterval(() => {
   if (document.getElementById('tab-rcon').classList.contains('active') && document.getElementById('autoRefreshLog').checked) loadLogs();
