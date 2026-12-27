@@ -149,6 +149,8 @@ $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
 $CaballusMapImg = Join-Path $ScriptDir "caballus-map.jpg"
 $CaballusMapDataJs = Join-Path $ScriptDir "caballus-map-data.js"
+$IconPng = Join-Path $ScriptDir "icon.png"
+$FaviconIco = Join-Path $ScriptDir "favicon.ico"
 $MapsDir = Join-Path $ScriptDir "maps"
 $ServerDir = Join-Path $RootDir "server"
 $BinDir    = Join-Path $ServerDir "ShooterGame\Binaries\Win64"
@@ -1225,6 +1227,36 @@ while ($Running -and $Listener.IsListening) {
                 Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
             } else {
                 Send-Text -Response $res -Text "manager/caballus-map-data.js not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/icon.png") {
+            if (Test-Path $IconPng) {
+                $iconBytes = [System.IO.File]::ReadAllBytes($IconPng)
+                $res.StatusCode = 200
+                $res.ContentType = "image/png"
+                $res.ContentLength64 = $iconBytes.Length
+                $res.Headers.Add("Cache-Control", "public, max-age=86400")
+                $res.OutputStream.Write($iconBytes, 0, $iconBytes.Length)
+                $res.Close()
+            } else {
+                Send-Text -Response $res -Text "manager/icon.png not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/favicon.ico") {
+            if (Test-Path $FaviconIco) {
+                $icoBytes = [System.IO.File]::ReadAllBytes($FaviconIco)
+                $res.StatusCode = 200
+                $res.ContentType = "image/x-icon"
+                $res.ContentLength64 = $icoBytes.Length
+                $res.Headers.Add("Cache-Control", "public, max-age=86400")
+                $res.OutputStream.Write($icoBytes, 0, $icoBytes.Length)
+                $res.Close()
+            } else {
+                Send-Text -Response $res -Text "manager/favicon.ico not found" -StatusCode 404
             }
             continue
         }
