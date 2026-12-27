@@ -121,6 +121,16 @@
   .ark-icon-creature { filter: invert(1) brightness(1.12) contrast(1.06) drop-shadow(0 0 2px rgba(56,189,248,0.45)); background: transparent !important; border-color: transparent !important; padding: 1px !important; }
   .heat-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
   .heat-bar { width: 92px; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #1d4ed8 0%, #06b6d4 22%, #22c55e 44%, #facc15 64%, #f97316 80%, #ef4444 92%, #fef08a 100%); border: 1px solid rgba(255,255,255,0.18); }
+  .heat-bar-cave { width: 92px; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #311068 0%, #6d28d9 25%, #9333ea 45%, #c026d3 65%, #e879f9 82%, #f5d0fe 100%); border: 1px solid rgba(255,255,255,0.18); }
+  .hm-layer-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .hm-layer-btn { background: #12151e; border: 1px solid var(--border); color: var(--muted); border-radius: 999px; padding: 4px 11px; font-size: 11.5px; cursor: pointer; font-weight: 600; transition: all .15s; }
+  .hm-layer-btn:hover { border-color: var(--accent); color: var(--text); }
+  .hm-layer-btn.active { background: rgba(56,189,248,0.16); border-color: var(--accent); color: var(--accent); }
+  .hm-layer-btn.active-surf { background: rgba(250,204,21,0.16); border-color: #facc15; color: #fde047; }
+  .hm-layer-btn.active-cave { background: rgba(192,132,252,0.18); border-color: #c084fc; color: #e9d5ff; }
+  .hm-badge-surf { background: rgba(250,204,21,0.14); color: #fde047; border: 1px solid rgba(250,204,21,0.35); }
+  .hm-badge-cave { background: rgba(192,132,252,0.16); color: #e9d5ff; border: 1px solid rgba(192,132,252,0.4); }
+  .hm-badge-base { background: rgba(52,211,153,0.15); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.38); }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
   .checklist { display: flex; flex-direction: column; gap: 8px; }
   .check-row { display: flex; align-items: center; justify-content: space-between; background: #12151e; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
@@ -355,6 +365,7 @@
         <div class="btn-row">
           <select id="hmMapSelect" onchange="switchHeatmapMap(this.value)" style="background:#12151e;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;margin-right:4px;"></select><button class="btn btn-primary btn-sm" id="hmModeCreatures" onclick="setHeatmapMode('creatures')">Creatures</button>
           <button class="btn btn-sm" id="hmModeResources" onclick="setHeatmapMode('resources')">Resources</button>
+          <button class="btn btn-sm" id="hmModeBases" onclick="setHeatmapMode('bases')">Base Spots</button>
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-left:6px;">
             <input type="checkbox" id="hmShowBoxes" onchange="drawHeatmap()"> Show Boxes / Nodes
           </label>
@@ -366,9 +377,14 @@
 
       <div class="grid" style="grid-template-columns: minmax(320px, 1.35fr) minmax(280px, 1fr); gap:16px; align-items:start;">
         <div class="card">
+          <div class="hm-layer-bar" id="hmLayerBar">
+            <button class="hm-layer-btn active" id="hmLayerAll" onclick="setHeatmapLayer('all')">All Layers</button>
+            <button class="hm-layer-btn" id="hmLayerSurf" onclick="setHeatmapLayer('surface')">&#9679; Above Ground</button>
+            <button class="hm-layer-btn" id="hmLayerCave" onclick="setHeatmapLayer('underground')">&#9670; Underground / Cave</button>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
             <span class="muted" style="font-size:12px;" id="hmHoverReadout">Hover map for Lat / Lon &amp; biome</span>
-            <span class="heat-legend">Low <span class="heat-bar"></span> Peak</span>
+            <span class="heat-legend" id="hmLegend">Low <span class="heat-bar"></span> Peak</span>
           </div>
           <div style="position:relative; width:100%; max-width:600px; margin:0 auto;">
             <canvas id="heatmapCanvas" width="600" height="600" style="width:100%; height:auto; display:block; border-radius:10px; border:1px solid var(--border); background:#0b1d2e; cursor:crosshair;"></canvas>
@@ -1015,7 +1031,7 @@ async function directListRemove(action, sid) {
 }
 
 // --- SHARED RATES LOADER + HEATMAP + DODODEX + RESOURCE CODEX + CLOUD SYNC ---
-let hmMode = 'creatures', hmFilter = 'all', hmSelectedId = null, hmBound = false, hmHover = null;
+let hmMode = 'creatures', hmFilter = 'all', hmLayer = 'all', hmSelectedId = null, hmBound = false, hmHover = null, hmScoutPin = null;
 let dodoInited = false;
 let hmMapKey = 'caballus';
 let hmMapData = window.CABALLUS_MAP_DATA || null;
@@ -1027,10 +1043,27 @@ hmMapImg.onload = () => { hmMapReady = true; drawHeatmap(); };
 hmMapImg.src = '/maps/caballus.jpg';
 hmMapImgCache.caballus = hmMapImg;
 
+const BASE_RES_COLORS = {
+  res_metal: '#f97316',
+  res_crystal: '#22d3ee',
+  res_obsidian: '#a855f7',
+  res_oil: '#eab308',
+  res_silica: '#f8fafc',
+  res_sulfur: '#fde047',
+  res_blackpearl: '#ec4899',
+  res_gems: '#34d399',
+  res_element: '#38bdf8',
+  res_honey: '#fb923c',
+  res_rareflower: '#f472b6',
+  res_chitin: '#d6d3d1',
+  res_ambergris: '#fbbf24'
+};
+
 async function switchHeatmapMap(key) {
   const cat = D.MAP_CATALOG && D.MAP_CATALOG[key];
   if (!cat) return;
   hmMapKey = key;
+  hmScoutPin = null;
   const selEl = document.getElementById('hmMapSelect');
   if (selEl && selEl.value !== key) selEl.value = key;
   const titleEl = document.getElementById('hmTitle');
@@ -1047,7 +1080,13 @@ async function switchHeatmapMap(key) {
     hmMapData = null;
     try { const r = await fetch(cat.dataUrl); if (r.ok) { hmMapDataCache[key] = await r.json(); if (hmMapKey === key) hmMapData = hmMapDataCache[key]; } } catch (e) { }
   }
-  if (hmSelectedId) selectHmItem(hmSelectedId);
+  if (hmMode === 'bases') {
+    hmSelectedId = (hmMapData && hmMapData.baseSpots && hmMapData.baseSpots[0]) ? hmMapData.baseSpots[0].id : null;
+    renderHeatmapList();
+    if (hmSelectedId) selectHmItem(hmSelectedId);
+  } else if (hmSelectedId) {
+    selectHmItem(hmSelectedId);
+  }
   drawHeatmap();
 }
 function imgTag(src, cls, alt, isCreature) {
@@ -1057,18 +1096,7 @@ function imgTag(src, cls, alt, isCreature) {
   return `<img src="${src}" alt="${safeAlt}" class="${fullCls}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`;
 }
 
-// Precomputed 256-entry thermal RGBA lookup table (blue -> cyan -> green -> yellow -> orange -> red -> white-hot)
-const HEAT_LUT = (function () {
-  const stops = [
-    [0.00, [29, 78, 216, 0]],
-    [0.10, [29, 78, 216, 105]],
-    [0.28, [6, 182, 212, 145]],
-    [0.46, [34, 197, 94, 168]],
-    [0.64, [250, 204, 21, 188]],
-    [0.80, [249, 115, 22, 204]],
-    [0.92, [239, 68, 68, 218]],
-    [1.00, [254, 240, 138, 232]]
-  ];
+function buildHeatLut(stops) {
   const lut = new Uint8ClampedArray(256 * 4);
   for (let i = 0; i < 256; i++) {
     const t = i / 255;
@@ -1083,14 +1111,34 @@ const HEAT_LUT = (function () {
     lut[i * 4 + 3] = i < 12 ? 0 : Math.round(a[1][3] + (b[1][3] - a[1][3]) * f);
   }
   return lut;
-})();
+}
+// Precomputed 256-entry thermal RGBA lookup tables
+const HEAT_LUT = buildHeatLut([
+  [0.00, [29, 78, 216, 0]],
+  [0.10, [29, 78, 216, 105]],
+  [0.28, [6, 182, 212, 145]],
+  [0.46, [34, 197, 94, 168]],
+  [0.64, [250, 204, 21, 188]],
+  [0.80, [249, 115, 22, 204]],
+  [0.92, [239, 68, 68, 218]],
+  [1.00, [254, 240, 138, 232]]
+]);
+const HEAT_LUT_CAVE = buildHeatLut([
+  [0.00, [49, 16, 104, 0]],
+  [0.12, [88, 28, 135, 115]],
+  [0.32, [126, 34, 206, 155]],
+  [0.54, [192, 38, 211, 185]],
+  [0.78, [232, 121, 249, 210]],
+  [1.00, [245, 208, 254, 232]]
+]);
 
 const HM_GRID = 150;
 const hmOffCanvas = document.createElement('canvas');
 hmOffCanvas.width = HM_GRID;
 hmOffCanvas.height = HM_GRID;
 
-function renderDensityLayer(ctx, W, H, grid) {
+function renderDensityLayer(ctx, W, H, grid, lut) {
+  const activeLut = lut || HEAT_LUT;
   let maxVal = 0;
   for (let i = 0; i < grid.length; i++) if (grid[i] > maxVal) maxVal = grid[i];
   if (maxVal <= 0.001) return;
@@ -1103,10 +1151,10 @@ function renderDensityLayer(ctx, W, H, grid) {
     const v = Math.min(1, Math.pow(raw, 0.78));
     const idx = Math.min(255, Math.floor(v * 255)) * 4;
     const p = i * 4;
-    d[p]     = HEAT_LUT[idx];
-    d[p + 1] = HEAT_LUT[idx + 1];
-    d[p + 2] = HEAT_LUT[idx + 2];
-    d[p + 3] = HEAT_LUT[idx + 3];
+    d[p]     = activeLut[idx];
+    d[p + 1] = activeLut[idx + 1];
+    d[p + 2] = activeLut[idx + 2];
+    d[p + 3] = activeLut[idx + 3];
   }
   octx.putImageData(img, 0, 0);
   ctx.save();
@@ -1211,10 +1259,32 @@ async function initHeatmap() {
     });
     canvas.addEventListener('mouseleave', () => {
       hmHover = null;
-      document.getElementById('hmHoverReadout').textContent = 'Hover map for Lat / Lon & biome';
+      document.getElementById('hmHoverReadout').textContent = hmMode === 'bases' ? 'Click anywhere on map to scout nearby resources' : 'Hover map for Lat / Lon & biome';
+      drawHeatmap();
+    });
+    canvas.addEventListener('click', e => {
+      if (hmMode !== 'bases') return;
+      const rect = canvas.getBoundingClientRect();
+      const lon = ((e.clientX - rect.left) / rect.width) * 100;
+      const lat = ((e.clientY - rect.top) / rect.height) * 100;
+      const md = hmMapData || window.CABALLUS_MAP_DATA;
+      if (md && md.baseSpots) {
+        for (const bs of md.baseSpots) {
+          if (Math.hypot(bs.lon - lon, bs.lat - lat) <= 4.0) {
+            hmScoutPin = null;
+            selectHmItem(bs.id);
+            return;
+          }
+        }
+      }
+      hmSelectedId = null;
+      hmScoutPin = { lat: Math.round(lat * 10) / 10, lon: Math.round(lon * 10) / 10, name: 'Custom Scout Pin' };
+      renderScoutDetail(hmScoutPin, null);
+      renderHeatmapList();
       drawHeatmap();
     });
   }
+  updateHmLegend();
   renderHeatmapFilters();
   renderHeatmapList();
   drawHeatmap();
@@ -1229,18 +1299,63 @@ function pointInPoly(x, y, poly) {
   return inside;
 }
 
+function updateHmLegend() {
+  const lb = document.getElementById('hmLayerBar');
+  const lg = document.getElementById('hmLegend');
+  if (lb) lb.style.display = hmMode === 'bases' ? 'none' : 'flex';
+  const aBtn = document.getElementById('hmLayerAll');
+  const sBtn = document.getElementById('hmLayerSurf');
+  const cBtn = document.getElementById('hmLayerCave');
+  if (aBtn) aBtn.className = 'hm-layer-btn' + (hmLayer === 'all' ? ' active' : '');
+  if (sBtn) sBtn.className = 'hm-layer-btn' + (hmLayer === 'surface' ? ' active-surf' : '');
+  if (cBtn) cBtn.className = 'hm-layer-btn' + (hmLayer === 'underground' ? ' active-cave' : '');
+  if (!lg) return;
+  if (hmMode === 'bases') {
+    lg.innerHTML = '<span style="color:#f97316;">&#9679;</span>Metal <span style="color:#22d3ee;">&#9679;</span>Crystal <span style="color:#a855f7;">&#9679;</span>Obsidian <span style="color:#eab308;">&#9679;</span>Oil <span style="color:#f8fafc;">&#9679;</span>Silica <span style="color:#c084fc;">&#9670;</span>Cave';
+  } else if (hmLayer === 'underground') {
+    lg.innerHTML = 'Cave Low <span class="heat-bar-cave"></span> Peak';
+  } else {
+    const showBoxes = !!(document.getElementById('hmShowBoxes') && document.getElementById('hmShowBoxes').checked);
+    lg.innerHTML = `Low <span class="heat-bar"></span> Peak` + (showBoxes ? ` &nbsp;<span style="color:#facc15;">&#9679;</span>Surf <span style="color:#c084fc;">&#9670;</span>Cave` : '');
+  }
+}
+
+function setHeatmapLayer(layer) {
+  hmLayer = layer;
+  updateHmLegend();
+  if (hmSelectedId && hmMode !== 'bases') selectHmItem(hmSelectedId);
+  drawHeatmap();
+}
+
 function setHeatmapMode(mode) {
-  hmMode = mode; hmFilter = 'all'; hmSelectedId = null;
+  hmMode = mode; hmFilter = 'all'; hmSelectedId = null; hmScoutPin = null;
   document.getElementById('hmModeCreatures').className = 'btn btn-sm ' + (mode === 'creatures' ? 'btn-primary' : '');
   document.getElementById('hmModeResources').className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
-  document.getElementById('hmSelectionInfo').innerHTML = '<div class="muted" style="font-size:12px;">Click any item on the right to see biomes, instant Lv 150 taming stats, and linked resources.</div>';
-  renderHeatmapFilters(); renderHeatmapList(); drawHeatmap();
+  const mb = document.getElementById('hmModeBases');
+  if (mb) mb.className = 'btn btn-sm ' + (mode === 'bases' ? 'btn-primary' : '');
+  updateHmLegend();
+  if (mode === 'bases') {
+    const md = hmMapData || window.CABALLUS_MAP_DATA;
+    renderHeatmapFilters();
+    renderHeatmapList();
+    if (md && md.baseSpots && md.baseSpots.length) {
+      selectHmItem(md.baseSpots[0].id);
+    } else {
+      document.getElementById('hmSelectionInfo').innerHTML = '<div class="muted" style="font-size:12px;">Click anywhere on the map to scout nearby rich resources within 12 units.</div>';
+      drawHeatmap();
+    }
+  } else {
+    document.getElementById('hmSelectionInfo').innerHTML = '<div class="muted" style="font-size:12px;">Click any item on the right to see biomes, surface vs cave layers, instant Lv 150 taming stats, and linked resources.</div>';
+    renderHeatmapFilters(); renderHeatmapList(); drawHeatmap();
+  }
 }
 
 function renderHeatmapFilters() {
   const filters = hmMode === 'creatures'
-    ? [['all','All'],['dlc','Added DLC'],['native','Caballus Native'],['rare','Rare / Apex']]
-    : [['all','All'],['map','Map Nodes'],['drop','Custom Drops'],['craft','Crafted']];
+    ? [['all','All'],['dlc','Added DLC'],['native','Native'],['rare','Rare / Apex']]
+    : (hmMode === 'resources'
+      ? [['all','All'],['map','Map Nodes'],['drop','Custom Drops'],['craft','Crafted']]
+      : [['all','All Tiers'],['Starter','Starter'],['Mid-Game','Mid-Game'],['Endgame','Endgame']]);
   document.getElementById('hmFilters').innerHTML = filters.map(([k, lbl]) =>
     `<span class="chip" style="${hmFilter===k?'border-color:var(--accent);color:var(--accent);':''}" onclick="hmFilter='${k}';renderHeatmapFilters();renderHeatmapList();">${lbl}</span>`
   ).join('');
@@ -1248,6 +1363,31 @@ function renderHeatmapFilters() {
 
 function renderHeatmapList() {
   const q = (document.getElementById('hmSearch').value || '').trim().toLowerCase();
+  const el = document.getElementById('hmList');
+  if (hmMode === 'bases') {
+    const md = hmMapData || window.CABALLUS_MAP_DATA;
+    const spots = (md && Array.isArray(md.baseSpots)) ? md.baseSpots : [];
+    const items = spots.filter(bs => {
+      if (hmFilter !== 'all' && bs.tier !== hmFilter) return false;
+      if (q && !bs.name.toLowerCase().includes(q) && !(bs.note || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (!items.length) { el.innerHTML = '<div class="muted" style="font-size:12px;padding:8px;">No base spots match. Click anywhere on the map to scout!</div>'; return; }
+    el.innerHTML = items.map(bs => {
+      const sel = bs.id === hmSelectedId;
+      const tierCls = bs.tier === 'Starter' ? 'ok' : (bs.tier === 'Endgame' ? 'warn' : '');
+      const mCnt = (bs.nearby && bs.nearby.res_metal) || 0;
+      const cCnt = (bs.nearby && bs.nearby.res_crystal) || 0;
+      return `<div onclick="hmScoutPin=null;selectHmItem('${bs.id}')" style="cursor:pointer;padding:8px 10px;border-radius:8px;border:1px solid ${sel?'#34d399':'var(--border)'};background:${sel?'rgba(52,211,153,0.14)':'#12151e'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="min-width:0;">
+          <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">&#9733; ${bs.name}</div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">Lat ${Number(bs.lat).toFixed(1)} / Lon ${Number(bs.lon).toFixed(1)}${mCnt?` &bull; ${mCnt} Metal`:''}${cCnt?` &bull; ${cCnt} Crystal`:''}</div>
+        </div>
+        <span class="nav-pill ${tierCls}">${bs.tier}</span>
+      </div>`;
+    }).join('');
+    return;
+  }
   const base = hmMode === 'creatures' ? D.CREATURES : D.RESOURCES;
   const items = base.filter(it => {
     if (q && !it.name.toLowerCase().includes(q) && !(it.note || it.whereToGet || '').toLowerCase().includes(q)) return false;
@@ -1260,7 +1400,6 @@ function renderHeatmapList() {
     }
     return true;
   });
-  const el = document.getElementById('hmList');
   if (items.length === 0) { el.innerHTML = '<div class="muted" style="font-size:12px;padding:8px;">No matches.</div>'; return; }
   el.innerHTML = items.map(it => {
     const sel = it.id === hmSelectedId;
@@ -1273,9 +1412,45 @@ function renderHeatmapList() {
   }).join('');
 }
 
+function renderScoutDetail(pin, spotObj) {
+  const info = document.getElementById('hmSelectionInfo');
+  const md = hmMapData || window.CABALLUS_MAP_DATA;
+  const scout = D.scoutResourcesNear ? D.scoutResourcesNear(pin.lon, pin.lat, 12, md) : { surface: {}, underground: {}, score: 0, totalSurface: 0, totalUnderground: 0 };
+  const mkChips = obj => Object.entries(obj || {}).sort((a,b) => b[1]-a[1]).map(([rid, cnt]) => {
+    const r = D.getResourceById(rid);
+    const lbl = r ? r.name.replace(' (Custom Drop)','') : rid.replace('res_','');
+    const col = BASE_RES_COLORS[rid] || '#38bdf8';
+    return `<span class="chip" onclick="jumpToResource('${rid}')" style="border-color:${col}66;">${r?imgTag(r.img,'ark-thumb-xs',lbl):''}<span style="color:${col};font-weight:700;">${cnt}</span> ${lbl}</span>`;
+  }).join('');
+  const surfChips = mkChips(scout.surface);
+  const caveChips = mkChips(scout.underground);
+  const tierBadge = spotObj ? `<span class="nav-pill ${spotObj.tier==='Starter'?'ok':(spotObj.tier==='Endgame'?'warn':'')}">${spotObj.tier}</span>` : `<span class="nav-pill hm-badge-base">Custom Pin</span>`;
+  info.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap;">
+      <div>
+        <strong style="font-size:16px;color:#6ee7b7;">&#9733; ${pin.name}</strong>
+        <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap;">${tierBadge}<span class="nav-pill">Lat ${Number(pin.lat).toFixed(1)} / Lon ${Number(pin.lon).toFixed(1)}</span><span class="nav-pill hm-badge-base">Score ${scout.score}</span></div>
+      </div>
+      <span class="muted" style="font-size:11px;">12-unit radius &bull; click map to move pin</span>
+    </div>
+    ${spotObj && spotObj.note ? `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${spotObj.note}</div>` : `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Live scan of clustered wiki nodes within 12 map units of your dropped pin. Click any resource chip to open its heatmap.</div>`}
+    <div style="font-size:11.5px;color:#fde047;margin-bottom:4px;font-weight:600;">&#9679; Nearby Surface Resources (${scout.totalSurface} nodes):</div>
+    <div class="chip-list" style="margin-top:0;margin-bottom:8px;">${surfChips || '<span class="muted" style="font-size:12px;">None in radius.</span>'}</div>
+    ${caveChips ? `<div style="font-size:11.5px;color:#e9d5ff;margin-bottom:4px;font-weight:600;">&#9670; Nearby Cave / Underground (${scout.totalUnderground} nodes):</div><div class="chip-list" style="margin-top:0;">${caveChips}</div>` : ''}
+  `;
+}
+
 function selectHmItem(id) {
   hmSelectedId = id;
   const info = document.getElementById('hmSelectionInfo');
+  const md = hmMapData || window.CABALLUS_MAP_DATA;
+  if (hmMode === 'bases') {
+    const bs = (md && md.baseSpots || []).find(x => x.id === id);
+    if (!bs) return;
+    renderScoutDetail(bs, bs);
+    renderHeatmapList(); drawHeatmap();
+    return;
+  }
   if (hmMode === 'creatures') {
     const c = D.getCreatureById(id);
     if (!c) return;
@@ -1285,9 +1460,10 @@ function selectHmItem(id) {
     const ko = D.calcKO(c, 150, 100);
     const bestW = ko ? (ko.weapons.find(w => w.id === 'tranq_dart') || ko.weapons[0]) : null;
     const dropLinks = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${imgTag(r.img,'ark-thumb-xs',r.name)}${r.name}</span>` : ''; }).join('');
-    const realBoxes = D.getBoxesForCreature ? D.getBoxesForCreature(c, hmMapData) : [];
-    const srcBadge = realBoxes.length
-      ? `<span class="nav-pill ok">${realBoxes.length} real container box${realBoxes.length===1?'':'es'}</span>`
+    const allBoxes = D.getBoxesForCreature ? D.getBoxesForCreature(c, hmMapData, 'all') : [];
+    const lc = D.getLayerCountsForBoxes ? D.getLayerCountsForBoxes(allBoxes) : { surface: allBoxes.length, underground: 0 };
+    const layerBadges = allBoxes.length
+      ? `<span class="nav-pill hm-badge-surf">&#9679; Surface: ${lc.surface}</span><span class="nav-pill hm-badge-cave">&#9670; Cave/UG: ${lc.underground}</span>`
       : `<span class="nav-pill">Biome fallback</span>`;
     info.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
@@ -1295,13 +1471,14 @@ function selectHmItem(id) {
           ${imgTag(c.img,'ark-thumb-lg',c.name,true)}
           <div>
             <strong style="font-size:16px;display:block;">${c.name}</strong>
-            <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap;">${srcBadge}<span class="nav-pill">${c.source==='dlc'?'Added Game.ini':'Caballus Native'}</span></div>
+            <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap;">${layerBadges}<span class="nav-pill">${c.source==='dlc'?'Added Game.ini':'Native'}</span></div>
           </div>
         </div>
         <button class="btn btn-primary btn-sm" onclick="jumpToDododex('${c.id}')">Open Full Dododex Calculator</button>
       </div>
       <div style="font-size:12px;color:var(--accent);margin-bottom:5px;">Zones: ${zLabels}</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${c.note}</div>
+      ${md && md.undergroundNote && lc.underground > 0 ? `<div style="font-size:11px;color:#c4b5fd;margin-bottom:6px;">${md.undergroundNote}</div>` : ''}
       ${best ? `<div style="font-size:12px;background:#1a1e2a;border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
         <strong>Lv 150 Quick Tame (${cachedRates.TamingSpeedMultiplier||4}x):</strong> ${best.qty}x ${best.name} &bull; ${best.timeStr}${best.narcotics ? ` &bull; ${best.narcotics} Narcotics` : ''}${bestW ? ` &bull; ${bestW.bodyShots} ${bestW.ammo}s (100%)` : ''}
       </div>` : (c.tameSteps ? `<div style="font-size:12px;background:#1a1e2a;border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><strong>Method:</strong> ${c.tameSteps}</div>` : '')}
@@ -1311,10 +1488,10 @@ function selectHmItem(id) {
     const r = D.getResourceById(id);
     if (!r) return;
     const zLabels = r.zones.map(z => D.BIOMES[z] ? D.BIOMES[z].label : z).join(', ');
-    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r, hmMapData) : { mode:'fallback', rawCount:0 };
-    const rBadge = ov.mode === 'nodes'
-      ? `<span class="nav-pill ok">${ov.rawCount} real map nodes</span>`
-      : (ov.mode === 'drop_boxes' ? `<span class="nav-pill">${ov.rawCount} dropper container boxes</span>` : `<span class="nav-pill">Biome fallback</span>`);
+    const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(r, hmMapData, 'all') : { mode:'fallback', rawCount:0, surfaceCount:0, undergroundCount:0, undergroundNote:'' };
+    const rBadge = (ov.mode === 'nodes' || ov.mode === 'drop_boxes')
+      ? `<span class="nav-pill hm-badge-surf">&#9679; Surface: ${ov.surfaceCount}</span><span class="nav-pill hm-badge-cave">&#9670; Cave/UG: ${ov.undergroundCount}</span>`
+      : `<span class="nav-pill">Biome fallback</span>`;
     const dLinks = (r.dropCreatures || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
     const hLinks = (r.harvesters || []).map(cid => { const c = D.getCreatureById(cid); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
     info.innerHTML = `
@@ -1323,12 +1500,13 @@ function selectHmItem(id) {
           ${imgTag(r.img,'ark-thumb-lg',r.name)}
           <div>
             <strong style="font-size:16px;display:block;">${r.name}</strong>
-            <div style="margin-top:3px;">${rBadge}</div>
+            <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap;">${rBadge}</div>
           </div>
         </div>
         <button class="btn btn-sm" onclick="switchTab('codex')">Open Resource Codex</button>
       </div>
       <div style="font-size:12px;color:var(--accent);margin-bottom:4px;">Zones: ${zLabels}</div>
+      ${ov.undergroundNote && ov.mode !== 'fallback' ? `<div style="font-size:11px;color:#c4b5fd;margin-bottom:5px;">${ov.undergroundNote}</div>` : ''}
       <div style="font-size:12px;margin-bottom:4px;">${r.whereToGet}</div>
       <div style="font-size:12px;color:var(--muted);">${r.tip}</div>
       ${dLinks ? `<div class="chip-list" style="margin-top:6px;"><span class="muted" style="font-size:11px;align-self:center;">Dropped by:</span>${dLinks}</div>` : ''}
@@ -1340,9 +1518,12 @@ function selectHmItem(id) {
 
 function jumpToHeatmap(mode, id) {
   switchTab('heatmap');
-  hmMode = mode; hmFilter = 'all';
+  hmMode = mode; hmFilter = 'all'; hmScoutPin = null;
   document.getElementById('hmModeCreatures').className = 'btn btn-sm ' + (mode === 'creatures' ? 'btn-primary' : '');
   document.getElementById('hmModeResources').className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
+  const mb = document.getElementById('hmModeBases');
+  if (mb) mb.className = 'btn btn-sm ' + (mode === 'bases' ? 'btn-primary' : '');
+  updateHmLegend();
   renderHeatmapFilters();
   selectHmItem(id);
 }
@@ -1384,8 +1565,45 @@ function drawHeatmap() {
 
   const showBoxesEl = document.getElementById('hmShowBoxes');
   const showBoxes = !!(showBoxesEl && showBoxesEl.checked);
+  updateHmLegend();
   const md = hmMapData || window.CABALLUS_MAP_DATA;
   const grid = new Float32Array(HM_GRID * HM_GRID);
+  const activeLut = hmLayer === 'underground' ? HEAT_LUT_CAVE : HEAT_LUT;
+
+  function drawEmptyLayerBanner(text) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(W * 0.14, H * 0.45, W * 0.72, 42);
+    ctx.strokeStyle = 'rgba(192,132,252,0.7)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(W * 0.14, H * 0.45, W * 0.72, 42);
+    ctx.fillStyle = '#e9d5ff';
+    ctx.font = 'bold 12px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, W * 0.5, H * 0.45 + 25);
+    ctx.restore();
+  }
+
+  function drawDiamond(cx, cy, r, fill, stroke, lw) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1.1; ctx.stroke(); }
+  }
+
+  function drawStar(cx, cy, outerR, innerR, fill, stroke) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + i * (Math.PI / 5);
+      const rad = (i % 2 === 0) ? outerR : innerR;
+      const sx = cx + Math.cos(ang) * rad, sy = cy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke();
+  }
 
   function drawBoxesOverlay(boxes) {
     if (!showBoxes) return;
@@ -1393,8 +1611,8 @@ function drawHeatmap() {
       const px = x1 / 100 * W, py = y1 / 100 * H;
       const pw = Math.max(4, (x2 - x1) / 100 * W);
       const ph = Math.max(4, (y2 - y1) / 100 * H);
-      ctx.fillStyle = u ? 'rgba(192,132,252,0.14)' : 'rgba(255,255,255,0.08)';
-      ctx.strokeStyle = u ? 'rgba(216,180,254,0.9)' : 'rgba(255,255,255,0.78)';
+      ctx.fillStyle = u ? 'rgba(192,132,252,0.16)' : 'rgba(250,204,21,0.10)';
+      ctx.strokeStyle = u ? 'rgba(216,180,254,0.92)' : 'rgba(253,224,71,0.82)';
       ctx.lineWidth = 1.1;
       if (u) ctx.setLineDash([4,3]); else ctx.setLineDash([]);
       ctx.fillRect(px, py, pw, ph);
@@ -1403,38 +1621,101 @@ function drawHeatmap() {
     ctx.setLineDash([]);
   }
 
-  const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelectedId);
-  if (sel) {
-    if (hmMode === 'creatures') {
-      const boxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel, hmMapData) : [];
-      if (boxes.length) {
-        boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
-        renderDensityLayer(ctx, W, H, grid);
-        drawBoxesOverlay(boxes);
-      } else {
-        sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
-        renderDensityLayer(ctx, W, H, grid);
-      }
-    } else {
-      const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel, hmMapData) : { mode:'fallback' };
-      if (ov.mode === 'nodes') {
-        ov.nodes.forEach(([lon, lat, n]) => addGaussianPoint(grid, lon, lat, Math.pow(n || 1, 0.85), 5.0));
-        renderDensityLayer(ctx, W, H, grid);
-        if (showBoxes) {
-          ov.nodes.forEach(([lon, lat, n]) => {
-            const cx = lon/100*W, cy = lat/100*H;
-            ctx.beginPath(); ctx.arc(cx, cy, Math.min(4.8, 2.0 + Math.sqrt(n || 1) * 0.42), 0, Math.PI*2);
-            ctx.fillStyle = '#fff'; ctx.fill();
-            ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1; ctx.stroke();
-          });
+  if (hmMode === 'bases') {
+    const spots = (md && Array.isArray(md.baseSpots)) ? md.baseSpots : [];
+    const activeSpot = hmScoutPin || spots.find(x => x.id === hmSelectedId) || null;
+    if (activeSpot) {
+      const bx = activeSpot.lon / 100 * W, by = activeSpot.lat / 100 * H;
+      const radPx = 12 / 100 * W;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(bx, by, radPx, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(16,185,129,0.10)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(52,211,153,0.92)'; ctx.lineWidth = 1.8;
+      ctx.setLineDash([6,4]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+      const scout = D.scoutResourcesNear ? D.scoutResourcesNear(activeSpot.lon, activeSpot.lat, 12, md) : { points: [] };
+      scout.points.forEach(pt => {
+        const px = pt.lon / 100 * W, py = pt.lat / 100 * H;
+        const col = BASE_RES_COLORS[pt.resId] || '#38bdf8';
+        const rr = Math.min(5.2, 2.4 + Math.sqrt(pt.n || 1) * 0.45);
+        if (pt.u) {
+          drawDiamond(px, py, rr + 0.8, col, '#e9d5ff', 1.2);
+        } else {
+          ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2);
+          ctx.fillStyle = col; ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1; ctx.stroke();
         }
-      } else if (ov.mode === 'drop_boxes') {
-        ov.boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
-        renderDensityLayer(ctx, W, H, grid);
-        drawBoxesOverlay(ov.boxes);
+      });
+    }
+    spots.forEach(bs => {
+      const isAct = activeSpot && !hmScoutPin && bs.id === activeSpot.id;
+      const px = bs.lon / 100 * W, py = bs.lat / 100 * H;
+      drawStar(px, py, isAct ? 10 : 7, isAct ? 4.5 : 3.2, isAct ? '#34d399' : 'rgba(52,211,153,0.75)', isAct ? '#ecfeff' : '#064e3b');
+      if (isAct) {
+        ctx.font = 'bold 11px Segoe UI, sans-serif';
+        ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillText(bs.name, px + 13, py + 4);
+        ctx.fillStyle = '#a7f3d0'; ctx.fillText(bs.name, px + 12, py + 3);
+      }
+    });
+    if (hmScoutPin) {
+      const px = hmScoutPin.lon / 100 * W, py = hmScoutPin.lat / 100 * H;
+      drawStar(px, py, 10, 4.5, '#22d3ee', '#ffffff');
+      ctx.font = 'bold 11px Segoe UI, sans-serif';
+      ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillText('Scout Pin', px + 13, py + 4);
+      ctx.fillStyle = '#cffafe'; ctx.fillText('Scout Pin', px + 12, py + 3);
+    }
+  } else {
+    const sel = (hmMode === 'creatures' ? D.CREATURES : D.RESOURCES).find(x => x.id === hmSelectedId);
+    if (sel) {
+      if (hmMode === 'creatures') {
+        const allBoxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel, hmMapData, 'all') : [];
+        const boxes = D.getBoxesForCreature ? D.getBoxesForCreature(sel, hmMapData, hmLayer) : [];
+        if (allBoxes.length) {
+          if (boxes.length) {
+            boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
+            renderDensityLayer(ctx, W, H, grid, activeLut);
+            drawBoxesOverlay(boxes);
+          } else {
+            drawEmptyLayerBanner(`No ${hmLayer === 'underground' ? 'underground / cave' : 'surface'} spawns on this map`);
+          }
+        } else {
+          sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
+          renderDensityLayer(ctx, W, H, grid, activeLut);
+        }
       } else {
-        sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
-        renderDensityLayer(ctx, W, H, grid);
+        const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel, hmMapData, hmLayer) : { mode:'fallback' };
+        if (ov.mode === 'nodes') {
+          if (ov.nodes.length) {
+            ov.nodes.forEach(([lon, lat, n]) => addGaussianPoint(grid, lon, lat, Math.pow(n || 1, 0.85), 5.0));
+            renderDensityLayer(ctx, W, H, grid, activeLut);
+            if (showBoxes) {
+              ov.nodes.forEach(([lon, lat, n, u]) => {
+                const cx = lon/100*W, cy = lat/100*H;
+                const rr = Math.min(5.0, 2.2 + Math.sqrt(n || 1) * 0.42);
+                if (u) {
+                  drawDiamond(cx, cy, rr + 1.0, '#c084fc', '#f5d0fe', 1.2);
+                } else {
+                  ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI*2);
+                  ctx.fillStyle = '#facc15'; ctx.fill();
+                  ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 1.1; ctx.stroke();
+                }
+              });
+            }
+          } else {
+            drawEmptyLayerBanner(`No ${hmLayer === 'underground' ? 'underground / cave' : 'surface'} nodes for ${sel.name}`);
+          }
+        } else if (ov.mode === 'drop_boxes') {
+          if (ov.boxes.length) {
+            ov.boxes.forEach(([x1,y1,x2,y2]) => addBoxDensity(grid, x1, y1, x2, y2, 1.0));
+            renderDensityLayer(ctx, W, H, grid, activeLut);
+            drawBoxesOverlay(ov.boxes);
+          } else {
+            drawEmptyLayerBanner(`No ${hmLayer === 'underground' ? 'underground / cave' : 'surface'} dropper spawns`);
+          }
+        } else {
+          sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
+          renderDensityLayer(ctx, W, H, grid, activeLut);
+        }
       }
     }
   }

@@ -688,16 +688,32 @@
   function getKibbleRecipeForCreature(c) { return (c && c.kibble && KIBBLE_RECIPES[c.kibble]) ? KIBBLE_RECIPES[c.kibble] : null; }
 
   function getImg(id) { return IMAGES[id] || ''; }
-  function getBoxesForCreature(c, mapData) {
-    const md = mapData || window.CABALLUS_MAP_DATA;
-    if (md && md.creatureBoxes && Array.isArray(md.creatureBoxes[c.id]) && md.creatureBoxes[c.id].length) return md.creatureBoxes[c.id];
-    return [];
+  function getLayerCountsForBoxes(boxes) {
+    let surface = 0, underground = 0;
+    (boxes || []).forEach(b => { if (b && b[4]) underground++; else surface++; });
+    return { surface, underground };
   }
-  function getResourceMapOverlay(r, mapData) {
+  function getBoxesForCreature(c, mapData, layer) {
     const md = mapData || window.CABALLUS_MAP_DATA;
-    if (!md) return { nodes: [], boxes: [], rawCount: 0, mode: 'fallback' };
-    const nodes = (md.resourceNodes && Array.isArray(md.resourceNodes[r.id])) ? md.resourceNodes[r.id] : [];
-    if (nodes.length) return { nodes, boxes: [], rawCount: (md.resourceRawCounts && md.resourceRawCounts[r.id]) || nodes.length, mode: 'nodes' };
+    if (!md || !md.creatureBoxes || !Array.isArray(md.creatureBoxes[c.id]) || !md.creatureBoxes[c.id].length) return [];
+    const all = md.creatureBoxes[c.id];
+    if (layer === 'surface') return all.filter(b => !b[4]);
+    if (layer === 'underground') return all.filter(b => !!b[4]);
+    return all;
+  }
+  function getResourceMapOverlay(r, mapData, layer) {
+    const md = mapData || window.CABALLUS_MAP_DATA;
+    if (!md) return { nodes: [], boxes: [], rawCount: 0, surfaceCount: 0, undergroundCount: 0, undergroundNote: '', mode: 'fallback' };
+    const undergroundNote = md.undergroundNote || '';
+    const allNodes = (md.resourceNodes && Array.isArray(md.resourceNodes[r.id])) ? md.resourceNodes[r.id] : [];
+    if (allNodes.length) {
+      const norm = allNodes.map(nd => [nd[0], nd[1], nd[2] || 1, nd[3] ? 1 : 0]);
+      const lc = md.resourceLayerCounts && md.resourceLayerCounts[r.id];
+      const surfaceCount = lc ? lc[0] : norm.filter(x => !x[3]).reduce((a, b) => a + b[2], 0);
+      const undergroundCount = lc ? lc[1] : norm.filter(x => x[3]).reduce((a, b) => a + b[2], 0);
+      const nodes = layer === 'surface' ? norm.filter(x => !x[3]) : (layer === 'underground' ? norm.filter(x => x[3]) : norm);
+      return { nodes, boxes: [], rawCount: surfaceCount + undergroundCount, surfaceCount, undergroundCount, undergroundNote, mode: 'nodes' };
+    }
     if (Array.isArray(r.dropCreatures) && r.dropCreatures.length && md.creatureBoxes) {
       const seen = new Set(); const union = [];
       r.dropCreatures.forEach(cid => {
@@ -706,9 +722,44 @@
           if (!seen.has(k)) { seen.add(k); union.push(b); }
         });
       });
-      if (union.length) return { nodes: [], boxes: union.slice(0, 80), rawCount: union.length, mode: 'drop_boxes' };
+      if (union.length) {
+        const counts = getLayerCountsForBoxes(union);
+        const filtered = layer === 'surface' ? union.filter(b => !b[4]) : (layer === 'underground' ? union.filter(b => !!b[4]) : union);
+        return { nodes: [], boxes: filtered.slice(0, 120), rawCount: union.length, surfaceCount: counts.surface, undergroundCount: counts.underground, undergroundNote, mode: 'drop_boxes' };
+      }
     }
-    return { nodes: [], boxes: [], rawCount: 0, mode: 'fallback' };
+    return { nodes: [], boxes: [], rawCount: 0, surfaceCount: 0, undergroundCount: 0, undergroundNote, mode: 'fallback' };
+  }
+  function scoutResourcesNear(lon, lat, radius, mapData) {
+    const md = mapData || window.CABALLUS_MAP_DATA;
+    const rad = Math.max(1, parseFloat(radius) || 12);
+    const r2 = rad * rad;
+    const surface = {}, underground = {}, points = [];
+    let totalSurface = 0, totalUnderground = 0;
+    if (md && md.resourceNodes) {
+      const priority = ['res_metal','res_crystal','res_obsidian','res_oil','res_silica','res_sulfur','res_blackpearl','res_gems','res_element','res_honey','res_rareflower','res_chitin','res_ambergris'];
+      const keys = priority.filter(k => Array.isArray(md.resourceNodes[k]));
+      Object.keys(md.resourceNodes).forEach(k => { if (!keys.includes(k) && Array.isArray(md.resourceNodes[k])) keys.push(k); });
+      keys.forEach(rid => {
+        md.resourceNodes[rid].forEach(nd => {
+          const nlon = nd[0], nlat = nd[1], cnt = nd[2] || 1, u = nd[3] ? 1 : 0;
+          const dx = nlon - lon, dy = nlat - lat;
+          if ((dx * dx + dy * dy) <= r2) {
+            if (u) { underground[rid] = (underground[rid] || 0) + cnt; totalUnderground += cnt; }
+            else   { surface[rid] = (surface[rid] || 0) + cnt; totalSurface += cnt; }
+            points.push({ lon: nlon, lat: nlat, resId: rid, n: cnt, u });
+          }
+        });
+      });
+    }
+    const score = Math.round(
+      (surface.res_metal || 0) * 3.0 +
+      (surface.res_crystal || 0) * 2.5 +
+      (surface.res_obsidian || 0) * 2.0 +
+      (surface.res_oil || 0) * 1.5 +
+      (surface.res_silica || 0) * 1.0
+    );
+    return { lon, lat, radius: rad, surface, underground, totalSurface, totalUnderground, score, points };
   }
 
   CREATURES.forEach(c => { c.img = IMAGES[c.id] || ''; });
@@ -720,7 +771,7 @@
     formatDuration, calcKO, calcTame, calcBreeding,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,
-    IMAGES, getImg, getBoxesForCreature, getResourceMapOverlay
+    IMAGES, getImg, getLayerCountsForBoxes, getBoxesForCreature, getResourceMapOverlay, scoutResourcesNear
   };
 })();
 
