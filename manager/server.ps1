@@ -531,7 +531,8 @@ function New-RandomHex {
 }
 
 function Read-PortalSyncSettings {
-    $defaults = @{ enabled = $false; portalUrl = ""; syncSecret = ""; serverId = "" }
+    $defaultPortalUrl = "https://arkmanager-vercel-portal.vercel.app"
+    $defaults = @{ enabled = $false; portalUrl = $defaultPortalUrl; syncSecret = ""; serverId = "" }
     $existed = Test-Path $PortalSyncPath
     if ($existed) {
         try {
@@ -544,6 +545,10 @@ function Read-PortalSyncSettings {
         } catch { }
     }
     $changed = $false
+    if ([string]::IsNullOrWhiteSpace($defaults.portalUrl)) {
+        $defaults.portalUrl = $defaultPortalUrl
+        $changed = $true
+    }
     if ([string]::IsNullOrWhiteSpace($defaults.syncSecret)) {
         $defaults.syncSecret = New-RandomHex -ByteCount 32
         $changed = $true

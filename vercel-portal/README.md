@@ -25,8 +25,8 @@ Any host running `ArkManager` can join the portal automatically: on the first sy
    - Connect it to this project (Vercel automatically injects `BLOB_READ_WRITE_TOKEN`, which is also used as the fallback key for signing player unlock cookies).
 
 3. **Connect Any Local Manager UI:**
-   - Open `http://localhost:8787/` → **Network & Tailscale** → **Cloud Player Portal (Vercel Sync)**.
-   - Paste your live URL (e.g. `https://arkmanager-vercel-portal.vercel.app`).
+   - The default portal URL (`https://arkmanager-vercel-portal.vercel.app`) is **already baked in**!
+   - Open `http://localhost:8787/` → **Network & Tailscale** → **Cloud Player Portal (Vercel Sync)** (or replace the URL if you deployed your own instance).
    - Check **Enable Auto-Sync (every 30s)** and click **Save & Sync**.
 
 > **Optional private / invite-only mode:** If you ever want to restrict which managers are allowed to register on your portal, add a `SYNC_SECRET` environment variable in Vercel (and optionally `SESSION_SECRET` for cookie signing) and redeploy. When `SYNC_SECRET` is unset, any manager can auto-claim its own unique `serverId`!

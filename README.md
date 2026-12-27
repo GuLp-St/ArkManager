@@ -72,7 +72,7 @@ You **do not** need a separate repository for Vercel — deploy `vercel-portal/`
    - **Output Directory:** `public`
 3. Attach a **Vercel Blob** store (**Storage → Create Database → Blob**), choose **Private** access (e.g. region `sin1` for Southeast Asia / Malaysia), and link it to the project. Vercel automatically injects `BLOB_READ_WRITE_TOKEN`.
 4. Deploy! **No manual environment variables are required.**
-5. Copy your live Vercel URL (`https://<your-project>.vercel.app`) into the local Manager UI under **Network & Tailscale → Cloud Player Portal (Vercel Sync)** and enable Auto-Sync.
+5. The live portal URL (`https://arkmanager-vercel-portal.vercel.app`) is **baked in by default** — fresh cloners just open **Network & Tailscale → Cloud Player Portal (Vercel Sync)**, check **Enable Auto-Sync**, and click **Save & Sync** (or swap in their own Vercel URL).
 
 Each local `ArkManager` auto-generates its own **Manager Owner Token** and claims its unique `serverId` on first sync — so anyone hosting `ArkManager` can opt in automatically without sharing a global secret, while nobody else can hijack another host's server entry. Players unlock any listed server using only its **in-game server password**.
 
