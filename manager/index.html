@@ -1520,7 +1520,7 @@ function renderHeatmapList() {
       return `<div onclick="hmScoutPin=null;selectHmItem('${bs.id}')" style="cursor:pointer;padding:8px 10px;border-radius:8px;border:1px solid ${sel?'#34d399':'var(--border)'};background:${sel?'rgba(52,211,153,0.14)':'#12151e'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <div style="min-width:0;">
           <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">&#9733; ${bs.name}</div>
-          <div class="muted" style="font-size:11px;margin-top:2px;">Lat ${Number(bs.lat).toFixed(1)} / Lon ${Number(bs.lon).toFixed(1)}${mCnt?` &bull; ${mCnt} Metal`:''}${cCnt?` &bull; ${cCnt} Crystal`:''}</div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">Lat ${Number(bs.lat).toFixed(1)} / Lon ${Number(bs.lon).toFixed(1)}${mCnt?` &bull; <span style="color:#fde047;">&#9679; ${mCnt} Surf Metal</span>`:''}${cCnt?` &bull; <span style="color:#67e8f9;">&#9679; ${cCnt} Surf Crystal</span>`:''}</div>
         </div>
         <span class="nav-pill ${tierCls}">${bs.tier}</span>
       </div>`;
@@ -1575,7 +1575,7 @@ function renderScoutDetail(pin, spotObj) {
     ${spotObj && spotObj.note ? `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${spotObj.note}</div>` : `<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Live scan of clustered wiki nodes within 12 map units of your dropped pin. Click any resource chip to open its heatmap.</div>`}
     <div style="font-size:11.5px;color:#fde047;margin-bottom:4px;font-weight:600;">&#9679; Nearby Surface Resources (${scout.totalSurface} nodes):</div>
     <div class="chip-list" style="margin-top:0;margin-bottom:8px;">${surfChips || '<span class="muted" style="font-size:12px;">None in radius.</span>'}</div>
-    ${caveChips ? `<div style="font-size:11.5px;color:#e9d5ff;margin-bottom:4px;font-weight:600;">&#9670; Nearby Cave / Underground (${scout.totalUnderground} nodes):</div><div class="chip-list" style="margin-top:0;">${caveChips}</div>` : ''}
+    ${caveChips ? `<div style="font-size:11.5px;color:#e9d5ff;margin-bottom:4px;font-weight:600;">&#9670; Nearby Cave / Underground (${scout.totalUnderground} nodes): <span style="font-weight:400;font-size:11px;color:#c4b5fd;">(Underground / inside caves below this area &mdash; excluded from the Surface score above)</span></div><div class="chip-list" style="margin-top:0;">${caveChips}</div>` : ''}
   `;
 }
 
