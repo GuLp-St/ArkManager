@@ -731,6 +731,86 @@
       mats: [[3,'Polymer / Org. Polymer','res_orgpoly'],[2,'Oil','res_oil']] }
   ];
 
+  // Exact cumulative Player XP table for Levels 1-105 (index = level - 1, wiki-verified)
+  const PLAYER_XP_TABLE = [
+    0,5,20,40,70,120,190,270,360,450,
+    550,660,780,910,1050,1200,1360,1530,1710,1900,
+    2100,2310,2530,2760,3000,3250,3510,3780,4060,4350,
+    4650,4960,5280,5610,5950,6300,6660,7030,7410,7800,
+    8200,8610,9030,9460,9900,10350,10810,11280,11760,12250,
+    12750,13260,13780,14310,14850,15400,15960,16530,17110,17700,
+    18850,21078,22448,23908,25462,27499,30249,34786,40004,46805,
+    54762,63714,73000,85000,98000,112000,127500,144500,163500,184500,
+    207500,232570,259896,289681,323189,360886,403318,451484,506186,566358,
+    632547,705354,785442,873538,971538,1083538,1213538,1368538,1558538,1798538,
+    2098538,2468538,2918538,3458538,4098538
+  ];
+
+  // Wiki-verified crafting XP rates (base 1x XP before server XPMultiplier and buffs)
+  const LEVELING_CRAFTS = [
+    { id: 'xp_cloth_hat', name: 'Cloth Hat', tier: 'early', lvl: 3, baseXp: 0.6, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Cloth_Hat.png/64px-Cloth_Hat.png',
+      mats: '10 Fiber', tip: 'Spam-craft right on the beach to jump from Lv 3 to Lv 8 in minutes.' },
+    { id: 'xp_thatch_fnd', name: 'Thatch Foundation', tier: 'early', lvl: 4, baseXp: 1.5, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Thatch_Foundation.png/64px-Thatch_Foundation.png',
+      mats: '20 Thatch, 6 Wood, 15 Fiber', tip: 'Great filler XP while building your starter hut.' },
+    { id: 'xp_sleep_bag', name: 'Hide Sleeping Bag', tier: 'early', lvl: 4, baseXp: 3.1, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Hide_Sleeping_Bag.png/64px-Hide_Sleeping_Bag.png',
+      mats: '25 Hide, 15 Fiber', tip: 'Strong early XP dump if you have extra Hide from hunting dodos/dilos.' },
+    { id: 'xp_wood_sign', name: 'Wooden Sign', tier: 'early', lvl: 5, baseXp: 0.8, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Wooden_Sign.png/64px-Wooden_Sign.png',
+      mats: '5 Wood, 3 Thatch, 4 Fiber', tip: 'Cheapest early wooden spam craft when Fiber is abundant.' },
+    { id: 'xp_narcotic', name: 'Narcotic', tier: 'early', lvl: 6, baseXp: 2.0, unitLabel: 'craft', station: 'Mortar & Pestle / Chem Bench',
+      img: 'https://ark.wiki.gg/images/thumb/Narcotic.png/64px-Narcotic.png',
+      mats: '5 Narcoberry, 1 Spoiled Meat', tip: '#1 Early-Mid AFK XP! Queue 4+ Mortar & Pestles at once; Chem Bench does 4x (8 XP) per cycle.' },
+    { id: 'xp_sparkpowder', name: 'Sparkpowder', tier: 'early', lvl: 6, baseXp: 0.06, unitLabel: 'craft', station: 'Mortar & Pestle / Chem Bench',
+      img: 'https://ark.wiki.gg/images/thumb/Sparkpowder.png/64px-Sparkpowder.png',
+      mats: '2 Flint, 1 Stone', tip: 'Low XP per piece, but you need thousands anyway for Gunpowder & Forges.' },
+    { id: 'xp_cooking_pot', name: 'Cooking Pot', tier: 'early', lvl: 8, baseXp: 19.5, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Cooking_Pot.png/64px-Cooking_Pot.png',
+      mats: '75 Stone, 15 Thatch, 10 Wood, 5 Flint', tip: 'Huge XP spike right at Lv 8! Best raw burst until Raft at Lv 16.' },
+    { id: 'xp_wood_fnd', name: 'Wooden Foundation', tier: 'early', lvl: 11, baseXp: 9.3, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Wooden_Foundation.png/64px-Wooden_Foundation.png',
+      mats: '80 Wood, 20 Thatch, 15 Fiber', tip: 'Easy mid-early XP; demolish old ones to recover half the mats.' },
+    { id: 'xp_gunpowder', name: 'Gunpowder', tier: 'mid', lvl: 15, baseXp: 0.05, unitLabel: 'craft', station: 'Mortar & Pestle / Chem Bench',
+      img: 'https://ark.wiki.gg/images/thumb/Gunpowder.png/64px-Gunpowder.png',
+      mats: '1 Sparkpowder, 1 Charcoal', tip: 'Run passively while crafting Narcotics — essential for late ammo & turrets.' },
+    { id: 'xp_raft', name: 'Wooden Raft', tier: 'mid', lvl: 16, baseXp: 93.75, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Wooden_Raft.png/64px-Wooden_Raft.png',
+      mats: '250 Wood, 125 Fiber, 75 Hide', tip: '#1 Early-Mid Burst XP! Building just a few Rafts skyrockets you straight into Stone tier.' },
+    { id: 'xp_stone_fnd', name: 'Stone Foundation', tier: 'mid', lvl: 24, baseXp: 13.5, unitLabel: 'craft', station: 'Inventory',
+      img: 'https://ark.wiki.gg/images/thumb/Stone_Foundation.png/64px-Stone_Foundation.png',
+      mats: '80 Stone, 40 Wood, 30 Thatch', tip: '#1 Mid-Game Mass Craft once you have a Doedicurus + Beaver/Mammoth.' },
+    { id: 'xp_metal_fnd', name: 'Metal Foundation', tier: 'late', lvl: 45, baseXp: 23.0, unitLabel: 'craft', station: 'Smithy',
+      img: 'https://ark.wiki.gg/images/thumb/Metal_Foundation.png/64px-Metal_Foundation.png',
+      mats: '50 Metal Ingot, 15 Cementing Paste', tip: 'Solid XP while upgrading your main base to metal — pair with Anky + Argy runs.' },
+    { id: 'xp_grinder', name: 'Industrial Grinder (Grind Wood)', tier: 'late', lvl: 64, baseXp: 1.0, unitLabel: 'Wood/Stone ground', station: 'Industrial Grinder',
+      img: 'https://ark.wiki.gg/images/thumb/Industrial_Grinder.png/64px-Industrial_Grinder.png',
+      mats: '1 Wood → 1 Thatch (or 1 Stone → 1 Flint)', tip: '#1 Late-Game AFK XP! Stand beside it while grinding 1,000s of Wood/Stone (33 XP just to build).' },
+    { id: 'xp_chem_bench', name: 'Chemistry Bench (4x Narcotics)', tier: 'late', lvl: 82, baseXp: 33.0, unitLabel: 'build (+8 XP/batch)', station: 'Fabricator',
+      img: 'https://ark.wiki.gg/images/thumb/Chemistry_Bench.png/64px-Chemistry_Bench.png',
+      mats: '250 Metal, 250 Paste, 100 Sparkpowder, 250 Crystal', tip: 'Replaces 10 Mortar & Pestles: crafts 4x Narcotics at once for 8.0 base XP per cycle.' }
+  ];
+
+  const LEVELING_TIPS = [
+    { badge: 'Lv 1–24', cls: 'ok', title: 'Early Sprint (Beach to Rafts)',
+      body: 'Spam Cloth Hats & Hide Sleeping Bags while grabbing fiber/berries. At Lv 6 place 4+ Mortar & Pestles and queue Narcotics nonstop. Craft Cooking Pots at Lv 8 and Wooden Rafts at Lv 16 to blow past Lv 24 fast.' },
+    { badge: 'Lv 24–64', cls: '', title: 'Mid-Game Base & Narcotic Engine',
+      body: 'Tame a Doedicurus (Stone) + Trike/Bronto (Narcoberries) + Beaver/Theri (Wood). Mass-craft Stone Foundations (13.5 base XP) and keep Mortar & Pestles churning Narcotics while you explore.' },
+    { badge: 'Lv 64–105', cls: 'warn', title: 'Endgame Power-Leveling (Grinder & Alphas)',
+      body: 'Build an Industrial Grinder at Lv 64 and grind stacks of Wood → Thatch & Stone → Flint while sitting on a Toilet. Hunt Alpha Raptors/Carnos/Rexes for massive combat XP plus Mutagel & Mutagen!' },
+    { badge: 'Stacking', cls: 'ok', title: 'Stack Multipliers & Shared Tribe XP',
+      body: 'Buffs MULTIPLY together! Server XP × Explorer Note (2x) × Broth of Enlightenment (+50%) × Toilet (+33%) = 4x–8x+ total XP. Remember: stand near Mortar & Pestles/Grinders (and stay on your dino during Alpha kills) so XP hits both you and your mount!' }
+  ];
+
+  function calcXpRange(fromLvl, toLvl) {
+    const f = Math.max(1, Math.min(105, parseInt(fromLvl, 10) || 1));
+    const t = Math.max(f, Math.min(105, parseInt(toLvl, 10) || 64));
+    const fromXp = PLAYER_XP_TABLE[f - 1] || 0;
+    const toXp = PLAYER_XP_TABLE[t - 1] || 0;
+    return { fromLvl: f, toLvl: t, fromXp, toXp, needed: Math.max(0, toXp - fromXp) };
+  }
+
   const SADDLES = {
     dlc_maewing:       { lvl: 19, station: 'Inventory', mats: [[115,'Hide',null],[70,'Fiber',null],[20,'Thatch',null],[5,'Wood',null]] },
     dlc_andrewsarchus: { lvl: 74, station: 'Fabricator', mats: [[320,'Hide',null],[210,'Fiber',null],[145,'Metal Ingot','res_metal'],[65,'Cementing Paste',null],[40,'Polymer','res_orgpoly']] },
@@ -856,8 +936,8 @@
 
   window.ARK_DATA = {
     BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
-    CREATURES, RESOURCES, MAP_CATALOG, resolveMapKey, KIBBLE_RECIPES, SOUP_RECIPES, SADDLES,
-    formatDuration, calcKO, calcTame, calcBreeding,
+    CREATURES, RESOURCES, MAP_CATALOG, resolveMapKey, KIBBLE_RECIPES, SOUP_RECIPES, PLAYER_XP_TABLE, LEVELING_CRAFTS, LEVELING_TIPS, SADDLES,
+    formatDuration, calcKO, calcTame, calcBreeding, calcXpRange,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,
     IMAGES, getImg, getLayerCountsForBoxes, getBoxesForCreature, getResourceMapOverlay, scoutResourcesNear

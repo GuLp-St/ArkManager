@@ -478,6 +478,7 @@
         <div class="btn-row">
           <button class="btn btn-primary btn-sm" id="codexModeRes" onclick="setCodexMode('resources')">Resources</button>
           <button class="btn btn-sm" id="codexModeSoups" onclick="setCodexMode('soups')">Soups &amp; Recipes</button>
+          <button class="btn btn-sm" id="codexModeXp" onclick="setCodexMode('xp')">Leveling &amp; XP</button>
         </div>
       </div>
       <div class="card mb">
@@ -497,6 +498,7 @@
           <strong style="color:var(--accent);">Cooking Pot Tip:</strong> Use <strong>Thatch</strong> or <strong>Sparkpowder</strong> as fuel (Wood creates Charcoal which turns berries into Dye!). An irrigated <strong>Industrial Cooker</strong> auto-supplies Water and cooks far faster.
         </div>
       </div>
+      <div id="xpPlannerWrap" style="display:none;"></div>
       <div class="grid grid-2" id="codexGrid"></div>
     </section>
 
@@ -841,6 +843,7 @@
 const D = window.ARK_DATA;
 let cachedRates = { TamingSpeedMultiplier: 4, EggHatchSpeedMultiplier: 8, BabyMatureSpeedMultiplier: 8 };
 let codexFilter = 'all', codexMode = 'resources', recipeBatch = 1;
+let xpFromLvl = 1, xpToLvl = 64, xpBuffNote = false, xpBuffBroth = false, xpBuffToilet = false;
 const asArr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);
 let currentMods = [];
 let knownMap = {};
@@ -1918,7 +1921,8 @@ function loadBreedTimer(mode) {
   toast(`Loaded ${lbl}: ${D.formatDuration(sec)}`, 'ok');
 }
 
-function initCodex() {
+async function initCodex() {
+  await ensureLiveRates();
   setCodexMode(codexMode, true);
 }
 function setCodexMode(mode, keepFilter) {
@@ -1926,20 +1930,108 @@ function setCodexMode(mode, keepFilter) {
   if (!keepFilter) codexFilter = 'all';
   const br = document.getElementById('codexModeRes');
   const bs = document.getElementById('codexModeSoups');
+  const bx = document.getElementById('codexModeXp');
   if (br) br.className = 'btn btn-sm ' + (mode === 'resources' ? 'btn-primary' : '');
   if (bs) bs.className = 'btn btn-sm ' + (mode === 'soups' ? 'btn-primary' : '');
+  if (bx) bx.className = 'btn btn-sm ' + (mode === 'xp' ? 'btn-primary' : '');
   const bw = document.getElementById('recipeBatchWrap');
   if (bw) bw.style.display = mode === 'soups' ? 'flex' : 'none';
   const tip = document.getElementById('soupTipBanner');
   if (tip) tip.style.display = mode === 'soups' ? 'block' : 'none';
+  const xw = document.getElementById('xpPlannerWrap');
+  if (xw) xw.style.display = mode === 'xp' ? 'block' : 'none';
+  const cg = document.getElementById('codexGrid');
+  if (cg) cg.style.display = mode === 'xp' ? 'none' : 'grid';
   const srch = document.getElementById('codexSearch');
   if (srch) srch.placeholder = mode === 'soups'
     ? 'Search soup, brew, effect or ingredient (Battle Tartare, Honey, Oxygen...)'
-    : 'Search resource (Mutagel, Venom, Fungal Wood, Metal...)';
+    : (mode === 'xp' ? 'Filter crafting XP items (Narcotic, Raft, Grinder, Stone...)' : 'Search resource (Mutagel, Venom, Fungal Wood, Metal...)');
   const ttl = document.getElementById('codexTitle');
-  if (ttl) ttl.textContent = mode === 'soups' ? 'ARK Soups, Brews & Recipes' : 'Giant Resource Codex';
+  if (ttl) ttl.textContent = mode === 'soups' ? 'ARK Soups, Brews & Recipes' : (mode === 'xp' ? 'ARK Leveling & Crafting XP Guide' : 'Giant Resource Codex');
   renderCodexFilters();
   renderCodex();
+}
+function setXpRangePreset(f, t) {
+  xpFromLvl = f; xpToLvl = t;
+  renderXpGuide();
+}
+function renderXpGuide() {
+  const wrap = document.getElementById('xpPlannerWrap');
+  if (!wrap) return;
+  const serverXp = Math.max(0.1, parseFloat(cachedRates.XPMultiplier || 2.0));
+  const effMult = serverXp * (xpBuffNote ? 2 : 1) * (xpBuffBroth ? 1.5 : 1) * (xpBuffToilet ? 1.33 : 1);
+  const range = D.calcXpRange ? D.calcXpRange(xpFromLvl, xpToLvl) : { fromLvl: xpFromLvl, toLvl: xpToLvl, needed: 0 };
+  const q = (document.getElementById('codexSearch').value || '').toLowerCase().trim();
+  const crafts = (D.LEVELING_CRAFTS || []).filter(c => {
+    if (codexFilter !== 'all' && c.tier !== codexFilter) return false;
+    if (q && !c.name.toLowerCase().includes(q) && !c.mats.toLowerCase().includes(q) && !c.tip.toLowerCase().includes(q) && !c.station.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const tipsHtml = (D.LEVELING_TIPS || []).map((t, i) => `
+    <div class="card" style="background:#12151e;">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+        <span class="nav-pill ${t.cls}">${t.badge}</span>
+        <strong style="font-size:14px;">${t.title}</strong>
+      </div>
+      <div style="font-size:12.5px;color:var(--muted);line-height:1.45;">${t.body}</div>
+      ${i === 2 ? `<div class="chip-list" style="margin-top:8px;"><span class="chip" onclick="jumpToHeatmap('creatures','nat_alphas')">Alpha Rex / Carno Heatmap &#8599;</span></div>` : ''}
+      ${i === 3 ? `<div class="chip-list" style="margin-top:8px;"><span class="chip" onclick="jumpToSoup('Broth of Enlightenment')">Broth of Enlightenment Recipe &#8599;</span></div>` : ''}
+    </div>`).join('');
+
+  const rowsHtml = crafts.map(c => {
+    const buffedXp = c.baseXp * effMult;
+    const neededCnt = range.needed > 0 && buffedXp > 0 ? Math.ceil(range.needed / buffedXp) : 0;
+    const tierCls = c.tier === 'early' ? 'ok' : (c.tier === 'mid' ? '' : 'warn');
+    return `<tr>
+      <td><div style="display:flex;align-items:center;gap:9px;">${imgTag(c.img,'ark-thumb',c.name)}<div><strong style="font-size:13px;">${c.name}</strong><div class="muted" style="font-size:11px;">${c.station}</div></div></div></td>
+      <td><span class="nav-pill ${tierCls}">Lv ${c.lvl}</span></td>
+      <td class="mono">${c.baseXp} XP</td>
+      <td class="mono" style="color:var(--accent);font-weight:700;">${buffedXp < 1 ? buffedXp.toFixed(2) : buffedXp.toFixed(1)} XP</td>
+      <td class="mono" style="color:var(--green);font-weight:700;">${range.needed > 0 ? neededCnt.toLocaleString() : '—'}<div class="muted" style="font-size:10px;font-weight:400;">${c.unitLabel}</div></td>
+      <td style="font-size:11.5px;max-width:300px;"><div><strong>${c.mats}</strong></div><div class="muted" style="margin-top:2px;">${c.tip}</div></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="muted">No matching crafting XP entries.</td></tr>';
+
+  wrap.innerHTML = `
+    <div class="card mb">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0 0 3px;">Live Leveling XP Calculator</h3>
+          <div class="muted" style="font-size:12px;">Auto-synced to your server rate (<strong style="color:var(--accent);">${serverXp}x XP</strong>) &mdash; stack optional buffs to see exact crafts needed.</div>
+        </div>
+        <div style="text-align:right;">
+          <div class="stat-label" style="margin-bottom:2px;">Total Multiplier &bull; XP Needed</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:var(--green);">${effMult.toFixed(2)}x &nbsp;|&nbsp; ${range.needed.toLocaleString()} XP</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;">From Lv <input type="number" min="1" max="104" value="${range.fromLvl}" class="mono" onchange="xpFromLvl=Math.max(1,Math.min(104,parseInt(this.value,10)||1));if(xpToLvl<xpFromLvl)xpToLvl=xpFromLvl;renderXpGuide();" style="width:62px;background:#12151e;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:5px 8px;"></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;">To Lv <input type="number" min="2" max="105" value="${range.toLvl}" class="mono" onchange="xpToLvl=Math.max(xpFromLvl,Math.min(105,parseInt(this.value,10)||64));renderXpGuide();" style="width:62px;background:#12151e;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:5px 8px;"></label>
+        <div class="btn-row">
+          <button class="btn btn-sm" onclick="setXpRangePreset(1,24)">1&rarr;24</button>
+          <button class="btn btn-sm" onclick="setXpRangePreset(24,64)">24&rarr;64</button>
+          <button class="btn btn-sm" onclick="setXpRangePreset(64,82)">64&rarr;82</button>
+          <button class="btn btn-sm" onclick="setXpRangePreset(82,100)">82&rarr;100</button>
+          <button class="btn btn-sm" onclick="setXpRangePreset(1,105)">1&rarr;105</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" ${xpBuffNote?'checked':''} onchange="xpBuffNote=this.checked;renderXpGuide();"> Explorer Note <span class="nav-pill ok">2x</span></label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" ${xpBuffBroth?'checked':''} onchange="xpBuffBroth=this.checked;renderXpGuide();"> Broth of Enlightenment <span class="nav-pill warn">+50%</span></label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" ${xpBuffToilet?'checked':''} onchange="xpBuffToilet=this.checked;renderXpGuide();"> Toilet Buff <span class="nav-pill">+33%</span></label>
+      </div>
+    </div>
+    <div class="card mb">
+      <h3>Crafting XP Table <span class="muted" style="font-weight:400;font-size:12px;">(Lv ${range.fromLvl} &rarr; Lv ${range.toLvl} = ${range.needed.toLocaleString()} XP)</span></h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Craft Item</th><th>Unlock</th><th>Base XP</th><th>XP Each (${effMult.toFixed(2)}x)</th><th>Crafts Needed</th><th>Ingredients &amp; Tip</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+    <div class="grid grid-2">${tipsHtml}</div>
+  `;
 }
 function setRecipeBatch(n) {
   recipeBatch = Math.max(1, Math.min(500, parseInt(n, 10) || 1));
@@ -1957,12 +2049,15 @@ function jumpToSoup(soupName) {
 function renderCodexFilters() {
   const f = codexMode === 'soups'
     ? [['all',`All (${(D.SOUP_RECIPES||[]).length})`],['soups','Soups & Stews'],['brews','Brews & Tonics'],['utility','Boss & Utility']]
-    : [['all','All'],['drop','Custom Creature Drops'],['map','Map Nodes'],['craft','Crafted']];
+    : (codexMode === 'xp'
+      ? [['all','All Crafts'],['early','Early (Lv 1–24)'],['mid','Mid (Lv 24–64)'],['late','Late (Lv 64+)']]
+      : [['all','All'],['drop','Custom Creature Drops'],['map','Map Nodes'],['craft','Crafted']]);
   document.getElementById('codexFilters').innerHTML = f.map(([k,lbl]) =>
     `<span class="chip" style="${codexFilter===k?'border-color:var(--accent);color:var(--accent);':''}" onclick="codexFilter='${k}';renderCodexFilters();renderCodex();">${lbl}</span>`
   ).join('');
 }
 function renderCodex() {
+  if (codexMode === 'xp') { renderXpGuide(); return; }
   const q = (document.getElementById('codexSearch').value || '').toLowerCase().trim();
   if (codexMode === 'soups') {
     const items = (D.SOUP_RECIPES || []).filter(r => {
