@@ -452,16 +452,38 @@
       </div>
       <div class="card mb">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <h3 style="margin:0;">Live Starve Taming &amp; Breeding Timers</h3>
+          <h3 style="margin:0;">Live Torpor, Starve &amp; Breeding Timers</h3>
           <span class="muted" style="font-size:11px;">Stays running while you browse other creatures</span>
         </div>
-        <div class="grid grid-2">
+        <div class="grid grid-3">
+          <div style="background:#12151e;border:1px solid var(--border);border-radius:10px;padding:12px;">
+            <div class="stat-label">Torpor / Wake-Up Timer</div>
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px;">
+              <span class="mono" style="font-size:24px;font-weight:700;color:#f59e0b;" id="tmTorporDisplay">00:00:00</span>
+              <span class="muted" style="font-size:11px;" id="tmTorporLabel">Select a KO creature</span>
+            </div>
+            <div class="muted" style="font-size:11px;margin-bottom:6px;">Counts down until the knocked-out dino wakes up. Chimes at 60s left!</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:7px;flex-wrap:wrap;">
+              <span class="muted" style="font-size:11px;">Cur Torpor:</span>
+              <input id="tmTorporCur" class="mono" type="number" min="0" value="0" onchange="setManualTorpor(this.value)" style="width:76px;background:#0d1018;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:3px 6px;font-size:11.5px;">
+              <span id="tmTorporRate" class="muted mono" style="font-size:11px;">&mdash;</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary" onclick="loadTorporFromCreature()">Load</button>
+              <button class="btn btn-sm btn-green" onclick="toggleTorporTimer()" id="tmTorporBtn">Start</button>
+              <button class="btn btn-sm" onclick="resetTorporTimer()">Reset</button>
+              <button class="btn btn-sm" onclick="feedTorporItem(40,'1x Narcotic')">+1 Narc</button>
+              <button class="btn btn-sm" onclick="feedTorporItem(400,'10x Narcotics')">+10 Narc</button>
+              <button class="btn btn-sm" onclick="feedTorporItem(80,'1x Bio Toxin')">+1 Bio</button>
+            </div>
+          </div>
           <div style="background:#12151e;border:1px solid var(--border);border-radius:10px;padding:12px;">
             <div class="stat-label">Starve Taming Timer</div>
-            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px;">
               <span class="mono" style="font-size:24px;font-weight:700;color:var(--accent);" id="tmStarveDisplay">00:00:00</span>
               <span class="muted" style="font-size:11px;" id="tmStarveLabel">Select a KO creature</span>
             </div>
+            <div class="muted" style="font-size:11px;margin-bottom:6px;">Wait until Food drains so the dino eats all food at once (protects Kibble/Prime if attacked).</div>
             <div class="btn-row">
               <button class="btn btn-sm btn-primary" onclick="loadStarveFromCreature()">Load Best</button>
               <button class="btn btn-sm btn-green" onclick="toggleTimer('starve')" id="tmStarveBtn">Start</button>
@@ -1945,9 +1967,14 @@ function renderDododex() {
   const zChips = c.zones.map(z => `<span class="nav-pill">${D.BIOMES[z]?.label || z}</span>`).join('');
   const dropChips = (c.drops || []).map(rid => { const r = D.getResourceById(rid); return r ? `<span class="chip" onclick="jumpToResource('${r.id}')">${imgTag(r.img,'ark-thumb-xs',r.name)}${r.name}</span>` : ''; }).join('');
 
+  const photoUrl = D.getCreaturePhoto ? D.getCreaturePhoto(c) : c.img;
+  const heroImg = photoUrl
+    ? `<img src="${photoUrl}" alt="${c.name}" referrerpolicy="no-referrer" style="width:138px;height:96px;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#0b0f18;padding:3px;flex-shrink:0;" onerror="if(this.dataset.fb){this.style.display='none';}else{this.dataset.fb='1';this.src='${c.img}';this.className='ark-thumb-lg ark-icon-creature';this.style='';}">`
+    : imgTag(c.img,'ark-thumb-lg',c.name,true);
+
   let html = `<div class="card mb">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:10px;">
-      <div style="display:flex; align-items:center; gap:14px;">${imgTag(c.img,'ark-thumb-lg',c.name,true)}<div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div></div>
+      <div style="display:flex; align-items:center; gap:14px;">${heroImg}<div><h3 style="margin:0;font-size:20px;">${c.name} <span class="muted" style="font-size:14px;">Lv ${lvl}</span></h3><div class="muted" style="font-size:12px;margin-top:4px;">${c.note}</div></div></div>
       <button class="btn btn-primary btn-sm" onclick="jumpToHeatmap('creatures','${c.id}')">Show on Heatmap</button>
     </div>
     <div class="chip-list mb">${zChips}<span class="nav-pill ok">Saddle: ${c.saddleLvl ? 'Lv ' + c.saddleLvl : 'None'}</span><span class="nav-pill ok">Hatch/Gest: ${breed.hatchStr}</span><span class="nav-pill ok">Mature: ${breed.matureStr}</span></div>
@@ -1983,6 +2010,8 @@ function renderDododex() {
       </tr>`).join('')}
       </tbody></table></div>`;
   }
+  const incHtml = renderIncubationCard(c, breed, 'nav-pill');
+  if (incHtml) html += incHtml;
   const saddle = D.getSaddleForCreature ? D.getSaddleForCreature(c) : null;
   const kibbleRec = D.getKibbleRecipeForCreature ? D.getKibbleRecipeForCreature(c) : null;
   if (saddle || kibbleRec) {
@@ -2008,6 +2037,72 @@ function renderDododex() {
   }
   document.getElementById('dodoContent').innerHTML = html;
   renderEggTierGuide();
+}
+
+var dodoAmbientC = 24;
+function setDodoAmbient(v) {
+  const n = parseFloat(v);
+  dodoAmbientC = isFinite(n) ? Math.max(-40, Math.min(60, n)) : 24;
+  renderDododex();
+}
+function renderIncubationCard(c, breed, pillCls) {
+  const inc = D.calcIncubation ? D.calcIncubation(c, dodoAmbientC) : null;
+  if (!inc) return '';
+  if (inc.type === 'gestation') {
+    return `<div class="card" style="margin-top:16px;"><h3>Breeding: Live Birth (Gestation)</h3><div class="muted" style="font-size:12.5px;">Gestation creature &mdash; no egg incubation, Air Conditioners, or Campfires needed. Gestation time at current server rate: <strong style="color:var(--green);">${breed.hatchStr}</strong>.</div></div>`;
+  }
+  if (inc.type === 'special') {
+    return `<div class="card" style="margin-top:16px;"><h3>Special Birth Mechanic</h3><div class="muted" style="font-size:12.5px;">${inc.note}</div></div>`;
+  }
+  const imgs = D.INCUBATION_IMGS || {};
+  let badgeCls = 'ok', badgeTxt = 'Ideal Temp!';
+  if (inc.status === 'cold') { badgeCls = 'warn'; badgeTxt = `Too Cold: +${inc.deltaC}\u00b0C heat needed`; }
+  else if (inc.status === 'hot') { badgeCls = 'warn'; badgeTxt = `Too Hot: -${inc.deltaC}\u00b0C cooling needed`; }
+  else if (inc.status === 'deep_water') { badgeCls = 'warn'; badgeTxt = 'Deep Ocean Underwater Only'; }
+  else if (inc.status === 'underwater') { badgeCls = ''; badgeTxt = 'Underwater Egg'; }
+  let body = '';
+  if (inc.deepWater) {
+    body = `<div style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:10px 12px;font-size:12.5px;">Megachelon eggs <strong>MUST</strong> be dropped in deep ocean water on the ground &mdash; no amount of Air Conditioners works on land! (Or use <strong>1x Egg Incubator</strong> from Gen 2 / S+.)</div>`;
+  } else if (inc.underwater) {
+    body = `<div style="background:#12151e;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12.5px;">Water creature egg &mdash; drop underwater at <strong>${inc.minC}\u00b0C to ${inc.maxC}\u00b0C</strong> (no land heaters needed).</div>`;
+  } else {
+    const items = [
+      ['Air Conditioners', imgs.ac, `${inc.ac}x`, 'Both heat & cool \u2022 tight ring'],
+      ['Standing Torches', imgs.torch, inc.standingTorch !== null ? `${inc.standingTorch}x` : 'N/A (Heat only)', 'Early-game heat circle'],
+      ['Campfires', imgs.campfire, inc.campfire !== null ? `${inc.campfire}x` : 'N/A (Heat only)', 'Early-game heat'],
+      ['Stone Fireplaces', imgs.fireplace, inc.fireplace !== null ? `${inc.fireplace}x` : 'N/A (Heat only)', 'Strong indoor heat'],
+      ['Egg Incubator', imgs.incubator, `${inc.incubator}x`, 'Auto-sets exact temp'],
+      ['Dimetrodon', imgs.dimetrodon, `${inc.dimetrodon}x`, 'Living AC \u2022 pump Melee%']
+    ];
+    const grid = items.map(([name, src, val, sub]) => `<div style="display:flex;align-items:center;gap:10px;background:#12151e;border:1px solid var(--border);border-radius:8px;padding:9px 11px;">
+      ${src ? `<img src="${src}" alt="${name}" referrerpolicy="no-referrer" style="width:34px;height:34px;object-fit:contain;flex-shrink:0;" onerror="this.style.display='none'">` : ''}
+      <div style="min-width:0;">
+        <div style="font-size:12px;font-weight:600;">${name}</div>
+        <div class="mono" style="font-size:14px;font-weight:700;color:${val.startsWith('N/A')?'var(--muted)':'var(--accent)'};">${val}</div>
+        <div class="muted" style="font-size:10.5px;">${sub}</div>
+      </div>
+    </div>`).join('');
+    body = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;">
+      <span class="muted">Your Base Ambient Temp:</span>
+      <input type="number" min="-40" max="60" value="${inc.ambientC}" onchange="setDodoAmbient(this.value)" class="mono" style="width:68px;background:#12151e;border:1px solid var(--border);border-radius:7px;color:var(--text);padding:4px 7px;font-size:12px;">
+      <span class="muted">\u00b0C</span>
+      <button class="btn btn-sm" onclick="setDodoAmbient(5)">5\u00b0C Snow</button>
+      <button class="btn btn-sm" onclick="setDodoAmbient(24)">24\u00b0C Mild</button>
+      <button class="btn btn-sm" onclick="setDodoAmbient(35)">35\u00b0C Desert</button>
+    </div>
+    <div class="grid grid-3">${grid}</div>
+    <div class="muted" style="font-size:11px;margin-top:8px;">Tip: Place torches/ACs tightly around the egg (insulation drops off with distance). You can also mix methods (e.g. 2 Fireplaces + a few Torches) or drop any egg in 1x Egg Incubator.</div>`;
+  }
+  return `<div class="card" style="margin-top:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <h3 style="margin:0;">Egg Incubation &amp; Temperature</h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <span class="${pillCls}">${inc.minC}\u00b0C \u2013 ${inc.maxC}\u00b0C (${inc.minF}\u00b0F \u2013 ${inc.maxF}\u00b0F)</span>
+        <span class="${pillCls} ${badgeCls}">${badgeTxt}</span>
+      </div>
+    </div>
+    ${body}
+  </div>`;
 }
 
 var eggTierFilter = 'all';
@@ -2092,6 +2187,73 @@ function renderEggTierGuide() {
 }
 
 const dodoTimers = { starve: { rem: 0, iv: null }, breed: { rem: 0, iv: null } };
+const torporTimer = { cur: 0, max: 0, drain: 0, name: '', warned60: false, iv: null };
+function updateTorporUI() {
+  const disp = document.getElementById('tmTorporDisplay');
+  const curEl = document.getElementById('tmTorporCur');
+  const rateEl = document.getElementById('tmTorporRate');
+  const btn = document.getElementById('tmTorporBtn');
+  const remSec = torporTimer.drain > 0 ? Math.max(0, Math.floor(torporTimer.cur / torporTimer.drain)) : 0;
+  if (disp) {
+    disp.textContent = fmtTimer(remSec);
+    disp.style.color = (remSec > 0 && remSec <= 60) ? '#ef4444' : '#f59e0b';
+  }
+  if (curEl && document.activeElement !== curEl) curEl.value = Math.round(torporTimer.cur);
+  if (rateEl) rateEl.textContent = torporTimer.max > 0 ? `${Math.round(torporTimer.cur).toLocaleString()} / ${Math.round(torporTimer.max).toLocaleString()} (-${torporTimer.drain}/s)` : '\u2014';
+  if (btn) btn.textContent = torporTimer.iv ? 'Pause' : 'Start';
+}
+function loadTorporFromCreature() {
+  const c = D.getCreatureById(document.getElementById('dodoCreature').value);
+  if (!c) return;
+  const lvl = Math.max(1, parseInt(document.getElementById('dodoLevel').value, 10) || 150);
+  const ko = D.calcKO(c, lvl, 100);
+  if (!ko) return toast(c.name + ' is not a knockout tame.', 'warn');
+  if (torporTimer.iv) { clearInterval(torporTimer.iv); torporTimer.iv = null; }
+  torporTimer.max = ko.torpor; torporTimer.cur = ko.torpor; torporTimer.drain = ko.torporDrain;
+  torporTimer.name = c.name + ' Lv' + lvl; torporTimer.warned60 = false;
+  const lbl = document.getElementById('tmTorporLabel'); if (lbl) lbl.textContent = torporTimer.name;
+  updateTorporUI();
+  toast('Loaded torpor timer: ' + D.formatDuration(ko.torpor / Math.max(0.01, ko.torporDrain)), 'ok');
+}
+function setManualTorpor(val) {
+  torporTimer.cur = Math.max(0, Math.min(torporTimer.max || 999999, parseFloat(val) || 0));
+  if (torporTimer.drain > 0 && (torporTimer.cur / torporTimer.drain) > 60) torporTimer.warned60 = false;
+  updateTorporUI();
+}
+function feedTorporItem(amount, label) {
+  if (torporTimer.max <= 0) return toast('Load a KO creature first!', 'warn');
+  torporTimer.cur = Math.min(torporTimer.max, torporTimer.cur + amount);
+  if (torporTimer.drain > 0 && (torporTimer.cur / torporTimer.drain) > 60) torporTimer.warned60 = false;
+  updateTorporUI();
+  toast('Added ' + label + ' (+' + amount + ' torpor)', 'ok');
+}
+function toggleTorporTimer() {
+  if (torporTimer.iv) { clearInterval(torporTimer.iv); torporTimer.iv = null; updateTorporUI(); return; }
+  if (torporTimer.max <= 0 || torporTimer.drain <= 0) return toast('Load a KO creature first!', 'warn');
+  if (torporTimer.cur <= 0) torporTimer.cur = torporTimer.max;
+  torporTimer.iv = setInterval(() => {
+    torporTimer.cur = Math.max(0, torporTimer.cur - torporTimer.drain);
+    const remSec = Math.floor(torporTimer.cur / torporTimer.drain);
+    if (!torporTimer.warned60 && remSec > 0 && remSec <= 60) {
+      torporTimer.warned60 = true;
+      playChime();
+      toast('LOW TORPOR (<=60s left): ' + torporTimer.name + '!', 'warn');
+    }
+    if (torporTimer.cur <= 0) {
+      clearInterval(torporTimer.iv); torporTimer.iv = null;
+      playChime();
+      toast('WAKE-UP ALERT: ' + torporTimer.name + ' woke up!', 'err');
+    }
+    updateTorporUI();
+  }, 1000);
+  updateTorporUI();
+}
+function resetTorporTimer() {
+  if (torporTimer.iv) { clearInterval(torporTimer.iv); torporTimer.iv = null; }
+  torporTimer.cur = torporTimer.max; torporTimer.warned60 = false;
+  updateTorporUI();
+}
+
 function fmtTimer(s) {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;

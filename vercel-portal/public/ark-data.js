@@ -1529,12 +1529,169 @@
     return { lon, lat, radius: rad, surface, underground, totalSurface, totalUnderground, score, points };
   }
 
-  CREATURES.forEach(c => { c.img = IMAGES[c.id] || ''; });
+  const W320 = f => 'https://ark.wiki.gg/images/thumb/' + f + '/320px-' + f;
+  const CREATURE_PHOTOS = {
+    dlc_maewing: W320('Maewing_image.png'),
+    dlc_andrewsarchus: W320('Dossier_Andrewsarchus.png'),
+    dlc_sinomacrops: W320('Dossier_Sinomacrops.png'),
+    dlc_cw_trop: W320('Crystal_Wyvern_Image.jpg'),
+    dlc_cw_blood: W320('Crystal_Wyvern_Image.jpg'),
+    dlc_cw_ember: W320('Crystal_Wyvern_Image.jpg'),
+    dlc_dinopithecus: W320('Dossier_Dinopithecus.png'),
+    dlc_fjordhawk: W320('Dossier_Fjordhawk.png'),
+    dlc_tropeo: W320('Tropeognathus_Image.jpg'),
+    dlc_rhynio: W320('Dossier_Rhyniognatha.png'),
+    dlc_shadowmane: W320('Shadowmane_image.png'),
+    dlc_amargasaurus: W320('Dossier_Amargasaurus.png'),
+    dlc_carcha: W320('ASA_Carcharodontosaurus.jpg'),
+    dlc_voidwyrm: W320('Voidwyrm_image.png'),
+    dlc_desmodus: W320('Dossier_Desmodus.png'),
+    dlc_noglin: W320('Noglin_image.png'),
+    dlc_megachelon: W320('Genesis_3.jpg'),
+    dlc_astrocetus: W320('Astrocetus_Image.jpg'),
+    dlc_astrodelphis: W320('Astrodelphis_image.png'),
+    dlc_enforcer: W320('Dossier_Enforcer.png'),
+    dlc_scout: W320('Dossier_Scout.png'),
+    nat_rockdrake: W320('Dossier_Rock_Drake.png'),
+    nat_reaper: W320('Dossier_Reaper.png'),
+    nat_magmasaur: W320('Magmasaur_Image.jpg'),
+    nat_managarmr: W320('Dossier_Managarmr.png'),
+    nat_snowowl: W320('Dossier_Snow_Owl.png'),
+    nat_velonasaur: 'https://ark.wiki.gg/images/Velonasaur_Image.jpg',
+    nat_gacha: W320('Gacha_Image.jpg'),
+    nat_gasbags: W320('Gasbags_Image.jpg'),
+    nat_bloodstalker: W320('Bloodstalker_Image.jpg'),
+    nat_ferox: W320('Ferox_Image.jpg'),
+    nat_griffin: W320('Dossier_Griffin.png'),
+    nat_deino: W320('ASA_Deinonychus.jpg'),
+    nat_firewyvern: W320('Dossier_Wyvern.png'),
+    nat_deathworm: W320('Dossier_Deathworm.png'),
+    nat_phoenix: W320('Dossier_Phoenix.png'),
+    nat_basilisk: W320('Dossier_Basilisk.png'),
+    nat_seeker: W320('Dossier_Seeker.png'),
+    nat_boa: W320('Dossier_Titanoboa.png'),
+    nat_alphas: W320('Alpha_Rex_Image.jpg'),
+    nat_alpha_sea: W320('Alpha_Mosasaur.jpg'),
+    core_rex: W320('Dossier_Rex.png'),
+    core_giga: W320('Dossier_Giganotosaurus.png'),
+    core_argy: W320('ASA_Argentavis.jpg'),
+    core_anky: W320('ASA_Ankylosaurus.jpg'),
+    core_doed: W320('Dossier_Doedicurus.png'),
+    core_beaver: W320('Dossier_Castoroides.png'),
+    core_theri: W320('Dossier_Therizinosaur.png'),
+    core_thyla: W320('Dossier_Thylacoleo.png'),
+    core_bary: W320('ASA_Baryonyx.jpg'),
+    core_yuty: W320('Dossier_Yutyrannus.png'),
+    core_basilo: W320('ASA_Basilosaurus.jpg'),
+    core_angler: W320('ASA_Anglerfish.jpg'),
+    core_tuso: W320('Dossier_Tusoteuthis.png'),
+    core_pt: W320('Dossier_Pteranodon.png'),
+    core_equus: W320('Dossier_Equus.png'),
+    core_spino: W320('Dossier_Spino.png'),
+    core_megatherium: W320('Dossier_Megatherium.png'),
+    core_golem: W320('Dossier_Rock_Elemental.png'),
+    core_quetzal: W320('Dossier_Quetzal.png'),
+    core_trike: W320('Dossier_Triceratops.png'),
+    core_stego: W320('Dossier_Stegosaurus.png')
+  };
+
+  const INCUBATION_IMGS = {
+    ac: 'https://ark.wiki.gg/images/Air_Conditioner.png',
+    torch: 'https://ark.wiki.gg/images/Standing_Torch.png',
+    campfire: 'https://ark.wiki.gg/images/Campfire.png',
+    fireplace: 'https://ark.wiki.gg/images/Stone_Fireplace.png',
+    incubator: 'https://ark.wiki.gg/images/Egg_Incubator.png',
+    dimetrodon: 'https://ark.wiki.gg/images/Dimetrodon.png'
+  };
+
+  const EGG_INCUBATION = {
+    dlc_maewing: { type:'egg', minC:22, maxC:26 },
+    dlc_sinomacrops: { type:'egg', minC:38, maxC:40 },
+    dlc_cw_trop: { type:'egg', minC:75, maxC:85 },
+    dlc_cw_blood: { type:'egg', minC:75, maxC:85 },
+    dlc_cw_ember: { type:'egg', minC:75, maxC:85 },
+    dlc_fjordhawk: { type:'egg', minC:29, maxC:32 },
+    dlc_tropeo: { type:'egg', minC:29, maxC:32 },
+    dlc_amargasaurus: { type:'egg', minC:26, maxC:29 },
+    dlc_carcha: { type:'egg', minC:37, maxC:39 },
+    dlc_voidwyrm: { type:'egg', minC:80, maxC:90 },
+    dlc_megachelon: { type:'egg', minC:-75, maxC:75, deepWater:true },
+    nat_rockdrake: { type:'egg', minC:-90, maxC:-80 },
+    nat_magmasaur: { type:'egg', minC:90, maxC:110 },
+    nat_snowowl: { type:'egg', minC:12, maxC:13.5 },
+    nat_velonasaur: { type:'egg', minC:28, maxC:32 },
+    nat_bloodstalker: { type:'egg', minC:27, maxC:30 },
+    nat_deino: { type:'egg', minC:80, maxC:90 },
+    nat_firewyvern: { type:'egg', minC:80, maxC:90 },
+    core_rex: { type:'egg', minC:32, maxC:34 },
+    core_giga: { type:'egg', minC:43, maxC:44 },
+    core_argy: { type:'egg', minC:12, maxC:13.5 },
+    core_anky: { type:'egg', minC:16, maxC:20 },
+    core_theri: { type:'egg', minC:26, maxC:32 },
+    core_bary: { type:'egg', minC:29, maxC:35 },
+    core_yuty: { type:'egg', minC:32, maxC:34 },
+    core_angler: { type:'egg', minC:-75, maxC:75, underwater:true },
+    core_tuso: { type:'egg', minC:0, maxC:50, underwater:true },
+    core_pt: { type:'egg', minC:29, maxC:32 },
+    core_spino: { type:'egg', minC:30, maxC:32 },
+    core_quetzal: { type:'egg', minC:5, maxC:6 },
+    core_trike: { type:'egg', minC:22, maxC:28 },
+    core_stego: { type:'egg', minC:22, maxC:28 },
+    dlc_andrewsarchus: { type:'gestation' },
+    dlc_dinopithecus: { type:'gestation' },
+    dlc_shadowmane: { type:'gestation' },
+    dlc_desmodus: { type:'gestation' },
+    dlc_noglin: { type:'gestation' },
+    dlc_astrocetus: { type:'gestation' },
+    dlc_astrodelphis: { type:'gestation' },
+    nat_managarmr: { type:'gestation' },
+    nat_gacha: { type:'gestation' },
+    nat_gasbags: { type:'gestation' },
+    nat_ferox: { type:'gestation' },
+    core_doed: { type:'gestation' },
+    core_beaver: { type:'gestation' },
+    core_thyla: { type:'gestation' },
+    core_basilo: { type:'gestation' },
+    core_equus: { type:'gestation' },
+    core_megatherium: { type:'gestation' },
+    dlc_rhynio: { type:'special', note:'Host gestation: female Rhyniognatha impregnates a large tamed dino (Bronto/Rex/Giga) instead of laying an egg.' },
+    nat_reaper: { type:'special', note:'Player gestation: Reaper Queen impregnates your character; no egg or ACs needed.' }
+  };
+
+  function getCreaturePhoto(c) {
+    return c ? (c.photo || CREATURE_PHOTOS[c.id] || c.img || '') : '';
+  }
+
+  function calcIncubation(creature, ambientC) {
+    const info = creature && EGG_INCUBATION[creature.id];
+    if (!info) return null;
+    if (info.type !== 'egg') return info;
+    const amb = isFinite(Number(ambientC)) ? Number(ambientC) : 24;
+    const toF = c => Math.round((c * 9 / 5) + 32);
+    let status = 'ideal', deltaC = 0;
+    if (info.deepWater) status = 'deep_water';
+    else if (info.underwater) status = 'underwater';
+    else if (amb < info.minC) { status = 'cold'; deltaC = +(info.minC - amb).toFixed(1); }
+    else if (amb > info.maxC) { status = 'hot'; deltaC = +(amb - info.maxC).toFixed(1); }
+    const ac = deltaC > 0 ? Math.ceil(deltaC / 4.5) : 0;
+    const standingTorch = deltaC > 0 ? (status === 'cold' ? Math.ceil(deltaC / 4.5) : null) : 0;
+    const campfire = deltaC > 0 ? (status === 'cold' ? Math.ceil(deltaC / 4.0) : null) : 0;
+    const fireplace = deltaC > 0 ? (status === 'cold' ? Math.ceil(deltaC / 11.0) : null) : 0;
+    const dimetrodon = deltaC > 0 ? Math.max(1, Math.ceil(deltaC / 15)) : 0;
+    return {
+      type:'egg', minC:info.minC, maxC:info.maxC, minF:toF(info.minC), maxF:toF(info.maxC),
+      ambientC:amb, status, deltaC, ac, standingTorch, campfire, fireplace, dimetrodon, incubator:1,
+      deepWater:!!info.deepWater, underwater:!!info.underwater
+    };
+  }
+
+  CREATURES.forEach(c => { c.img = IMAGES[c.id] || ''; c.photo = CREATURE_PHOTOS[c.id] || c.img; });
   RESOURCES.forEach(r => { r.img = IMAGES[r.id] || ''; });
 
   window.ARK_DATA = {
     BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
     CREATURES, RESOURCES, MAP_CATALOG, resolveMapKey, KIBBLE_RECIPES, SOUP_RECIPES, PLAYER_XP_TABLE, LEVELING_CRAFTS, LEVELING_TIPS, SADDLES,
+    CREATURE_PHOTOS, getCreaturePhoto, EGG_INCUBATION, INCUBATION_IMGS, calcIncubation,
     formatDuration, calcKO, calcTame, calcBreeding, calcXpRange,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,
