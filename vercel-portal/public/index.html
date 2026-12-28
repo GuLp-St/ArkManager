@@ -207,7 +207,6 @@
           </div>
           <div class="btn-row">
             <span id="ovBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
-            <a id="ovLaunchTopBtn" class="btn btn-green btn-sm" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;display:none;">&#9654; Launch ARK &amp; Connect</a>
             <button class="btn btn-sm" onclick="refreshActiveServer()">Refresh</button>
           </div>
         </div>
@@ -225,22 +224,15 @@
               <h3 style="margin:0;">How to Join</h3>
               <span class="pill info" id="ovConnBadge" style="display:none;">Tailscale VPN</span>
             </div>
-            <div class="btn-row" style="margin-bottom:6px;">
-              <a id="ovLaunchBtn" class="btn btn-green" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;">&#9654; Launch ARK &amp; Connect</a>
-              <a class="btn" href="steam://rungameid/346110" style="text-decoration:none;">Open ARK</a>
-              <button id="ovCopyPwBtn" class="btn" onclick="copyServerPassword()" style="display:none;">Copy Password</button>
-            </div>
-            <div class="muted" style="font-size:11px;margin-bottom:10px;">Close ARK before clicking <strong>Launch ARK &amp; Connect</strong> (Steam launches ARK without <code>+password</code> so it won't break the query; enter the password in-game or click <strong>Copy Password</strong>). If ARK shows <em>"Unable to query server info for invite"</em> (common on Tailscale VPN or the Host PC), press <strong>Tab</strong> at ARK's main menu and paste the <strong>In-Game Console Command</strong> below (connects directly over game port <code>7777</code>, bypassing Steam's invite query), or add the address to <strong>Steam &rarr; View &rarr; Game Servers &rarr; Favorites</strong> and join via <strong>Join ARK &rarr; Favorites</strong>.</div>
-            <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-bottom:10px;">
-              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Include server password in In-Game Console command (local only)
-            </label>
             <div class="stat-label" id="ovJoinHostLabel">Steam Favorites (Server Address)</div>
             <div class="copy-box"><span id="ovJoinHost">—</span><button class="btn btn-sm" onclick="copyText('ovJoinHost')">Copy</button></div>
-            <div class="stat-label" style="margin-top:10px;">Steam Connect Link (Win+R / Browser)</div>
-            <div class="copy-box"><span id="ovSteamUrl">—</span><button class="btn btn-sm" onclick="copyText('ovSteamUrl')">Copy</button></div>
-            <div class="stat-label" style="margin-top:10px;">In-Game Console Fallback (press Tab in ARK)</div>
+            <div class="stat-label" style="margin-top:10px;">In-Game Console (press Tab in ARK)</div>
             <div class="copy-box"><span id="ovConsoleCmd">—</span><button class="btn btn-sm" onclick="copyText('ovConsoleCmd')">Copy</button></div>
+            <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:10px;">
+              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Include server password in In-Game Console command (local only)
+            </label>
             <p class="muted" id="ovConnNote" style="font-size:12px; margin:10px 0 0;">Make sure <strong>Tailscale</strong> is connected and you accepted the host's Share invite.</p>
+            <p class="muted" style="font-size:11.5px; margin:6px 0 0;">Add the address to <strong>Steam &rarr; View &rarr; Game Servers &rarr; Favorites</strong> (then join via <strong>Join ARK &rarr; Favorites</strong>), or press <strong>Tab</strong> in ARK and paste the console command.</p>
           </div>
           <div class="card">
             <h3>Online Players</h3>
@@ -616,34 +608,18 @@ function getJoinHostPort(srv) {
   const m = raw.match(/connect(?:\/|%20)([0-9a-zA-Z.\-]+:\d+)/i);
   return m ? m[1] : '';
 }
-function buildSteamConnectHref(srv) {
-  const hostPort = getJoinHostPort(srv);
-  if (!hostPort) return '';
-  return 'steam://run/346110//+connect%20' + hostPort;
-}
-function copyServerPassword() {
-  if (!activeServer) return;
-  const pw = sessionStorage.getItem('ark_pw_' + activeServer.serverId) || '';
-  if (!pw) { toast('No saved server password in this session.', 'warn'); return; }
-  navigator.clipboard.writeText(pw).then(() => toast('Server password copied!', 'ok'));
-}
 function updateJoinLinks() {
   if (!activeServer) return;
   const s = activeServer;
   const hostPort = getJoinHostPort(s);
-  const baseUrl = hostPort ? ('steam://run/346110//+connect%20' + hostPort) : '';
-  const href = buildSteamConnectHref(s);
   const ipOnly = (hostPort || '').split(':')[0];
   const gamePort = s.gamePort || '7777';
   const savedPw = sessionStorage.getItem('ark_pw_' + s.serverId) || '';
   const showPwControls = !!(s.hasPassword && savedPw);
   const pwWrap = document.getElementById('ovAutoPwWrap');
   if (pwWrap) pwWrap.style.display = showPwControls ? 'flex' : 'none';
-  const copyPwBtn = document.getElementById('ovCopyPwBtn');
-  if (copyPwBtn) copyPwBtn.style.display = showPwControls ? 'inline-flex' : 'none';
   const usePwInConsole = !!(document.getElementById('ovAutoPw')?.checked && savedPw);
   document.getElementById('ovJoinHost').textContent = s.joinHost || '—';
-  document.getElementById('ovSteamUrl').textContent = baseUrl || '—';
   const conEl = document.getElementById('ovConsoleCmd');
   if (conEl) conEl.textContent = ipOnly ? (usePwInConsole ? `open ${ipOnly}:${gamePort}?password=${savedPw}` : `open ${ipOnly}:${gamePort}`) : '—';
   const cb = document.getElementById('ovConnBadge');
@@ -654,25 +630,6 @@ function updateJoinLinks() {
   if (cb) { cb.style.display = cLabel ? 'inline-flex' : 'none'; cb.textContent = cLabel; }
   if (jl) jl.textContent = `Steam Favorites (${cLabel || 'Server Address'})`;
   if (cn) cn.textContent = cNote;
-  const topBtn = document.getElementById('ovLaunchTopBtn');
-  const mainBtn = document.getElementById('ovLaunchBtn');
-  if (topBtn) { topBtn.style.display = href ? 'inline-flex' : 'none'; topBtn.href = href || '#'; }
-  if (mainBtn) { mainBtn.href = href || '#'; mainBtn.style.opacity = href ? '1' : '0.5'; }
-}
-function launchArkConnect(ev) {
-  if (!activeServer) { if (ev) ev.preventDefault(); return false; }
-  const href = buildSteamConnectHref(activeServer);
-  if (!href) {
-    if (ev) ev.preventDefault();
-    toast('No join address synced yet — ask the host to check Tailscale.', 'err');
-    return false;
-  }
-  if (!activeServer.gameOnline) {
-    toast('Server looks offline right now — launching Steam anyway...', 'warn');
-  } else {
-    toast('Opening Steam — launching ARK & connecting to ' + activeServer.sessionName, 'ok');
-  }
-  return true;
 }
 
 function populatePortal() {
