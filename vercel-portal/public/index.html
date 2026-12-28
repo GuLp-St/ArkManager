@@ -207,6 +207,7 @@
           </div>
           <div class="btn-row">
             <span id="ovBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
+            <a id="ovLaunchTopBtn" class="btn btn-green btn-sm" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;display:none;">&#9654; Launch ARK &amp; Connect</a>
             <button class="btn btn-sm" onclick="refreshActiveServer()">Refresh</button>
           </div>
         </div>
@@ -221,10 +222,19 @@
         <div class="grid grid-2 mb">
           <div class="card">
             <h3>How to Join</h3>
+            <div class="btn-row" style="margin-bottom:10px;">
+              <a id="ovLaunchBtn" class="btn btn-green" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;">&#9654; Launch ARK &amp; Connect</a>
+              <a class="btn" href="steam://rungameid/346110" style="text-decoration:none;">Open ARK</a>
+            </div>
+            <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-bottom:10px;">
+              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Auto-fill server password in Steam launch link (local only)
+            </label>
             <div class="stat-label">Steam Favorites (Tailscale)</div>
             <div class="copy-box"><span id="ovJoinHost">—</span><button class="btn btn-sm" onclick="copyText('ovJoinHost')">Copy</button></div>
-            <div class="stat-label" style="margin-top:12px;">One-Click Join Link (Win+R / Browser)</div>
+            <div class="stat-label" style="margin-top:10px;">Steam Connect Link (Win+R / Browser)</div>
             <div class="copy-box"><span id="ovSteamUrl">—</span><button class="btn btn-sm" onclick="copyText('ovSteamUrl')">Copy</button></div>
+            <div class="stat-label" style="margin-top:10px;">In-Game Console Fallback (press Tab in ARK)</div>
+            <div class="copy-box"><span id="ovConsoleCmd">—</span><button class="btn btn-sm" onclick="copyText('ovConsoleCmd')">Copy</button></div>
             <p class="muted" style="font-size:12px; margin:10px 0 0;">Make sure <strong>Tailscale</strong> is connected and you accepted the host's Share invite.</p>
           </div>
           <div class="card">
@@ -556,6 +566,7 @@ async function submitUnlock() {
     return;
   }
   if (data.token) sessionStorage.setItem('ark_tok_' + pendingUnlockId, data.token);
+  if (pw) sessionStorage.setItem('ark_pw_' + pendingUnlockId, pw);
   closePwModal();
   enterPortal(data.server);
 }
@@ -592,6 +603,52 @@ function switchTab(tab) {
 }
 document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
+function buildSteamConnectHref(srv) {
+  if (!srv) return '';
+  let base = srv.steamConnectUrl || (srv.joinHost ? 'steam://connect/' + srv.joinHost : '');
+  if (!base) return '';
+  const autoEl = document.getElementById('ovAutoPw');
+  const pw = sessionStorage.getItem('ark_pw_' + srv.serverId) || '';
+  if (autoEl && autoEl.checked && pw) {
+    return base + '/' + encodeURIComponent(pw);
+  }
+  return base;
+}
+function updateJoinLinks() {
+  if (!activeServer) return;
+  const s = activeServer;
+  const baseUrl = s.steamConnectUrl || (s.joinHost ? 'steam://connect/' + s.joinHost : '');
+  const href = buildSteamConnectHref(s);
+  const ipOnly = (s.joinHost || '').split(':')[0];
+  const gamePort = s.gamePort || '7777';
+  const savedPw = sessionStorage.getItem('ark_pw_' + s.serverId) || '';
+  const pwWrap = document.getElementById('ovAutoPwWrap');
+  if (pwWrap) pwWrap.style.display = (s.hasPassword && savedPw) ? 'flex' : 'none';
+  document.getElementById('ovJoinHost').textContent = s.joinHost || '—';
+  document.getElementById('ovSteamUrl').textContent = baseUrl || '—';
+  const conEl = document.getElementById('ovConsoleCmd');
+  if (conEl) conEl.textContent = ipOnly ? `open ${ipOnly}:${gamePort}` : '—';
+  const topBtn = document.getElementById('ovLaunchTopBtn');
+  const mainBtn = document.getElementById('ovLaunchBtn');
+  if (topBtn) { topBtn.style.display = href ? 'inline-flex' : 'none'; topBtn.href = href || '#'; }
+  if (mainBtn) { mainBtn.href = href || '#'; mainBtn.style.opacity = href ? '1' : '0.5'; }
+}
+function launchArkConnect(ev) {
+  if (!activeServer) { if (ev) ev.preventDefault(); return false; }
+  const href = buildSteamConnectHref(activeServer);
+  if (!href) {
+    if (ev) ev.preventDefault();
+    toast('No join address synced yet — ask the host to check Tailscale.', 'err');
+    return false;
+  }
+  if (!activeServer.gameOnline) {
+    toast('Server looks offline right now — launching Steam anyway...', 'warn');
+  } else {
+    toast('Opening Steam — launching ARK & connecting to ' + activeServer.sessionName, 'ok');
+  }
+  return true;
+}
+
 function populatePortal() {
   if (!activeServer) return;
   const s = activeServer, r = s.rates || {};
@@ -613,8 +670,7 @@ function populatePortal() {
   document.getElementById('ovBreedMain').textContent = `${r.EggHatchSpeedMultiplier || 1}x / ${r.BabyMatureSpeedMultiplier || 1}x`;
   document.getElementById('ovUptime').textContent = s.uptime || '—';
   document.getElementById('ovModsCount').textContent = `${(s.mods || []).length} Workshop mods`;
-  document.getElementById('ovJoinHost').textContent = s.joinHost || '—';
-  document.getElementById('ovSteamUrl').textContent = s.steamConnectUrl || '—';
+  updateJoinLinks();
 
   const pl = document.getElementById('ovPlayerList');
   pl.innerHTML = (s.players || []).length

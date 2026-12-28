@@ -47,6 +47,7 @@ export default async function handler(req, res) {
       maxPlayers: Number(body.maxPlayers || 20),
       players: Array.isArray(body.players) ? body.players.map(p => String(p).slice(0, 64)).slice(0, 128) : [],
       joinHost: String(body.joinHost || '').slice(0, 128),
+      gamePort: String(body.gamePort || '7777').replace(/[^\d]/g, ''),
       queryPort: String(body.queryPort || '27015').replace(/[^\d]/g, ''),
       steamConnectUrl: String(body.steamConnectUrl || '').slice(0, 200),
       hasPassword: !!body.hasPassword,

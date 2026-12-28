@@ -511,7 +511,7 @@ function Write-BackupSettings {
 }
 
 function Read-AutoSettings {
-    $defaults = @{ autoCheckUpdatesHours = 6; crashAutoRestart = $false }
+    $defaults = @{ autoCheckUpdatesHours = 6; crashAutoRestart = $true }
     if (-not (Test-Path $AutoSettingsPath)) { return $defaults }
     try {
         $raw = ([System.IO.File]::ReadAllText($AutoSettingsPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
@@ -652,6 +652,7 @@ function Build-PortalSnapshot {
     }
     $tsIp = Get-TailscaleIp
     $qPort = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
+    $gPort = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
     $joinHost = if ($tsIp) { "$tsIp`:$qPort" } else { "" }
     $steamUrl = if ($tsIp) { "steam://connect/$tsIp`:$qPort" } else { "" }
     $hasPw = (-not [string]::IsNullOrWhiteSpace($cfg["SERVER_PASSWORD"]))
@@ -686,6 +687,7 @@ function Build-PortalSnapshot {
         maxPlayers = [int]($(if ($cfg["MAX_PLAYERS"] -match '^\d+$') { $cfg["MAX_PLAYERS"] } else { 20 }))
         players = @($playerNames)
         joinHost = $joinHost
+        gamePort = $gPort
         queryPort = $qPort
         steamConnectUrl = $steamUrl
         hasPassword = $hasPw

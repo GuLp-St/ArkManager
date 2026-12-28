@@ -111,6 +111,7 @@ export function toUnlockedPayload(snap) {
     maxPlayers: Number(snap.maxPlayers || 20),
     players: Array.isArray(snap.players) ? snap.players : [],
     joinHost: snap.joinHost || '',
+    gamePort: snap.gamePort || '7777',
     queryPort: snap.queryPort || '27015',
     steamConnectUrl: snap.steamConnectUrl || '',
     hasPassword: !!snap.hasPassword,

@@ -265,7 +265,7 @@
         <div class="card">
           <h3>Your Connection (This PC / LAN)</h3>
           <div class="stat-label">Host PC (Steam Favorites)</div>
-          <div class="copy-box"><span id="connLocalHost">127.0.0.1:27015</span><button class="btn btn-sm" onclick="copyText('connLocalHost')">Copy</button></div>
+          <div class="copy-box"><span id="connLocalHost">127.0.0.1:27015</span><div style="display:flex;gap:5px;"><a id="btnLaunchLocal" class="btn btn-green btn-sm" href="steam://connect/127.0.0.1:27015" style="text-decoration:none;">&#9654; Launch ARK</a><button class="btn btn-sm" onclick="copyText('connLocalHost')">Copy</button></div></div>
           <div class="stat-label" style="margin-top:12px;">Same Home Network (LAN)</div>
           <div class="copy-box"><span id="connLan">—</span><button class="btn btn-sm" onclick="copyText('connLan')">Copy</button></div>
         </div>
@@ -274,7 +274,7 @@
           <div class="stat-label">Steam Favorites Address</div>
           <div class="copy-box"><span id="connTailscale">—</span><button class="btn btn-sm" onclick="copyText('connTailscale')">Copy</button></div>
           <div class="stat-label" style="margin-top:12px;">One-Click Join Link (Win+R / Browser)</div>
-          <div class="copy-box"><span id="connSteamLink">—</span><button class="btn btn-sm" onclick="copyText('connSteamLink')">Copy</button></div>
+          <div class="copy-box"><span id="connSteamLink">—</span><div style="display:flex;gap:5px;"><a id="btnLaunchTs" class="btn btn-green btn-sm" href="#" style="text-decoration:none;display:none;">&#9654; Launch ARK</a><button class="btn btn-sm" onclick="copyText('connSteamLink')">Copy</button></div></div>
         </div>
       </div>
       <div class="card" style="margin-top:16px;">
@@ -941,13 +941,18 @@ async function refreshStatus() {
 
     const qPort = c.queryPort || '27015';
     document.getElementById('connLocalHost').textContent = `127.0.0.1:${qPort}`;
+    const ll = document.getElementById('btnLaunchLocal');
+    if (ll) ll.href = `steam://connect/127.0.0.1:${qPort}`;
     document.getElementById('connLan').textContent = h.localIp ? `${h.localIp}:${qPort}` : '—';
+    const lt = document.getElementById('btnLaunchTs');
     if (h.tailscaleIp) {
       document.getElementById('connTailscale').textContent = `${h.tailscaleIp}:${qPort}`;
       document.getElementById('connSteamLink').textContent = `steam://connect/${h.tailscaleIp}:${qPort}`;
+      if (lt) { lt.href = `steam://connect/${h.tailscaleIp}:${qPort}`; lt.style.display = 'inline-flex'; }
     } else {
       document.getElementById('connTailscale').textContent = h.tailscaleInstalled ? 'Not signed in' : 'Tailscale not installed';
       document.getElementById('connSteamLink').textContent = '—';
+      if (lt) lt.style.display = 'none';
     }
 
     const ub = document.getElementById('dashUpdateBadge');
