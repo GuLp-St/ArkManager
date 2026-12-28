@@ -268,6 +268,9 @@
           <div class="copy-box"><span id="connLocalHost">127.0.0.1:27015</span><div style="display:flex;gap:5px;"><a id="btnLaunchLocal" class="btn btn-green btn-sm" href="steam://run/346110//+connect%20127.0.0.1:27015" style="text-decoration:none;">&#9654; Launch ARK</a><button class="btn btn-sm" onclick="copyText('connLocalHost')">Copy</button></div></div>
           <div class="stat-label" style="margin-top:12px;">Same Home Network (LAN)</div>
           <div class="copy-box"><span id="connLan">—</span><button class="btn btn-sm" onclick="copyText('connLan')">Copy</button></div>
+          <div class="stat-label" style="margin-top:12px;">Host In-Game Console (press Tab in ARK)</div>
+          <div class="copy-box"><span id="connLocalConsole">open 127.0.0.1:7777</span><button class="btn btn-sm" onclick="copyText('connLocalConsole')">Copy</button></div>
+          <div class="muted" style="font-size:11px;margin-top:6px;">On the Host PC, join via <code>127.0.0.1</code> (or Tab console with <code>?password=YOUR_PW</code>) instead of your own Tailscale IP.</div>
         </div>
         <div class="card">
           <h3>Friends Connection (Tailscale)</h3>
@@ -954,7 +957,10 @@ async function refreshStatus() {
     if (!s.running) document.getElementById('btnForceStop').style.display = 'none';
 
     const qPort = c.queryPort || '27015';
+    const gPort = c.gamePort || '7777';
     document.getElementById('connLocalHost').textContent = `127.0.0.1:${qPort}`;
+    const lc = document.getElementById('connLocalConsole');
+    if (lc) lc.textContent = `open 127.0.0.1:${gPort}`;
     const ll = document.getElementById('btnLaunchLocal');
     if (ll) ll.href = `steam://run/346110//+connect%20127.0.0.1:${qPort}`;
     document.getElementById('connLan').textContent = h.localIp ? `${h.localIp}:${qPort}` : '—';

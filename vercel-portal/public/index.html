@@ -228,10 +228,11 @@
             <div class="btn-row" style="margin-bottom:6px;">
               <a id="ovLaunchBtn" class="btn btn-green" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;">&#9654; Launch ARK &amp; Connect</a>
               <a class="btn" href="steam://rungameid/346110" style="text-decoration:none;">Open ARK</a>
+              <button id="ovCopyPwBtn" class="btn" onclick="copyServerPassword()" style="display:none;">Copy Password</button>
             </div>
-            <div class="muted" style="font-size:11px;margin-bottom:10px;">Close ARK first before clicking <strong>Launch ARK &amp; Connect</strong> (if ARK is already open, use the Tab Console Fallback below).</div>
+            <div class="muted" style="font-size:11px;margin-bottom:10px;">Close ARK before clicking <strong>Launch ARK &amp; Connect</strong> (Steam launches ARK without <code>+password</code> so it won't break the query; enter the password in-game or click <strong>Copy Password</strong>). If ARK shows <em>"Unable to query server info for invite"</em> (common on Tailscale VPN or the Host PC), press <strong>Tab</strong> at ARK's main menu and paste the <strong>In-Game Console Command</strong> below (connects directly over game port <code>7777</code>, bypassing Steam's invite query), or add the address to <strong>Steam &rarr; View &rarr; Game Servers &rarr; Favorites</strong> and join via <strong>Join ARK &rarr; Favorites</strong>.</div>
             <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-bottom:10px;">
-              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Auto-fill server password in Steam launch link (local only)
+              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Include server password in In-Game Console command (local only)
             </label>
             <div class="stat-label" id="ovJoinHostLabel">Steam Favorites (Server Address)</div>
             <div class="copy-box"><span id="ovJoinHost">—</span><button class="btn btn-sm" onclick="copyText('ovJoinHost')">Copy</button></div>
@@ -618,13 +619,13 @@ function getJoinHostPort(srv) {
 function buildSteamConnectHref(srv) {
   const hostPort = getJoinHostPort(srv);
   if (!hostPort) return '';
-  const base = 'steam://run/346110//+connect%20' + hostPort;
-  const autoEl = document.getElementById('ovAutoPw');
-  const pw = sessionStorage.getItem('ark_pw_' + srv.serverId) || '';
-  if (autoEl && autoEl.checked && pw) {
-    return base + '%20+password%20' + encodeURIComponent(pw);
-  }
-  return base;
+  return 'steam://run/346110//+connect%20' + hostPort;
+}
+function copyServerPassword() {
+  if (!activeServer) return;
+  const pw = sessionStorage.getItem('ark_pw_' + activeServer.serverId) || '';
+  if (!pw) { toast('No saved server password in this session.', 'warn'); return; }
+  navigator.clipboard.writeText(pw).then(() => toast('Server password copied!', 'ok'));
 }
 function updateJoinLinks() {
   if (!activeServer) return;
@@ -635,12 +636,16 @@ function updateJoinLinks() {
   const ipOnly = (hostPort || '').split(':')[0];
   const gamePort = s.gamePort || '7777';
   const savedPw = sessionStorage.getItem('ark_pw_' + s.serverId) || '';
+  const showPwControls = !!(s.hasPassword && savedPw);
   const pwWrap = document.getElementById('ovAutoPwWrap');
-  if (pwWrap) pwWrap.style.display = (s.hasPassword && savedPw) ? 'flex' : 'none';
+  if (pwWrap) pwWrap.style.display = showPwControls ? 'flex' : 'none';
+  const copyPwBtn = document.getElementById('ovCopyPwBtn');
+  if (copyPwBtn) copyPwBtn.style.display = showPwControls ? 'inline-flex' : 'none';
+  const usePwInConsole = !!(document.getElementById('ovAutoPw')?.checked && savedPw);
   document.getElementById('ovJoinHost').textContent = s.joinHost || '—';
   document.getElementById('ovSteamUrl').textContent = baseUrl || '—';
   const conEl = document.getElementById('ovConsoleCmd');
-  if (conEl) conEl.textContent = ipOnly ? `open ${ipOnly}:${gamePort}` : '—';
+  if (conEl) conEl.textContent = ipOnly ? (usePwInConsole ? `open ${ipOnly}:${gamePort}?password=${savedPw}` : `open ${ipOnly}:${gamePort}`) : '—';
   const cb = document.getElementById('ovConnBadge');
   const jl = document.getElementById('ovJoinHostLabel');
   const cn = document.getElementById('ovConnNote');
