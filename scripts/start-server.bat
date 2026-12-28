@@ -48,7 +48,7 @@ if not "%MAP_MOD_ID%"=="" (
     set "URL_ARGS=!URL_ARGS!?MapModId=%MAP_MOD_ID%"
 )
 
-set "EXTRA_FLAGS=-server -log -automanagedmods -useallavailablecores"
+set "EXTRA_FLAGS=-server -log -usecache -automanagedmods -useallavailablecores"
 if /I "%USE_BATTLEYE%"=="false" (
     set "EXTRA_FLAGS=!EXTRA_FLAGS! -NoBattlEye"
 )

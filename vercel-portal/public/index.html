@@ -225,10 +225,11 @@
               <h3 style="margin:0;">How to Join</h3>
               <span class="pill info" id="ovConnBadge" style="display:none;">Tailscale VPN</span>
             </div>
-            <div class="btn-row" style="margin-bottom:10px;">
+            <div class="btn-row" style="margin-bottom:6px;">
               <a id="ovLaunchBtn" class="btn btn-green" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;">&#9654; Launch ARK &amp; Connect</a>
               <a class="btn" href="steam://rungameid/346110" style="text-decoration:none;">Open ARK</a>
             </div>
+            <div class="muted" style="font-size:11px;margin-bottom:10px;">Close ARK first before clicking <strong>Launch ARK &amp; Connect</strong> (if ARK is already open, use the Tab Console Fallback below).</div>
             <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-bottom:10px;">
               <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Auto-fill server password in Steam launch link (local only)
             </label>
@@ -607,23 +608,31 @@ function switchTab(tab) {
 }
 document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
-function buildSteamConnectHref(srv) {
+function getJoinHostPort(srv) {
   if (!srv) return '';
-  let base = srv.steamConnectUrl || (srv.joinHost ? 'steam://connect/' + srv.joinHost : '');
-  if (!base) return '';
+  if (srv.joinHost && String(srv.joinHost).trim()) return String(srv.joinHost).trim();
+  const raw = String(srv.steamConnectUrl || '');
+  const m = raw.match(/connect(?:\/|%20)([0-9a-zA-Z.\-]+:\d+)/i);
+  return m ? m[1] : '';
+}
+function buildSteamConnectHref(srv) {
+  const hostPort = getJoinHostPort(srv);
+  if (!hostPort) return '';
+  const base = 'steam://run/346110//+connect%20' + hostPort;
   const autoEl = document.getElementById('ovAutoPw');
   const pw = sessionStorage.getItem('ark_pw_' + srv.serverId) || '';
   if (autoEl && autoEl.checked && pw) {
-    return base + '/' + encodeURIComponent(pw);
+    return base + '%20+password%20' + encodeURIComponent(pw);
   }
   return base;
 }
 function updateJoinLinks() {
   if (!activeServer) return;
   const s = activeServer;
-  const baseUrl = s.steamConnectUrl || (s.joinHost ? 'steam://connect/' + s.joinHost : '');
+  const hostPort = getJoinHostPort(s);
+  const baseUrl = hostPort ? ('steam://run/346110//+connect%20' + hostPort) : '';
   const href = buildSteamConnectHref(s);
-  const ipOnly = (s.joinHost || '').split(':')[0];
+  const ipOnly = (hostPort || '').split(':')[0];
   const gamePort = s.gamePort || '7777';
   const savedPw = sessionStorage.getItem('ark_pw_' + s.serverId) || '';
   const pwWrap = document.getElementById('ovAutoPwWrap');
