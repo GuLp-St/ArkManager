@@ -814,22 +814,24 @@
   }
 
   function calcTame(creature, level, rates) {
+    const BASE_ARK_TAME = 4.0; // Wildcard permanently doubled base official taming twice (2016 2x * 2020 2x)
     const tameMult = Math.max(0.1, parseFloat((rates && rates.TamingSpeedMultiplier) || 4.0));
+    const effTameMult = tameMult * BASE_ARK_TAME;
     const foodDrainMult = Math.max(0.1, parseFloat((rates && rates.DinoCharacterFoodDrainMultiplier) || 1.0));
     const lvl = Math.max(1, level || 150);
     const foods = getFoodsForCreature(creature);
     if (!foods.length || creature.tameType === 'craft' || creature.tameType === 'egg' || creature.baseAff <= 0) {
       return [];
     }
-    const reqAff = creature.baseAff + creature.affPerLvl * lvl;
-    const fDrain = (creature.foodDrain || 0.2) * foodDrainMult;
+    const reqAff = creature.baseAff + creature.affPerLvl * Math.max(0, lvl - 1);
+    const fDrain = (creature.foodDrain || 0.2) * 2.0 * foodDrainMult;
     const torpor = creature.tameType === 'ko' ? Math.round(creature.baseTorpor * (1 + 0.06 * (lvl - 1))) : 0;
     const tDrain = creature.torporDrain || 0.2;
 
     return foods.map(fKey => {
       const f = FOODS[fKey];
       if (!f) return null;
-      const effAff = f.aff * tameMult;
+      const effAff = f.aff * effTameMult;
       const qty = Math.max(1, Math.ceil(reqAff / effAff));
       const totalFood = qty * f.food;
       const timeSec = Math.round(totalFood / Math.max(0.02, fDrain));
