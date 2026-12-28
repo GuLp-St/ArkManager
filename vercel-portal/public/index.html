@@ -221,7 +221,10 @@
 
         <div class="grid grid-2 mb">
           <div class="card">
-            <h3>How to Join</h3>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <h3 style="margin:0;">How to Join</h3>
+              <span class="pill info" id="ovConnBadge" style="display:none;">Tailscale VPN</span>
+            </div>
             <div class="btn-row" style="margin-bottom:10px;">
               <a id="ovLaunchBtn" class="btn btn-green" href="#" onclick="return launchArkConnect(event)" style="text-decoration:none;">&#9654; Launch ARK &amp; Connect</a>
               <a class="btn" href="steam://rungameid/346110" style="text-decoration:none;">Open ARK</a>
@@ -229,13 +232,13 @@
             <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-bottom:10px;">
               <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Auto-fill server password in Steam launch link (local only)
             </label>
-            <div class="stat-label">Steam Favorites (Tailscale)</div>
+            <div class="stat-label" id="ovJoinHostLabel">Steam Favorites (Server Address)</div>
             <div class="copy-box"><span id="ovJoinHost">—</span><button class="btn btn-sm" onclick="copyText('ovJoinHost')">Copy</button></div>
             <div class="stat-label" style="margin-top:10px;">Steam Connect Link (Win+R / Browser)</div>
             <div class="copy-box"><span id="ovSteamUrl">—</span><button class="btn btn-sm" onclick="copyText('ovSteamUrl')">Copy</button></div>
             <div class="stat-label" style="margin-top:10px;">In-Game Console Fallback (press Tab in ARK)</div>
             <div class="copy-box"><span id="ovConsoleCmd">—</span><button class="btn btn-sm" onclick="copyText('ovConsoleCmd')">Copy</button></div>
-            <p class="muted" style="font-size:12px; margin:10px 0 0;">Make sure <strong>Tailscale</strong> is connected and you accepted the host's Share invite.</p>
+            <p class="muted" id="ovConnNote" style="font-size:12px; margin:10px 0 0;">Make sure <strong>Tailscale</strong> is connected and you accepted the host's Share invite.</p>
           </div>
           <div class="card">
             <h3>Online Players</h3>
@@ -521,6 +524,7 @@ async function loadDirectory() {
         <div class="muted" style="font-size:13px;">Map: <strong>${s.mapName}</strong> &bull; ${s.modCount} mods &bull; ${s.hasPassword ? 'Password Required' : 'Public'}</div>
         <div class="chip-list">
           <span class="pill info">${s.playersOnline} / ${s.maxPlayers} players</span>
+          ${s.connectionLabel ? `<span class="pill ok">${s.connectionLabel}</span>` : ''}
           <span class="pill">${s.ratesSummary}</span>
           <span class="pill ${s.managerOnline ? 'ok' : 'warn'}">${s.managerOnline ? 'Manager Live' : 'Last sync ' + timeAgo(s.pushedAt)}</span>
         </div>
@@ -628,6 +632,14 @@ function updateJoinLinks() {
   document.getElementById('ovSteamUrl').textContent = baseUrl || '—';
   const conEl = document.getElementById('ovConsoleCmd');
   if (conEl) conEl.textContent = ipOnly ? `open ${ipOnly}:${gamePort}` : '—';
+  const cb = document.getElementById('ovConnBadge');
+  const jl = document.getElementById('ovJoinHostLabel');
+  const cn = document.getElementById('ovConnNote');
+  const cLabel = s.connectionLabel || (ipOnly.startsWith('100.') ? 'Tailscale VPN' : (ipOnly ? 'Direct / Server IP' : ''));
+  const cNote = s.connectionNote || (cLabel === 'Tailscale VPN' ? 'Requires Tailscale connected and the host\'s Share invite accepted.' : 'Auto-detected from the host\'s ARK Server Manager.');
+  if (cb) { cb.style.display = cLabel ? 'inline-flex' : 'none'; cb.textContent = cLabel; }
+  if (jl) jl.textContent = `Steam Favorites (${cLabel || 'Server Address'})`;
+  if (cn) cn.textContent = cNote;
   const topBtn = document.getElementById('ovLaunchTopBtn');
   const mainBtn = document.getElementById('ovLaunchBtn');
   if (topBtn) { topBtn.style.display = href ? 'inline-flex' : 'none'; topBtn.href = href || '#'; }

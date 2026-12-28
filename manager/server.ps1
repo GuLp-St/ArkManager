@@ -233,6 +233,8 @@ $script:LastPortalSyncStatus = "idle"
 $script:LastPortalSyncError = $null
 $script:LastPlayerCountAt = (Get-Date).AddMinutes(-5)
 $script:CachedPlayerCount = 0
+$script:CachedPublicIp = $null
+$script:CachedPublicIpAt = (Get-Date).AddHours(-2)
 
 function Write-TextNoBom {
     param([string]$Path, [string]$Content)
@@ -541,7 +543,7 @@ function New-RandomHex {
 
 function Read-PortalSyncSettings {
     $defaultPortalUrl = "https://arkmanager-vercel-portal.vercel.app"
-    $defaults = @{ enabled = $false; portalUrl = $defaultPortalUrl; syncSecret = ""; serverId = "" }
+    $defaults = @{ enabled = $false; portalUrl = $defaultPortalUrl; syncSecret = ""; serverId = ""; connectionMode = "auto"; customJoinIp = "" }
     $existed = Test-Path $PortalSyncPath
     if ($existed) {
         try {
@@ -551,6 +553,10 @@ function Read-PortalSyncSettings {
             if ($null -ne $obj.portalUrl) { $defaults.portalUrl = [string]$obj.portalUrl }
             if ($null -ne $obj.syncSecret) { $defaults.syncSecret = [string]$obj.syncSecret }
             if ($null -ne $obj.serverId) { $defaults.serverId = [string]$obj.serverId }
+            if ($null -ne $obj.connectionMode -and @("auto","tailscale","public","lan","custom") -contains ([string]$obj.connectionMode).ToLower()) {
+                $defaults.connectionMode = ([string]$obj.connectionMode).ToLower()
+            }
+            if ($null -ne $obj.customJoinIp) { $defaults.customJoinIp = ([string]$obj.customJoinIp).Trim() }
         } catch { }
     }
     $changed = $false
@@ -650,11 +656,12 @@ function Build-PortalSnapshot {
             $playerNames = @($pr.players | ForEach-Object { [string]$_.name })
         }
     }
-    $tsIp = Get-TailscaleIp
+    $psCfg = Read-PortalSyncSettings
+    $conn = Get-BestHostConnection -Mode $psCfg.connectionMode -CustomIp $psCfg.customJoinIp
     $qPort = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
     $gPort = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
-    $joinHost = if ($tsIp) { "$tsIp`:$qPort" } else { "" }
-    $steamUrl = if ($tsIp) { "steam://connect/$tsIp`:$qPort" } else { "" }
+    $joinHost = if ($conn.ip) { "$($conn.ip):$qPort" } else { "" }
+    $steamUrl = if ($conn.ip) { "steam://connect/$($conn.ip):$qPort" } else { "" }
     $hasPw = (-not [string]::IsNullOrWhiteSpace($cfg["SERVER_PASSWORD"]))
     $pwHash = if ($hasPw) { Get-Sha256Hex -Text $cfg["SERVER_PASSWORD"] } else { "" }
 
@@ -690,6 +697,9 @@ function Build-PortalSnapshot {
         gamePort = $gPort
         queryPort = $qPort
         steamConnectUrl = $steamUrl
+        connectionType = $conn.type
+        connectionLabel = $conn.label
+        connectionNote = $conn.note
         hasPassword = $hasPw
         passwordHash = $pwHash
         modCollectionId = (Sanitize-ModId $cfg["MOD_COLLECTION_ID"])
@@ -1084,6 +1094,81 @@ function Get-LocalIp {
     try {
         return (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | Select-Object -First 1).IPv4Address.IPAddress
     } catch { return $null }
+}
+
+function Get-PublicIpv4 {
+    $now = Get-Date
+    if ($script:CachedPublicIp -and (($now - $script:CachedPublicIpAt).TotalMinutes -lt 60)) {
+        return $script:CachedPublicIp
+    }
+    try {
+        $resp = (Invoke-RestMethod -Uri "https://api.ipify.org" -TimeoutSec 4).ToString().Trim()
+        if ($resp -match '^\d{1,3}(\.\d{1,3}){3}$') {
+            $script:CachedPublicIp = $resp
+            $script:CachedPublicIpAt = $now
+            return $resp
+        }
+    } catch { }
+    return $null
+}
+
+function Get-VpnOverlayIp {
+    try {
+        $addrs = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.AddressState -eq "Preferred" -and $_.IPAddress -ne "127.0.0.1" }
+        foreach ($a in $addrs) {
+            $ip = [string]$a.IPAddress
+            $alias = [string]$a.InterfaceAlias
+            if ($ip -match '^26\.' -or $alias -match 'Radmin') {
+                return @{ ip = $ip; label = "Radmin VPN" }
+            }
+            if ($ip -match '^25\.' -or $alias -match 'Hamachi') {
+                return @{ ip = $ip; label = "Hamachi VPN" }
+            }
+            if ($alias -match 'ZeroTier') {
+                return @{ ip = $ip; label = "ZeroTier VPN" }
+            }
+        }
+    } catch { }
+    return $null
+}
+
+function Get-BestHostConnection {
+    param([string]$Mode = "auto", [string]$CustomIp = "")
+    $m = ([string]$Mode).Trim().ToLower()
+    $cIp = ([string]$CustomIp).Trim()
+    if ($m -eq "custom" -and -not [string]::IsNullOrWhiteSpace($cIp)) {
+        return @{ type = "custom"; label = "Custom Host / Domain"; ip = $cIp; note = "Connects directly via the host's configured address." }
+    }
+    if ($m -eq "tailscale") {
+        $ts = Get-TailscaleIp
+        return @{ type = "tailscale"; label = "Tailscale VPN"; ip = $(if ($ts) { $ts } else { "" }); note = "Requires Tailscale connected and the host's Share invite accepted." }
+    }
+    if ($m -eq "public") {
+        $pub = Get-PublicIpv4
+        return @{ type = "public"; label = "Direct / Port Forwarded"; ip = $(if ($pub) { $pub } else { "" }); note = "Direct internet connection (no VPN required)." }
+    }
+    if ($m -eq "lan") {
+        $lan = Get-LocalIp
+        return @{ type = "lan"; label = "Local Network (LAN)"; ip = $(if ($lan) { $lan } else { "" }); note = "Same home Wi-Fi / LAN network only." }
+    }
+    # Auto-detect priority: Tailscale -> VPN Overlay (Radmin/Hamachi/ZeroTier) -> Public IP -> LAN
+    $tsAuto = Get-TailscaleIp
+    if ($tsAuto) {
+        return @{ type = "tailscale"; label = "Tailscale VPN"; ip = $tsAuto; note = "Requires Tailscale connected and the host's Share invite accepted." }
+    }
+    $vpn = Get-VpnOverlayIp
+    if ($vpn) {
+        return @{ type = "vpn"; label = $vpn.label; ip = $vpn.ip; note = ("Requires the host's " + $vpn.label + " network connected.") }
+    }
+    $pubAuto = Get-PublicIpv4
+    if ($pubAuto) {
+        return @{ type = "public"; label = "Direct / Port Forwarded"; ip = $pubAuto; note = "Direct internet connection (no VPN required)." }
+    }
+    $lanAuto = Get-LocalIp
+    if ($lanAuto) {
+        return @{ type = "lan"; label = "Local Network (LAN)"; ip = $lanAuto; note = "Same home Wi-Fi / LAN network only." }
+    }
+    return @{ type = "unknown"; label = "Not Detected"; ip = ""; note = "Ask the host to configure a connection method in the Manager UI." }
 }
 
 function Send-Json {
@@ -2033,9 +2118,12 @@ while ($Running -and $Listener.IsListening) {
 
         # --- Cloud Player Portal Sync ---
         if ($method -eq "GET" -and $path -eq "/api/portal/sync") {
+            $psNow = Read-PortalSyncSettings
+            $det = Get-BestHostConnection -Mode $psNow.connectionMode -CustomIp $psNow.customJoinIp
             Send-Json -Response $res -Data @{
                 ok = $true
-                settings = (Read-PortalSyncSettings)
+                settings = $psNow
+                detectedConnection = $det
                 lastSyncAt = $script:LastPortalSyncAt
                 lastSyncStatus = $script:LastPortalSyncStatus
                 lastSyncError = $script:LastPortalSyncError
@@ -2050,11 +2138,16 @@ while ($Running -and $Listener.IsListening) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Server ID must be 2-48 lowercase letters, numbers, or hyphens." } -StatusCode 400
                 continue
             }
+            $cm = if ($body.ContainsKey("connectionMode")) { ([string]$body["connectionMode"]).Trim().ToLower() } else { $cur.connectionMode }
+            if (@("auto","tailscale","public","lan","custom") -notcontains $cm) { $cm = "auto" }
+            $cip = if ($body.ContainsKey("customJoinIp")) { ([string]$body["customJoinIp"]).Trim() -replace '[^a-zA-Z0-9\.\-]', '' } else { $cur.customJoinIp }
             $ns = @{
                 enabled = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $cur.enabled }
                 portalUrl = if ($body.ContainsKey("portalUrl")) { ([string]$body["portalUrl"]).Trim() } else { $cur.portalUrl }
                 syncSecret = if ($body.ContainsKey("syncSecret")) { ([string]$body["syncSecret"]).Trim() } else { $cur.syncSecret }
                 serverId = $sid
+                connectionMode = $cm
+                customJoinIp = $cip
             }
             Write-PortalSyncSettings -Settings $ns
             $syncRes = $null

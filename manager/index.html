@@ -610,6 +610,20 @@
         <div class="grid grid-2">
           <div class="field"><label>Vercel Portal URL</label><input id="psUrl" placeholder="https://arkmanager-vercel-portal.vercel.app"></div>
           <div class="field"><label>Unique Server ID</label><input id="psServerId" class="mono" placeholder="myworld-caballus"></div>
+          <div class="field">
+            <label>Connection Method (Auto-Detected)</label>
+            <select id="psConnMode" onchange="toggleCustomJoinIp()">
+              <option value="auto">Auto-Detect (Tailscale &rarr; VPN &rarr; Public IP &rarr; LAN)</option>
+              <option value="tailscale">Tailscale VPN Only</option>
+              <option value="public">Direct / Port Forwarded (Public IP)</option>
+              <option value="lan">Local Network (LAN Only)</option>
+              <option value="custom">Custom IP / Domain</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Custom IP / Domain (optional)</label>
+            <input id="psCustomIp" class="mono" placeholder="play.myarkserver.com or IP">
+          </div>
           <div class="field" style="grid-column: span 2;">
             <label>Manager Owner Token (auto-generated &mdash; claims your Unique Server ID; no Vercel env var needed)</label>
             <div class="pw-wrap">
@@ -2284,15 +2298,26 @@ function renderCodex() {
 }
 
 // --- CLOUD PLAYER PORTAL SYNC ---
+function toggleCustomJoinIp() {
+  const mode = document.getElementById('psConnMode').value;
+  const inp = document.getElementById('psCustomIp');
+  if (inp) inp.disabled = (mode !== 'custom');
+}
 async function loadPortalSync() {
   try {
     const { data } = await api('/api/portal/sync');
     if (!data.ok) return;
     const s = data.settings || {};
+    const det = data.detectedConnection || null;
     document.getElementById('psEnabled').checked = !!s.enabled;
     document.getElementById('psUrl').value = s.portalUrl || '';
     document.getElementById('psServerId').value = s.serverId || 'myworld-caballus';
     document.getElementById('psSecret').value = s.syncSecret || '';
+    const cmEl = document.getElementById('psConnMode');
+    if (cmEl) cmEl.value = s.connectionMode || 'auto';
+    const cipEl = document.getElementById('psCustomIp');
+    if (cipEl) cipEl.value = s.customJoinIp || '';
+    toggleCustomJoinIp();
     const b = document.getElementById('portalSyncBadge');
     const st = data.lastSyncStatus;
     if (s.enabled && st === 'ok') { b.className = 'badge online'; b.innerHTML = '<span class="dot"></span>SYNCING'; }
@@ -2300,7 +2325,9 @@ async function loadPortalSync() {
     else if (s.enabled) { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>ENABLED'; }
     else { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>OFF'; }
     const line = document.getElementById('psStatusLine');
-    if (data.lastSyncAt) line.textContent = `Last sync: ${data.lastSyncAt} (${st}${data.lastSyncError ? ' - ' + data.lastSyncError : ''})`;
+    const detStr = det && det.ip ? `Detected: ${det.label} (${det.ip})` : (det ? `Detected: ${det.label}` : '');
+    if (data.lastSyncAt) line.textContent = `Last sync: ${data.lastSyncAt} (${st}${data.lastSyncError ? ' - ' + data.lastSyncError : ''})${detStr ? ' • ' + detStr : ''}`;
+    else if (detStr) line.textContent = detStr;
     const dt = document.getElementById('dashPortalText');
     const dl = document.getElementById('dashPortalLink');
     if (dt) dt.textContent = s.portalUrl ? (s.enabled ? `Syncing to ${s.portalUrl}` : `Configured (${s.portalUrl}, paused)`) : 'Not deployed yet — see vercel-portal/README.md';
@@ -2312,7 +2339,9 @@ async function savePortalSync() {
     enabled: document.getElementById('psEnabled').checked,
     portalUrl: document.getElementById('psUrl').value.trim(),
     serverId: document.getElementById('psServerId').value.trim(),
-    syncSecret: document.getElementById('psSecret').value.trim()
+    syncSecret: document.getElementById('psSecret').value.trim(),
+    connectionMode: document.getElementById('psConnMode').value || 'auto',
+    customJoinIp: document.getElementById('psCustomIp').value.trim()
   };
   const { data } = await api('/api/portal/sync', 'POST', payload);
   toast(data.ok ? (data.syncResult && !data.syncResult.ok ? 'Saved, but sync failed: ' + data.syncResult.error : data.message) : data.error, data.ok ? 'ok' : 'err');

@@ -92,6 +92,8 @@ export function toPublicSummary(snap) {
     playersOnline: Number(snap.playersOnline || 0),
     maxPlayers: Number(snap.maxPlayers || 20),
     modCount: Array.isArray(snap.mods) ? snap.mods.length : Number(snap.modCount || 0),
+    connectionType: snap.connectionType || '',
+    connectionLabel: snap.connectionLabel || '',
     hasPassword: !!snap.hasPassword,
     ratesSummary: `${rates.XPMultiplier || 1}x XP / ${rates.HarvestAmountMultiplier || 1}x Harvest / ${rates.TamingSpeedMultiplier || 1}x Tame`,
     pushedAt: snap.pushedAt || null
@@ -114,6 +116,9 @@ export function toUnlockedPayload(snap) {
     gamePort: snap.gamePort || '7777',
     queryPort: snap.queryPort || '27015',
     steamConnectUrl: snap.steamConnectUrl || '',
+    connectionType: snap.connectionType || '',
+    connectionLabel: snap.connectionLabel || '',
+    connectionNote: snap.connectionNote || '',
     hasPassword: !!snap.hasPassword,
     modCollectionId: snap.modCollectionId || '',
     mods: Array.isArray(snap.mods) ? snap.mods : [],
