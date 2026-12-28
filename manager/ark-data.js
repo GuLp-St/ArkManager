@@ -1007,35 +1007,232 @@
     return 'caballus';
   }
 
+  const W64 = f => 'https://ark.wiki.gg/images/thumb/' + f + '/64px-' + f;
+  const ec = (name, file, cid, tag) => ({ name, img: W64(file), cid: cid || null, tag: tag || '' });
+
+  const ITEM_IMGS = {
+    'Extra Small Egg': W64('Dodo_Egg.png'),
+    'Small Egg': W64('Pteranodon_Egg.png'),
+    'Medium Egg': W64('Ankylo_Egg.png'),
+    'Large Egg': W64('Argentavis_Egg.png'),
+    'Extra Large Egg': W64('Rex_Egg.png'),
+    'Special Egg': W64('Yutyrannus_Egg.png'),
+    'Hide': W64('Hide.png'),
+    'Fiber': W64('Fiber.png'),
+    'Wood': W64('Wood.png'),
+    'Thatch': W64('Thatch.png'),
+    'Stone': W64('Stone.png'),
+    'Cementing Paste': W64('Cementing_Paste.png'),
+    'Electronics': W64('Electronics.png'),
+    'Clay': W64('Clay.png'),
+    'Sap': W64('Sap.png'),
+    'Pelt / Hair / Wool': W64('Pelt.png'),
+    'Oil': W64('Oil.png'),
+    'Narcotic': W64('Narcotic.png'),
+    'Stimulant': W64('Stimulant.png'),
+    'Cactus Sap / Blood Sap': W64('Cactus_Sap.png'),
+    'Leech Blood / Horns': W64('Leech_Blood.png'),
+    'Deathworm / Woolly Rhino Horn': W64('Woolly_Rhino_Horn.png'),
+    'Metal Ingot': W64('Metal_Ingot.png'),
+    'Chitin': W64('Chitin.png'),
+    'Crystal': W64('Crystal.png'),
+    'Silica Pearls': W64('Silica_Pearls.png'),
+    'Black Pearl': W64('Black_Pearl.png'),
+    'Black Pearls': W64('Black_Pearl.png'),
+    'Polymer': W64('Polymer.png'),
+    'Polymer / Org. Polymer': W64('Organic_Polymer.png'),
+    'Sulfur': W64('Sulfur.png'),
+    'Silk': W64('Silk.png'),
+    'Element': W64('Element.png'),
+    'Blue/Green Gem': W64('Blue_Gem.png'),
+    'Green Gem': W64('Green_Gem.png'),
+    'Rare Flower': W64('Rare_Flower.png'),
+    'Rare Mushroom': W64('Rare_Mushroom.png'),
+    'Giant Bee Honey': W64('Giant_Bee_Honey.png'),
+    'Amarberry': W64('Amarberry.png'),
+    'Azulberry': W64('Azulberry.png'),
+    'Mejoberry': W64('Mejoberry.png'),
+    'Tintoberry': W64('Tintoberry.png'),
+    'Any Berries': W64('Mejoberry.png'),
+    'Citronal': W64('Citronal.png'),
+    'Longrass': W64('Longrass.png'),
+    'Rockarrot': W64('Rockarrot.png'),
+    'Savoroot': W64('Savoroot.png'),
+    'Cooked Meat': W64('Cooked_Meat.png'),
+    'Cooked Fish Meat': W64('Cooked_Fish_Meat.png'),
+    'Cooked Meat / Fish / Jerky': W64('Cooked_Meat.png'),
+    'Cooked Meat Jerky': W64('Cooked_Meat_Jerky.png'),
+    'Prime Meat Jerky': W64('Prime_Meat_Jerky.png'),
+    'Cooked Prime Meat / Jerky': W64('Cooked_Prime_Meat.png'),
+    'Raw Prime Meat / Mutton': W64('Raw_Prime_Meat.png'),
+    'Water': W64('Water_Jar.png'),
+    'Focal Chili': W64('Focal_Chili.png'),
+    'Lazarus Chowder': W64('Lazarus_Chowder.png')
+  };
+
+  const MAT_RES_MAP = {
+    'Hide': 'res_hide',
+    'Fiber': 'res_fiber',
+    'Wood': 'res_wood',
+    'Thatch': 'res_thatch',
+    'Stone': 'res_stone',
+    'Cementing Paste': 'res_paste',
+    'Electronics': 'res_electronics',
+    'Clay': 'res_clay',
+    'Sap': 'res_sap',
+    'Pelt / Hair / Wool': 'res_pelt',
+    'Oil': 'res_oil',
+    'Narcotic': 'res_narcotic',
+    'Stimulant': 'res_stimulant',
+    'Cactus Sap / Blood Sap': 'res_cactus',
+    'Any Berries': 'res_berries',
+    'Rare Mushroom': 'res_rareshroom',
+    'Rare Flower': 'res_rareflower',
+    'Giant Bee Honey': 'res_honey'
+  };
+
+  function getMatResourceId(name, rid) {
+    const cand = rid || MAT_RES_MAP[name] || null;
+    return (cand && getResourceById(cand)) ? cand : null;
+  }
+  function getItemImg(name, rid) {
+    if (ITEM_IMGS[name]) return ITEM_IMGS[name];
+    const resolved = getMatResourceId(name, rid);
+    if (resolved) {
+      const r = getResourceById(resolved);
+      if (r && r.img) return r.img;
+    }
+    return '';
+  }
+
   const KIBBLE_RECIPES = {
     kibble_basic: {
       name: 'Basic Kibble', color: '#e2e8f0', img: FOODS.kibble_basic.img,
-      egg: 'Extra Small Egg (Dodo / Lystro / Kairuku)',
+      eggSize: 'Extra Small Egg', eggImg: W64('Dodo_Egg.png'),
+      egg: 'Extra Small Egg (8 creatures)',
+      eggTip: 'Easiest farm: Dodo or Lystrosaurus (tiny footprint, fast egg laying).',
+      eggCreatures: [
+        ec('Dodo', 'Dodo.png', null, 'Best Farm'),
+        ec('Lystrosaurus', 'Lystrosaurus.png', null, 'Easy'),
+        ec('Dilophosaur', 'Dilophosaur.png'),
+        ec('Parasaur', 'Parasaur.png', null, '+Tek'),
+        ec('Kairuku', 'Kairuku.png'),
+        ec('Featherlight', 'Featherlight.png'),
+        ec('Vulture', 'Vulture.png'),
+        ec('Maewing', 'Maewing.png', 'dlc_maewing', 'All Sizes')
+      ],
       mats: [[1,'Extra Small Egg',null],[10,'Amarberry',null],[5,'Mejoberry',null],[10,'Tintoberry',null],[1,'Cooked Meat',null],[5,'Fiber',null],[1,'Water',null]]
     },
     kibble_simple: {
       name: 'Simple Kibble', color: '#86efac', img: FOODS.kibble_simple.img,
-      egg: 'Small Egg (Pteranodon / Raptor / Trike)',
+      eggSize: 'Small Egg', eggImg: W64('Pteranodon_Egg.png'),
+      egg: 'Small Egg (17 creatures)',
+      eggTip: 'Best farms: Pteranodon, Raptor, or Trike. Note: Hesperornis eggs turn into Oil in a vanilla Cooking Pot.',
+      eggCreatures: [
+        ec('Pteranodon', 'Pteranodon.png', 'core_pt', 'Best Farm'),
+        ec('Raptor', 'Raptor.png', null, '+Tek'),
+        ec('Triceratops', 'Trike.png', 'core_trike', '+Tek'),
+        ec('Oviraptor', 'Oviraptor.png'),
+        ec('Dimorphodon', 'Dimorphodon.png'),
+        ec('Compy', 'Compy.png'),
+        ec('Archaeopteryx', 'Archaeopteryx.png'),
+        ec('Gallimimus', 'Gallimimus.png'),
+        ec('Glowtail', 'Glowtail.png'),
+        ec('Ichthyornis', 'Ichthyornis.png'),
+        ec('Microraptor', 'Microraptor.png'),
+        ec('Morellatops', 'Morellatops.png'),
+        ec('Pachy', 'Pachy.png'),
+        ec('Pegomastax', 'Pegomastax.png'),
+        ec('Fjordhawk', 'Fjordhawk.png', 'dlc_fjordhawk'),
+        ec('Sinomacrops', 'Sinomacrops.png', 'dlc_sinomacrops'),
+        ec('Maewing', 'Maewing.png', 'dlc_maewing', 'All Sizes')
+      ],
       mats: [[1,'Small Egg',null],[1,'Cooked Fish Meat',null],[2,'Rockarrot',null],[5,'Mejoberry',null],[5,'Fiber',null],[1,'Water',null]]
     },
     kibble_reg: {
       name: 'Regular Kibble', color: '#60a5fa', img: FOODS.kibble_reg.img,
-      egg: 'Medium Egg (Anky / Baryonyx / Stego / Velona)',
+      eggSize: 'Medium Egg', eggImg: W64('Ankylo_Egg.png'),
+      egg: 'Medium Egg (19 creatures)',
+      eggTip: 'Best farms: Ankylosaurus, Stego, Carbonemys (compact), or Velonasaur.',
+      eggCreatures: [
+        ec('Ankylosaurus', 'Ankylosaurus.png', 'core_anky', 'Best Farm'),
+        ec('Baryonyx', 'Baryonyx.png', 'core_bary'),
+        ec('Stegosaurus', 'Stegosaurus.png', 'core_stego', '+Tek'),
+        ec('Carnotaurus', 'Carnotaurus.png'),
+        ec('Carbonemys', 'Carbonemys.png'),
+        ec('Sarco', 'Sarco.png'),
+        ec('Dimetrodon', 'Dimetrodon.png'),
+        ec('Diplodocus', 'Diplodocus.png'),
+        ec('Iguanodon', 'Iguanodon.png'),
+        ec('Kaprosuchus', 'Kaprosuchus.png'),
+        ec('Kentrosaurus', 'Kentrosaurus.png'),
+        ec('Pachyrhinosaurus', 'Pachyrhinosaurus.png'),
+        ec('Pelagornis', 'Pelagornis.png'),
+        ec('Pulmonoscorpius', 'Scorpion.png'),
+        ec('Terror Bird', 'Terror_Bird.png'),
+        ec('Thorny Dragon', 'Thorny_Dragon.png'),
+        ec('Troodon', 'Troodon.png'),
+        ec('Velonasaur', 'Velonasaur.png', 'nat_velonasaur'),
+        ec('Maewing', 'Maewing.png', 'dlc_maewing', 'All Sizes')
+      ],
       mats: [[1,'Medium Egg',null],[1,'Cooked Meat Jerky',null],[2,'Longrass',null],[2,'Savoroot',null],[5,'Fiber',null],[1,'Water',null]]
     },
     kibble_sup: {
       name: 'Superior Kibble', color: '#c084fc', img: FOODS.kibble_sup.img,
-      egg: 'Large Egg (Argentavis / Snow Owl / Tapejara)',
+      eggSize: 'Large Egg', eggImg: W64('Argentavis_Egg.png'),
+      egg: 'Large Egg (13 creatures)',
+      eggTip: 'Best farms: Moschops (passive tame, compact, lays Large eggs!), Argentavis, or Snow Owl.',
+      eggCreatures: [
+        ec('Moschops', 'Moschops.png', null, 'Best Farm'),
+        ec('Argentavis', 'Argentavis.png', 'core_argy', 'Best Farm'),
+        ec('Snow Owl', 'Snow_Owl.png', 'nat_snowowl'),
+        ec('Spinosaur', 'Spino.png', 'core_spino'),
+        ec('Allosaurus', 'Allosaurus.png'),
+        ec('Tapejara', 'Tapejara.png'),
+        ec('Megalosaurus', 'Megalosaurus.png'),
+        ec('Megalania', 'Megalania.png'),
+        ec('Titanoboa', 'Titanoboa.png', 'nat_boa'),
+        ec('Bloodstalker', 'Bloodstalker.png', 'nat_bloodstalker'),
+        ec('Amargasaurus', 'Amargasaurus.png', 'dlc_amargasaurus'),
+        ec('Tropeognathus', 'Tropeognathus.png', 'dlc_tropeo'),
+        ec('Maewing', 'Maewing.png', 'dlc_maewing', 'All Sizes')
+      ],
       mats: [[1,'Large Egg',null],[1,'Prime Meat Jerky',null],[2,'Citronal',null],[1,'Sap',null],[2,'Rare Mushroom','res_rareshroom'],[5,'Fiber',null],[1,'Water',null]]
     },
     kibble_except: {
       name: 'Exceptional Kibble', color: '#facc15', img: FOODS.kibble_except.img,
-      egg: 'Extra Large Egg (Rex / Spino / Theri / Quetzal)',
+      eggSize: 'Extra Large Egg', eggImg: W64('Rex_Egg.png'),
+      egg: 'Extra Large Egg (9 creatures)',
+      eggTip: 'Best farms: Rex or Therizinosaur (Spino lays Large, not Extra Large).',
+      eggCreatures: [
+        ec('Rex', 'Rex.png', 'core_rex', '+Tek • Best'),
+        ec('Therizinosaur', 'Therizinosaur.png', 'core_theri', 'Best Farm'),
+        ec('Brontosaurus', 'Brontosaurus.png'),
+        ec('Quetzal', 'Quetzal.png', 'core_quetzal', '+Tek'),
+        ec('Giganotosaurus', 'Giganotosaurus.png', 'core_giga'),
+        ec('Carcharodontosaurus', 'Carcharodontosaurus.png', 'dlc_carcha'),
+        ec('Basilisk', 'Basilisk.png', 'nat_basilisk'),
+        ec('Megachelon', 'Megachelon.png', 'dlc_megachelon'),
+        ec('Maewing', 'Maewing.png', 'dlc_maewing', 'All Sizes')
+      ],
       mats: [[1,'Extra Large Egg',null],[1,'Focal Chili',null],[1,'Rare Flower','res_rareflower'],[10,'Mejoberry',null],[5,'Fiber',null],[1,'Water',null]]
     },
     kibble_extra: {
       name: 'Extraordinary Kibble', color: '#67e8f9', img: FOODS.kibble_extra.img,
-      egg: 'Special Egg (Yuty / Deinonychus / Wyvern / Rock Drake)',
+      eggSize: 'Special Egg', eggImg: W64('Yutyrannus_Egg.png'),
+      egg: 'Special Egg (9 creatures)',
+      eggTip: 'Best farms: Yutyrannus (lays unfertilized Special eggs) or bred Deinonychus (fertilized eggs make Extraordinary Kibble in ASE). Higher-tier kibble works for all lower tiers!',
+      eggCreatures: [
+        ec('Yutyrannus', 'Yutyrannus.png', 'core_yuty', 'Best Farm'),
+        ec('Deinonychus', 'Deinonychus.png', 'nat_deino', 'Fertilized'),
+        ec('Fire Wyvern', 'Fire_Wyvern.png', 'nat_firewyvern'),
+        ec('Crystal Wyvern', 'Crystal_Wyvern.png', 'dlc_cw_trop'),
+        ec('Rock Drake', 'Rock_Drake.png', 'nat_rockdrake'),
+        ec('Magmasaur', 'Magmasaur.png', 'nat_magmasaur'),
+        ec('Voidwyrm', 'Voidwyrm.png', 'dlc_voidwyrm'),
+        ec('Hesperornis', 'Hesperornis.png', null, 'Golden Egg'),
+        ec('Maewing', 'Maewing.png', 'dlc_maewing', 'All Sizes')
+      ],
       mats: [[1,'Special Egg',null],[1,'Giant Bee Honey','res_honey'],[1,'Lazarus Chowder',null],[10,'Mejoberry',null],[5,'Fiber',null],[1,'Water',null]]
     }
   };
@@ -1341,6 +1538,7 @@
     formatDuration, calcKO, calcTame, calcBreeding, calcXpRange,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,
+    ITEM_IMGS, getItemImg, getMatResourceId,
     IMAGES, HARVESTER_IMGS, getImg, getHarvesterImg, getLayerCountsForBoxes, getBoxesForCreature, getResourceMapOverlay, scoutResourcesNear
   };
 })();

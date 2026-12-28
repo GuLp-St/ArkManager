@@ -372,6 +372,7 @@
           </div>
         </div>
         <div id="dodoContent"></div>
+        <div id="dodoEggGuide" style="margin-top:16px;"></div>
       </section>
 
       <!-- RESOURCE CODEX -->
@@ -1506,22 +1507,107 @@ function renderDododex() {
   if (saddle || kibbleRec) {
     html += '<div class="grid grid-2" style="margin-top:16px;">';
     if (saddle) {
-      const mChips = saddle.mats.map(([q, n, rid]) => rid
-        ? `<span class="chip" onclick="jumpToResource('${rid}')">${imgTag((D.getResourceById(rid)||{}).img,'ark-thumb-xs',n)}<strong>${q}x</strong> ${n}</span>`
-        : `<span class="chip" style="cursor:default;"><strong>${q}x</strong> ${n}</span>`).join('');
+      const mChips = saddle.mats.map(([q, n, rid]) => renderMatChip(q, n, rid)).join('');
       html += `<div class="card"><h3>Saddle Crafting Recipe <span class="pill ok" style="margin-left:6px;">Lv ${saddle.lvl} &bull; ${saddle.station}</span></h3><div class="chip-list">${mChips}</div></div>`;
     }
     if (kibbleRec) {
-      const kChips = kibbleRec.mats.map(([q, n, rid]) => rid
-        ? `<span class="chip" onclick="jumpToResource('${rid}')">${imgTag((D.getResourceById(rid)||{}).img,'ark-thumb-xs',n)}<strong>${q}x</strong> ${n}</span>`
-        : ((n === 'Focal Chili' || n === 'Lazarus Chowder')
-          ? `<span class="chip" style="border-color:rgba(250,204,21,0.45);color:#fde047;" onclick="jumpToSoup('${n}')"><strong>${q}x</strong> ${n} &#8599;</span>`
-          : `<span class="chip" style="cursor:default;"><strong>${q}x</strong> ${n}</span>`)).join('');
-      html += `<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">${imgTag(kibbleRec.img,'ark-thumb-sm',kibbleRec.name)}<div><h3 style="margin:0;">${kibbleRec.name} Recipe</h3><div class="muted" style="font-size:11px;">${kibbleRec.egg}</div></div></div><div class="chip-list">${kChips}</div></div>`;
+      const kChips = kibbleRec.mats.map(([q, n, rid]) => renderMatChip(q, n, rid)).join('');
+      const ecList = kibbleRec.eggCreatures || [];
+      html += `<div class="card">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">${imgTag(kibbleRec.img,'ark-thumb-sm',kibbleRec.name)}<div><h3 style="margin:0;color:${kibbleRec.color||'inherit'};">${kibbleRec.name} Recipe</h3><div class="muted" style="font-size:11px;">${kibbleRec.eggSize || ''} &bull; ${ecList.length} Egg-Laying Creatures</div></div></div>
+        <div class="chip-list">${kChips}</div>
+        ${ecList.length ? `<div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;">
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin-bottom:4px;">${imgTag(kibbleRec.eggImg,'ark-thumb-xs',kibbleRec.eggSize)}<span>Creatures That Lay ${kibbleRec.eggSize} (${ecList.length})</span></div>
+          ${kibbleRec.eggTip ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;">${kibbleRec.eggTip}</div>` : ''}
+          <div class="chip-list" style="margin-top:0;">${renderEggCreatureChips(kibbleRec)}</div>
+        </div>` : ''}
+      </div>`;
     }
     html += '</div>';
   }
   document.getElementById('dodoContent').innerHTML = html;
+  renderEggTierGuide();
+}
+
+var eggTierFilter = 'all';
+function renderMatChip(q, n, rid) {
+  const icon = D.getItemImg ? D.getItemImg(n, rid) : '';
+  const resId = D.getMatResourceId ? D.getMatResourceId(n, rid) : rid;
+  const iconHtml = icon ? imgTag(icon, 'ark-thumb-xs', n) : '';
+  if (n === 'Focal Chili' || n === 'Lazarus Chowder') {
+    return `<span class="chip" style="border-color:rgba(250,204,21,0.45);color:#fde047;" onclick="jumpToSoup('${n}')" title="Open Soup Recipe">${iconHtml}<strong>${q}x</strong> ${n} &#8599;</span>`;
+  }
+  if (resId) {
+    return `<span class="chip" onclick="jumpToResource('${resId}')" title="View in Resource Heatmap">${iconHtml}<strong>${q}x</strong> ${n}</span>`;
+  }
+  return `<span class="chip" style="cursor:default;">${iconHtml}<strong>${q}x</strong> ${n}</span>`;
+}
+function renderEggCreatureChips(kRec) {
+  return (kRec && kRec.eggCreatures ? kRec.eggCreatures : []).map(item => {
+    const hasDodo = !!(item.cid && D.getCreatureById && D.getCreatureById(item.cid));
+    const tagHtml = item.tag ? `<span style="font-size:10px;opacity:0.75;margin-left:2px;">(${item.tag})</span>` : '';
+    const iconHtml = imgTag(item.img, 'ark-thumb-xs', item.name, true);
+    if (hasDodo) {
+      return `<span class="chip" style="border-color:rgba(96,165,250,0.35);" onclick="jumpToDododex('${item.cid}')" title="Open in Dododex Calculator">${iconHtml}${item.name}${tagHtml}</span>`;
+    }
+    return `<span class="chip" style="cursor:default;opacity:0.92;">${iconHtml}${item.name}${tagHtml}</span>`;
+  }).join('');
+}
+function setEggTierFilter(f) {
+  eggTierFilter = f;
+  renderEggTierGuide();
+}
+function renderEggTierGuide() {
+  const wrap = document.getElementById('dodoEggGuide');
+  if (!wrap || !D.KIBBLE_RECIPES) return;
+  const order = ['kibble_basic','kibble_simple','kibble_reg','kibble_sup','kibble_except','kibble_extra'];
+  const labels = {
+    all: 'All 6 Tiers',
+    kibble_basic: 'Extra Small (Basic)',
+    kibble_simple: 'Small (Simple)',
+    kibble_reg: 'Medium (Regular)',
+    kibble_sup: 'Large (Superior)',
+    kibble_except: 'Extra Large (Exceptional)',
+    kibble_extra: 'Special (Extraordinary)'
+  };
+  const filterChips = ['all', ...order].map(k => {
+    const active = eggTierFilter === k;
+    return `<span class="chip" style="${active ? 'border-color:var(--accent);color:var(--accent);' : ''}" onclick="setEggTierFilter('${k}')">${labels[k]}</span>`;
+  }).join('');
+  const keys = eggTierFilter === 'all' ? order : order.filter(k => k === eggTierFilter);
+  const cards = keys.map(k => {
+    const rec = D.KIBBLE_RECIPES[k];
+    if (!rec) return '';
+    const ecList = rec.eggCreatures || [];
+    const kChips = (rec.mats || []).map(([q, n, rid]) => renderMatChip(q, n, rid)).join('');
+    return `<div class="card" style="background:#10141d;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:9px;">
+          ${imgTag(rec.img,'ark-thumb-sm',rec.name)}
+          <div>
+            <strong style="font-size:15px;color:${rec.color||'inherit'};">${rec.name}</strong>
+            <div class="muted" style="font-size:11px;">${ecList.length} egg-laying creatures (ASE)</div>
+          </div>
+        </div>
+        <span class="pill" style="display:inline-flex;align-items:center;gap:5px;">${imgTag(rec.eggImg,'ark-thumb-xs',rec.eggSize)}${rec.eggSize}</span>
+      </div>
+      <div class="chip-list" style="margin-top:0;margin-bottom:8px;">${kChips}</div>
+      ${rec.eggTip ? `<div class="muted" style="font-size:11.5px;margin-bottom:7px;">${rec.eggTip}</div>` : ''}
+      <div style="border-top:1px solid var(--border);padding-top:8px;">
+        <div class="chip-list" style="margin-top:0;">${renderEggCreatureChips(rec)}</div>
+      </div>
+    </div>`;
+  }).join('');
+  wrap.innerHTML = `<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0 0 3px;">All 6 Egg Size Tiers &amp; Kibble Guide</h3>
+        <div class="muted" style="font-size:12px;">Higher-tier kibble works for all lower tiers. Click any highlighted creature to open its Dododex calculator.</div>
+      </div>
+    </div>
+    <div class="chip-list" style="margin-top:0;margin-bottom:12px;">${filterChips}</div>
+    <div class="grid grid-2">${cards}</div>
+  </div>`;
 }
 
 const dodoTimers = { starve: { rem: 0, iv: null }, breed: { rem: 0, iv: null } };
@@ -1763,11 +1849,13 @@ function renderCodex() {
       const mChips = (r.mats || []).map(([qty, name, rid]) => {
         const isWater = name === 'Water';
         const scaled = isWater ? (batch > 1 ? `1x Water <span class="muted">(per batch)</span>` : `1x Water`) : `<strong>${(qty * batch).toLocaleString()}x</strong> ${name}`;
-        if (rid) {
-          const resObj = D.getResourceById(rid);
-          return `<span class="chip" onclick="jumpToResource('${rid}')" title="View on Heatmap">${resObj?imgTag(resObj.img,'ark-thumb-xs',name):''}${scaled}</span>`;
+        const icon = D.getItemImg ? D.getItemImg(name, rid) : '';
+        const iconHtml = icon ? imgTag(icon, 'ark-thumb-xs', name) : '';
+        const resId = D.getMatResourceId ? D.getMatResourceId(name, rid) : rid;
+        if (resId) {
+          return `<span class="chip" onclick="jumpToResource('${resId}')" title="View on Heatmap">${iconHtml}${scaled}</span>`;
         }
-        return `<span class="chip" style="cursor:default;">${scaled}</span>`;
+        return `<span class="chip" style="cursor:default;">${iconHtml}${scaled}</span>`;
       }).join('');
       return `<div class="card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
