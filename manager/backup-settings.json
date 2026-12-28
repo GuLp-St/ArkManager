@@ -1,6 +1,6 @@
 {
-    "keepCount": 12,
-    "intervalHours": 2,
-    "onlyIfRunning": true,
-    "enabled": true
+    "keepCount":  12,
+    "intervalHours":  2,
+    "onlyIfRunning":  true,
+    "enabled":  true
 }
