@@ -9,6 +9,10 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir   = Split-Path -Parent $ScriptDir
 $ProfilesScript = Join-Path $ScriptDir "profiles.ps1"
 . $ProfilesScript
+$ExtractModScript = Join-Path $ScriptDir "extract-ark-mod.ps1"
+if (Test-Path -LiteralPath $ExtractModScript) {
+    . $ExtractModScript
+}
 
 if ([string]::IsNullOrWhiteSpace($ProfileId)) {
     $ProfileId = Get-ActiveProfileId -RootDir $RootDir
@@ -362,8 +366,29 @@ if ($allModsList.Count -gt 0) {
             & $tpSteamCmdExe +quit
         }
 
-        # c) Defer -usecache on fresh installs and visibly pre-download missing mods via SteamCMD
-        if ($missingMods.Count -gt 0) {
+        # c) Defer -usecache on fresh installs, pre-download missing/outdated mods via SteamCMD,
+        #    and unpack with long-path support (bypasses ARK's 260-char MAX_PATH bug).
+        $modsToSync = [System.Collections.Generic.List[string]]::new()
+        foreach ($mid in $missingMods) {
+            if (-not $modsToSync.Contains($mid)) { $modsToSync.Add($mid) }
+        }
+        if (Test-Path -LiteralPath $p.UpdateCache) {
+            try {
+                $ucRaw = ([System.IO.File]::ReadAllText($p.UpdateCache, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                $ucObj = $ucRaw | ConvertFrom-Json
+                if ($ucObj -and $ucObj.mods) {
+                    foreach ($um in @($ucObj.mods)) {
+                        $uid = [string]$um.id
+                        $isMiss = if ($null -ne $um.PSObject.Properties["missingLocal"]) { [bool]$um.missingLocal } else { $false }
+                        if ($uid -and ($allModsList -contains $uid) -and [bool]$um.updateAvailable -and -not $isMiss) {
+                            if (-not $modsToSync.Contains($uid)) { $modsToSync.Add($uid) }
+                        }
+                    }
+                }
+            } catch { }
+        }
+
+        if ($modsToSync.Count -gt 0) {
             if ($useCacheDeferred) {
                 Write-Host "[INFO] Fresh install ($($missingMods.Count) mod(s) missing locally) - -usecache is disabled for first launch and will auto-enable on your next launch." -ForegroundColor Yellow
             }
@@ -381,13 +406,13 @@ if ($allModsList.Count -gt 0) {
                 $scArgs = [System.Collections.Generic.List[string]]::new()
                 $scArgs.Add("+login")
                 $scArgs.Add("anonymous")
-                foreach ($mid in $missingMods) {
+                foreach ($mid in $modsToSync) {
                     $scArgs.Add("+workshop_download_item")
                     $scArgs.Add("346110")
                     $scArgs.Add($mid)
                 }
                 $scArgs.Add("+quit")
-                Write-Host "[INFO] Pre-downloading $($missingMods.Count) missing Workshop mod(s): $($missingMods -join ', ')..." -ForegroundColor Cyan
+                Write-Host "[INFO] Downloading $($modsToSync.Count) Workshop mod(s): $($modsToSync -join ', ')..." -ForegroundColor Cyan
                 Write-Host "       Log: $modLog"
                 try {
                     $scProc = Start-Process -FilePath $tpSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $tpSteamCmdDir -NoNewWindow -PassThru
@@ -395,7 +420,7 @@ if ($allModsList.Count -gt 0) {
                     $lastMod = ""
                     $lastBeat = Get-Date
                     $doneIds = @{}
-                    $curId = $missingMods[0]
+                    $curId = $modsToSync[0]
                     while (-not $scProc.HasExited) {
                         Start-Sleep -Seconds 5
                         if ($scProc.HasExited) { break }
@@ -435,7 +460,7 @@ if ($allModsList.Count -gt 0) {
                         $mb = [math]::Round($totalBytes / 1MB, 1)
                         $elapsedBeat = ((Get-Date) - $lastBeat).TotalSeconds
                         if ($mb -ne $lastMb -or $curId -ne $lastMod -or $elapsedBeat -ge 15) {
-                            Write-Host ("[PROGRESS] Mod {0} ({1}/{2} done) - {3} MB downloaded so far..." -f $curId, $doneIds.Count, $missingMods.Count, $mb) -ForegroundColor DarkCyan
+                            Write-Host ("[PROGRESS] Mod {0} ({1}/{2} done) - {3} MB downloaded so far..." -f $curId, $doneIds.Count, $modsToSync.Count, $mb) -ForegroundColor DarkCyan
                             $lastMb = $mb
                             $lastMod = $curId
                             $lastBeat = Get-Date
@@ -466,14 +491,54 @@ if ($allModsList.Count -gt 0) {
                     if ($scExit -ne 0) {
                         Write-Host "[WARNING] SteamCMD exited with code $scExit. Check $modLog for details." -ForegroundColor Yellow
                     } else {
-                        Write-Host "[OK] SteamCMD pre-download finished. ARK will extract and mount the mods on startup." -ForegroundColor Green
+                        Write-Host "[OK] SteamCMD download finished." -ForegroundColor Green
                     }
                 } catch {
-                    Write-Host "[WARNING] SteamCMD pre-download failed: $($_.Exception.Message). Check $modLog" -ForegroundColor Yellow
+                    Write-Host "[WARNING] SteamCMD download failed: $($_.Exception.Message). Check $modLog" -ForegroundColor Yellow
+                }
+
+                # Extract each synced mod using long-path (\\?\) extractor
+                if (Get-Command Invoke-ExtractArkMod -ErrorAction SilentlyContinue) {
+                    $idx = 0
+                    foreach ($mid in $modsToSync) {
+                        $idx++
+                        $wsModDir = Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $mid)
+                        if (-not (Test-Path -LiteralPath $wsModDir)) {
+                            Write-Host "[WARNING] Workshop folder not found for mod $mid ($wsModDir) - skipping extraction." -ForegroundColor Yellow
+                            continue
+                        }
+                        Write-Host ("[INFO] Extracting mod {0} ({1}/{2}) with long-path support..." -f $mid, $idx, $modsToSync.Count) -ForegroundColor Cyan
+                        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                        $extRes = Invoke-ExtractArkMod -WorkshopModDir $wsModDir -ModsOutputDir $sharedModsDir -ModId $mid
+                        $sw.Stop()
+                        if ($extRes -and $extRes.Ok) {
+                            $totalFiles = $extRes.ExtractedFiles + $extRes.CopiedFiles
+                            $extMb = [math]::Round($extRes.TotalBytes / 1MB, 1)
+                            $sec = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+                            Write-Host ("[OK] Extracted mod {0} ({1} files, {2} MB in {3}s) -> {0}.mod" -f $mid, $totalFiles, $extMb, $sec) -ForegroundColor Green
+                        } else {
+                            $errMsg = if ($extRes) { $extRes.Error } else { "Unknown error" }
+                            Write-Host ("[WARNING] Failed to extract mod {0}: {1}" -f $mid, $errMsg) -ForegroundColor Yellow
+                        }
+                    }
                 }
             } else {
                 Write-Host "[WARNING] steamcmd.exe not found at $tpSteamCmdExe - cannot pre-download missing mods." -ForegroundColor Yellow
             }
+        }
+
+        # Bypass ARK's built-in 260-char path-limited extractor when every mod is already extracted cleanly
+        $stillMissing = @($allModsList | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sharedModsDir ("$_" + ".mod"))) })
+        if ($stillMissing.Count -eq 0 -and $seenFlags.ContainsKey("-automanagedmods")) {
+            $filteredFlags2 = [System.Collections.Generic.List[string]]::new()
+            foreach ($fl in $cliFlagsList) {
+                if ($fl -notmatch '^-automanagedmods(=|$)') { $filteredFlags2.Add($fl) }
+            }
+            $cliFlagsList = $filteredFlags2
+            [void]$seenFlags.Remove("-automanagedmods")
+            $fullArgList = @("`"$urlArgs`"") + @($cliFlagsList)
+            $commandLine = "ShooterGameServer.exe " + ($fullArgList -join " ")
+            Write-Host "[INFO] All $($allModsList.Count) mod(s) verified & extracted locally - bypassing ARK's built-in 260-char path-limited extractor." -ForegroundColor Green
         }
     }
 }
