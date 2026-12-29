@@ -4295,6 +4295,7 @@ function Get-OnboardingStatus {
                 branch     = $info.branch
                 message    = "Updating ArkManager from GitHub and restarting Manager UI (running ARK servers are untouched)..."
             }
+            Start-Sleep -Milliseconds 450
             $Running = $false
             continue
         }
@@ -4302,6 +4303,7 @@ function Get-OnboardingStatus {
         # --- Shutdown Manager ---
         if ($method -eq "POST" -and $path -eq "/api/manager/shutdown") {
             Send-Json -Response $res -Data @{ ok = $true; message = "Manager UI shutting down (ARK server is untouched)." }
+            Start-Sleep -Milliseconds 450
             $Running = $false
             continue
         }

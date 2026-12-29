@@ -15,7 +15,32 @@ $ManagerDir = Join-Path $RootDir "manager"
 $ServerScript = Join-Path $ManagerDir "server.ps1"
 $VersionPath = Join-Path $ManagerDir "version.json"
 $ResultPath = Join-Path $ManagerDir "last-self-update.json"
+$UpdateCacheFile = Join-Path $ManagerDir "manager-update-cache.json"
+$LogPath = Join-Path $ManagerDir "last-self-update.log"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Write-UpdaterLog {
+    param([string]$Message)
+    try {
+        $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+        Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+    }
+    catch { }
+}
+
+function Invoke-GitCommand {
+    param([string[]]$GitArgs)
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = (& git -C $RootDir @GitArgs 2>&1 | Out-String).Trim()
+        $code = $LASTEXITCODE
+        return @{ exitCode = $code; output = $out }
+    }
+    finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
 
 function Write-Utf8NoBom {
     param([string]$Path, [string]$Content)
@@ -133,16 +158,20 @@ try {
         }
 
         Write-Host "[ArkManager Updater] Fetching origin/$Branch via git..." -ForegroundColor Cyan
-        $fetchOut = (& git -C $RootDir fetch origin $Branch 2>&1 | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0) {
-            $result.error = "git fetch failed: $fetchOut"
+        Write-UpdaterLog "Fetching origin/$Branch via git..."
+        $fetchRes = Invoke-GitCommand -GitArgs @("fetch", "origin", $Branch)
+        Write-UpdaterLog ("git fetch exit=" + $fetchRes.exitCode + " out=" + $fetchRes.output)
+        if ($fetchRes.exitCode -ne 0) {
+            $result.error = "git fetch failed: $($fetchRes.output)"
             $result.message = "Update failed during git fetch."
         }
         else {
             Write-Host "[ArkManager Updater] Applying fast-forward pull..." -ForegroundColor Cyan
-            $pullOut = (& git -C $RootDir pull --ff-only origin $Branch 2>&1 | Out-String).Trim()
-            if ($LASTEXITCODE -eq 0) {
-                $newSha = (& git -C $RootDir rev-parse HEAD 2>$null | Out-String).Trim()
+            Write-UpdaterLog "Applying git pull --ff-only origin $Branch..."
+            $pullRes = Invoke-GitCommand -GitArgs @("pull", "--ff-only", "origin", $Branch)
+            Write-UpdaterLog ("git pull exit=" + $pullRes.exitCode + " out=" + $pullRes.output)
+            if ($pullRes.exitCode -eq 0) {
+                $newSha = (Invoke-GitCommand -GitArgs @("rev-parse", "HEAD")).output
                 $result.ok = $true
                 $result.newSha = $newSha
                 $result.message = if ($newSha -eq $prevSha) {
@@ -154,7 +183,7 @@ try {
                 Write-VersionJson -Sha $newSha -RepoName $Repo -BranchName $Branch -Method "git"
             }
             else {
-                $result.error = "git pull --ff-only failed (you may have local uncommitted edits or a diverged branch): $pullOut"
+                $result.error = "git pull --ff-only failed (you may have local uncommitted edits or a diverged branch): $($pullRes.output)"
                 $result.message = "Update failed: resolve local git changes and try again."
             }
         }
@@ -252,13 +281,19 @@ if (-not $DryRun) {
     $result.updatedAt = (Get-Date).ToString("o")
     Write-ResultJson -Data $result
     if ($result.ok) {
+        if (Test-Path -LiteralPath $UpdateCacheFile) {
+            Remove-Item -LiteralPath $UpdateCacheFile -Force -ErrorAction SilentlyContinue
+        }
+        Write-UpdaterLog ("OK: " + $result.message)
         Write-Host ("[ArkManager Updater] " + $result.message) -ForegroundColor Green
     }
     else {
+        Write-UpdaterLog ("ERROR: " + $result.error)
         Write-Host ("[ArkManager Updater] ERROR: " + $result.error) -ForegroundColor Red
     }
 
     if ($Relaunch -and (Test-Path -LiteralPath $ServerScript)) {
+        Write-UpdaterLog "Relaunching manager/server.ps1..."
         Write-Host "[ArkManager Updater] Relaunching Manager UI (ARK servers remain untouched)..." -ForegroundColor Cyan
         Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $ServerScript + '"')) -WorkingDirectory $RootDir
     }

@@ -1308,6 +1308,10 @@
       <h3 style="margin:0 0 8px;">Updating &amp; Restarting Manager UI...</h3>
       <p class="muted" style="margin:0 0 10px; font-size:13px;" id="mgrOverlayMsg">Pulling the latest version from GitHub. Running ARK game servers are untouched.</p>
       <div class="mono muted" style="font-size:11.5px;" id="mgrOverlayStatus">Waiting for Manager UI to come back online...</div>
+      <div class="btn-row" id="mgrOverlayActions" style="margin-top:14px; justify-content:center; display:none;">
+        <button class="btn btn-sm btn-primary" onclick="window.location.reload()">Reload Page</button>
+        <button class="btn btn-sm" onclick="document.getElementById('mgrUpdateOverlay').classList.remove('open')">Dismiss</button>
+      </div>
     </div>
   </div>
 
@@ -2823,36 +2827,52 @@ async function runManagerSelfUpdate() {
 
   const overlay = document.getElementById('mgrUpdateOverlay');
   const stEl = document.getElementById('mgrOverlayStatus');
+  const actEl = document.getElementById('mgrOverlayActions');
+  if (actEl) actEl.style.display = 'none';
   if (overlay) overlay.classList.add('open');
   if (stEl) stEl.textContent = 'Starting updater script...';
 
-  const { data } = await api('/api/manager/self-update', 'POST', {});
-  if (!data.ok) {
-    if (overlay) overlay.classList.remove('open');
-    toast(data.error || 'Failed to launch self-updater.', 'err');
-    return;
+  const startedAt = Date.now();
+  try {
+    const { status, data } = await api('/api/manager/self-update', 'POST', {});
+    if (status >= 400 && data && data.ok === false && data.error) {
+      if (overlay) overlay.classList.remove('open');
+      toast(data.error || 'Failed to launch self-updater.', 'err');
+      return;
+    }
+  } catch (e) {
+    // Connection reset/closed while Manager UI is already restarting is expected
+    if (stEl) stEl.textContent = 'Manager UI is restarting...';
   }
 
+  let sawDown = false;
   let attempts = 0;
   const maxAttempts = 30;
+  const showActionsTimer = setTimeout(() => { if (actEl) actEl.style.display = 'flex'; }, 10000);
+
   const pollBack = async () => {
     attempts++;
+    const elapsed = Date.now() - startedAt;
     if (stEl) stEl.textContent = `Reconnecting to Manager UI... (${attempts}/${maxAttempts})`;
     try {
       const r = await fetch('/api/health', { cache: 'no-store' });
-      if (r.ok) {
+      if (r.ok && (sawDown || elapsed >= 3000)) {
+        clearTimeout(showActionsTimer);
         if (stEl) stEl.textContent = 'Manager UI is back online! Reloading...';
         window.location.reload();
         return;
       }
-    } catch (e) { }
+    } catch (e) {
+      sawDown = true;
+    }
     if (attempts >= maxAttempts) {
-      if (stEl) stEl.textContent = 'Timed out waiting for restart. Check the updater console window or run ARK-Manager.bat.';
+      if (actEl) actEl.style.display = 'flex';
+      if (stEl) stEl.textContent = 'Timed out waiting for restart. Check manager/last-self-update.log or run ARK-Manager.bat.';
       return;
     }
     setTimeout(pollBack, 1500);
   };
-  setTimeout(pollBack, 2200);
+  setTimeout(pollBack, 2500);
 }
 
 // --- NETWORK & CONNECTION (MODE-ADAPTIVE) ---
