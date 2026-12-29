@@ -1,5 +1,7 @@
-# Local ARK server binaries, saves, and SteamCMD
+# Local ARK server binaries, saves, profiles, clusters, and SteamCMD
 server/
+profiles/
+clusters/
 steamcmd/
 backups/
 steamcmd.zip
@@ -7,8 +9,14 @@ steamcmd.zip
 # Personal configs, passwords, and runtime state
 config.bat
 scripts/config.bat
+scripts/launch-options.json
+manager/cloud-storage.json
+manager/manager-state.json
 manager/portal-sync.json
 manager/last-update-check.json
+manager/manager-update-cache.json
+manager/last-self-update.json
+manager/version.json
 *.bak
 *.log
 _dryrun_check.bat

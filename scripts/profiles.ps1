@@ -1,0 +1,1016 @@
+$script:ArkProfilesUtf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Get-ProfilesRoot {
+    param([string]$RootDir)
+    return (Join-Path $RootDir "profiles")
+}
+
+function Get-ClustersRoot {
+    param([string]$RootDir)
+    return (Join-Path $RootDir "clusters")
+}
+
+function Get-ManagerStatePath {
+    param([string]$RootDir)
+    return (Join-Path $RootDir "manager\manager-state.json")
+}
+
+function Sanitize-ProfileId {
+    param([string]$Value, [string]$Fallback = "")
+    $s = ([string]$Value).Trim().ToLowerInvariant()
+    $s = ($s -replace '[^a-z0-9-]+', '-').Trim('-')
+    if ($s.Length -gt 48) { $s = $s.Substring(0, 48).TrimEnd('-') }
+    if ([string]::IsNullOrWhiteSpace($s)) { return $Fallback }
+    return $s
+}
+
+function Read-ManagerState {
+    param([string]$RootDir)
+    $defaults = @{
+        activeProfileId      = ""
+        defaultClusterId     = "ArkManagerCluster"
+        steamCmdSkipped      = $false
+        serverInstallSkipped = $false
+        firewallSkipped      = $false
+        tourActive           = $false
+        tourStep             = 0
+        tourCompleted        = $false
+    }
+    $path = Get-ManagerStatePath -RootDir $RootDir
+    if (-not (Test-Path $path)) { return $defaults }
+    try {
+        $raw = ([System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $defaults }
+        $obj = $raw | ConvertFrom-Json
+        if ($null -ne $obj.activeProfileId) { $defaults.activeProfileId = Sanitize-ProfileId ([string]$obj.activeProfileId) "" }
+        if ($null -ne $obj.defaultClusterId -and -not [string]::IsNullOrWhiteSpace([string]$obj.defaultClusterId)) {
+            $defaults.defaultClusterId = ([string]$obj.defaultClusterId).Trim()
+        }
+        if ($null -ne $obj.steamCmdSkipped) { $defaults.steamCmdSkipped = [bool]$obj.steamCmdSkipped }
+        if ($null -ne $obj.serverInstallSkipped) { $defaults.serverInstallSkipped = [bool]$obj.serverInstallSkipped }
+        if ($null -ne $obj.firewallSkipped) { $defaults.firewallSkipped = [bool]$obj.firewallSkipped }
+        if ($null -ne $obj.tourActive) { $defaults.tourActive = [bool]$obj.tourActive }
+        if ($null -ne $obj.tourStep) { $defaults.tourStep = [int]$obj.tourStep }
+        if ($null -ne $obj.tourCompleted) { $defaults.tourCompleted = [bool]$obj.tourCompleted }
+    } catch { }
+    return $defaults
+}
+
+function Write-ManagerState {
+    param([string]$RootDir, [hashtable]$State)
+    $path = Get-ManagerStatePath -RootDir $RootDir
+    $parent = Split-Path -Parent $path
+    if ($parent -and -not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $clean = @{
+        activeProfileId      = Sanitize-ProfileId ([string]$State.activeProfileId) ""
+        defaultClusterId     = if ([string]::IsNullOrWhiteSpace([string]$State.defaultClusterId)) { "ArkManagerCluster" } else { ([string]$State.defaultClusterId).Trim() }
+        steamCmdSkipped      = [bool]$State.steamCmdSkipped
+        serverInstallSkipped = [bool]$State.serverInstallSkipped
+        firewallSkipped      = [bool]$State.firewallSkipped
+        tourActive           = [bool]$State.tourActive
+        tourStep             = if ($null -ne $State.tourStep) { [int]$State.tourStep } else { 0 }
+        tourCompleted        = [bool]$State.tourCompleted
+    }
+    [System.IO.File]::WriteAllText($path, (($clean | ConvertTo-Json -Depth 4) + "`r`n"), $script:ArkProfilesUtf8NoBom)
+    return $clean
+}
+
+function Get-ProfilePaths {
+    param([string]$RootDir, [string]$ProfileId)
+    $profId = Sanitize-ProfileId -Value $ProfileId -Fallback "default"
+    $profDir = Join-Path (Get-ProfilesRoot -RootDir $RootDir) $profId
+    $instDir = Join-Path $profDir "instance"
+    $binDir  = Join-Path $instDir "ShooterGame\Binaries\Win64"
+    $savedDir = Join-Path $instDir "ShooterGame\Saved"
+    $cfgDir   = Join-Path $savedDir "Config\WindowsServer"
+    return @{
+        ProfileId      = $profId
+        ProfileDir     = $profDir
+        ProfileJson    = (Join-Path $profDir "profile.json")
+        ConfigBat      = (Join-Path $profDir "config.bat")
+        LaunchJson     = (Join-Path $profDir "launch-options.json")
+        BackupSettings = (Join-Path $profDir "backup-settings.json")
+        AutoSettings   = (Join-Path $profDir "automation-settings.json")
+        PortalSync     = (Join-Path $profDir "portal-sync.json")
+        UpdateCache    = (Join-Path $profDir "last-update-check.json")
+        PidFile        = (Join-Path $profDir "server.pid")
+        BackupsDir     = (Join-Path $profDir "backups")
+        InstanceDir    = $instDir
+        BinDir         = $binDir
+        ServerExe      = (Join-Path $binDir "ShooterGameServer.exe")
+        SavedDir       = $savedDir
+        ConfigDir      = $cfgDir
+        GusPath        = (Join-Path $cfgDir "GameUserSettings.ini")
+        GamePath       = (Join-Path $cfgDir "Game.ini")
+        EnginePath     = (Join-Path $cfgDir "Engine.ini")
+        LogsDir        = (Join-Path $savedDir "Logs")
+        SavesDir       = (Join-Path $savedDir "SavedArks")
+        BanListSaved   = (Join-Path $savedDir "BanList.txt")
+        BanListBin     = (Join-Path $binDir "BanList.txt")
+        WhitelistPath  = (Join-Path $binDir "PlayersExclusiveJoinList.txt")
+        AdminListPath  = (Join-Path $binDir "AllowedCheaterAccountIDs.txt")
+    }
+}
+
+function Read-ProfileConfigBatMap {
+    param([string]$ConfigBatPath)
+    $map = @{}
+    if (-not (Test-Path $ConfigBatPath)) { return $map }
+    $raw = ([System.IO.File]::ReadAllText($ConfigBatPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+    foreach ($line in ($raw -split "\r?\n")) {
+        if ($line -match '^\s*set\s+"([^"=]+)=(.*)"\s*$') {
+            $map[$Matches[1].Trim()] = $Matches[2]
+        }
+    }
+    return $map
+}
+
+function Write-ProfileConfigBatMap {
+    param([string]$ConfigBatPath, [hashtable]$Updates)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $written = @{}
+    if (Test-Path $ConfigBatPath) {
+        $raw = ([System.IO.File]::ReadAllText($ConfigBatPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        foreach ($line in ($raw -split "\r?\n")) {
+            if ($line -match '^\s*set\s+"([^"=]+)=(.*)"\s*$') {
+                $k = $Matches[1].Trim()
+                if ($Updates.ContainsKey($k)) {
+                    $val = ([string]$Updates[$k]) -replace '[\r\n"]', ''
+                    $lines.Add('set "' + $k + '=' + $val + '"')
+                    $written[$k] = $true
+                    continue
+                }
+            }
+            $lines.Add($line)
+        }
+    }
+    foreach ($k in $Updates.Keys) {
+        if (-not $written.ContainsKey($k)) {
+            $val = ([string]$Updates[$k]) -replace '[\r\n"]', ''
+            $lines.Add('set "' + $k + '=' + $val + '"')
+        }
+    }
+    $parent = Split-Path -Parent $ConfigBatPath
+    if ($parent -and -not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $text = ($lines -join "`r`n")
+    if (-not $text.EndsWith("`r`n")) { $text += "`r`n" }
+    [System.IO.File]::WriteAllText($ConfigBatPath, $text, $script:ArkProfilesUtf8NoBom)
+}
+
+function Read-ProfileMeta {
+    param([string]$RootDir, [string]$ProfileId)
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $nowIso = (Get-Date).ToUniversalTime().ToString("o")
+    $defaults = @{
+        profileId      = $p.ProfileId
+        displayName    = $p.ProfileId
+        createdAt      = $nowIso
+        updatedAt      = $nowIso
+        backupMode     = "local"
+        cloudAutoSync  = $false
+        cloudKeepCount = 15
+        clusterEnabled = $false
+        clusterId      = "ArkManagerCluster"
+        networkMode    = "auto"
+        vpnProvider    = "auto"
+        customHost     = ""
+    }
+    if (-not (Test-Path $p.ProfileJson)) { return $defaults }
+    try {
+        $raw = ([System.IO.File]::ReadAllText($p.ProfileJson, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $defaults }
+        $obj = $raw | ConvertFrom-Json
+        if ($null -ne $obj.displayName -and -not [string]::IsNullOrWhiteSpace([string]$obj.displayName)) { $defaults.displayName = [string]$obj.displayName }
+        if ($null -ne $obj.createdAt) { $defaults.createdAt = [string]$obj.createdAt }
+        if ($null -ne $obj.updatedAt) { $defaults.updatedAt = [string]$obj.updatedAt }
+        if ($null -ne $obj.cloudAutoSync) { $defaults.cloudAutoSync = [bool]$obj.cloudAutoSync }
+        if ($null -ne $obj.backupMode -and @("local","cloud","both") -contains ([string]$obj.backupMode).ToLowerInvariant()) {
+            $defaults.backupMode = ([string]$obj.backupMode).ToLowerInvariant()
+            $defaults.cloudAutoSync = ($defaults.backupMode -ne "local")
+        }
+        else {
+            $defaults.backupMode = if ($defaults.cloudAutoSync) { "both" } else { "local" }
+        }
+        if ($null -ne $obj.cloudKeepCount) { $defaults.cloudKeepCount = [int]$obj.cloudKeepCount }
+        if ($null -ne $obj.clusterEnabled) { $defaults.clusterEnabled = [bool]$obj.clusterEnabled }
+        if ($null -ne $obj.clusterId -and -not [string]::IsNullOrWhiteSpace([string]$obj.clusterId)) { $defaults.clusterId = ([string]$obj.clusterId).Trim() }
+        if ($null -ne $obj.networkMode -and @("auto","public","vpn","lan") -contains ([string]$obj.networkMode).ToLowerInvariant()) {
+            $defaults.networkMode = ([string]$obj.networkMode).ToLowerInvariant()
+        }
+        if ($null -ne $obj.vpnProvider -and @("auto","tailscale","zerotier","radmin","hamachi","custom") -contains ([string]$obj.vpnProvider).ToLowerInvariant()) {
+            $defaults.vpnProvider = ([string]$obj.vpnProvider).ToLowerInvariant()
+        }
+        if ($null -ne $obj.customHost) { $defaults.customHost = ([string]$obj.customHost).Trim() }
+    } catch { }
+    return $defaults
+}
+
+function Write-ProfileMeta {
+    param([string]$RootDir, [string]$ProfileId, [hashtable]$Meta)
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    if (-not (Test-Path $p.ProfileDir)) { New-Item -ItemType Directory -Force -Path $p.ProfileDir | Out-Null }
+    $cur = Read-ProfileMeta -RootDir $RootDir -ProfileId $p.ProfileId
+    $hasBackupMode = $Meta.ContainsKey("backupMode") -and $null -ne $Meta["backupMode"]
+    $hasCloudAuto = $Meta.ContainsKey("cloudAutoSync") -and $null -ne $Meta["cloudAutoSync"]
+    foreach ($k in @($Meta.Keys)) {
+        if ($null -ne $Meta[$k]) { $cur[$k] = $Meta[$k] }
+    }
+    if ($hasBackupMode) {
+        $bm = ([string]$cur.backupMode).Trim().ToLowerInvariant()
+        if (@("local","cloud","both") -notcontains $bm) { $bm = "local" }
+        $cur.backupMode = $bm
+        $cur.cloudAutoSync = ($bm -ne "local")
+    }
+    elseif ($hasCloudAuto) {
+        if ([bool]$cur.cloudAutoSync) {
+            $cur.backupMode = if ($cur.backupMode -eq "cloud") { "cloud" } else { "both" }
+        }
+        else {
+            $cur.backupMode = "local"
+        }
+    }
+    $cur.profileId = $p.ProfileId
+    $cur.updatedAt = (Get-Date).ToUniversalTime().ToString("o")
+    if ([string]::IsNullOrWhiteSpace([string]$cur.displayName)) { $cur.displayName = $p.ProfileId }
+    if ([string]::IsNullOrWhiteSpace([string]$cur.clusterId)) { $cur.clusterId = "ArkManagerCluster" }
+    [System.IO.File]::WriteAllText($p.ProfileJson, (($cur | ConvertTo-Json -Depth 5) + "`r`n"), $script:ArkProfilesUtf8NoBom)
+    return $cur
+}
+
+function Test-IsReparsePoint {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        return [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+    } catch {
+        return $false
+    }
+}
+
+function New-DirectoryJunctionSafe {
+    param([string]$LinkPath, [string]$TargetPath)
+    if (-not (Test-Path -LiteralPath $TargetPath)) { return $false }
+    $normTarget = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd('\')
+    if (Test-Path -LiteralPath $LinkPath) {
+        if (Test-IsReparsePoint -Path $LinkPath) {
+            try {
+                $existing = Get-Item -LiteralPath $LinkPath -Force
+                $curTarget = if ($existing.Target) { [System.IO.Path]::GetFullPath(([string]$existing.Target)).TrimEnd('\') } else { "" }
+                if ($curTarget -ieq $normTarget) { return $true }
+            } catch { }
+            [System.IO.Directory]::Delete($LinkPath, $false)
+        } else {
+            # Do not overwrite a real directory with a junction
+            return $false
+        }
+    }
+    $parent = Split-Path -Parent $LinkPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    $null = & cmd.exe /c "mklink /J `"$LinkPath`" `"$normTarget`"" 2>&1
+    return ($LASTEXITCODE -eq 0 -and (Test-IsReparsePoint -Path $LinkPath))
+}
+
+function Remove-ProfileInstanceSafe {
+    param([string]$InstanceDir)
+    if (-not (Test-Path -LiteralPath $InstanceDir)) { return }
+
+    # Walk directory tree WITHOUT following reparse points and unlink EVERY junction first
+    $stack = [System.Collections.Generic.Stack[string]]::new()
+    $junctions = [System.Collections.Generic.List[string]]::new()
+    $stack.Push([System.IO.Path]::GetFullPath($InstanceDir))
+
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        $subDirs = @()
+        try {
+            $subDirs = [System.IO.Directory]::GetDirectories($dir)
+        } catch { continue }
+        foreach ($sd in $subDirs) {
+            if (Test-IsReparsePoint -Path $sd) {
+                $junctions.Add($sd)
+            } else {
+                $stack.Push($sd)
+            }
+        }
+    }
+
+    # Delete junctions deepest-first with non-recursive Directory.Delete(path, false)
+    foreach ($j in ($junctions | Sort-Object { $_.Length } -Descending)) {
+        if (Test-Path -LiteralPath $j) {
+            [System.IO.Directory]::Delete($j, $false)
+        }
+    }
+
+    # Verify zero reparse points remain before removing real files
+    if (Test-Path -LiteralPath $InstanceDir) {
+        $checkStack = [System.Collections.Generic.Stack[string]]::new()
+        $checkStack.Push([System.IO.Path]::GetFullPath($InstanceDir))
+        while ($checkStack.Count -gt 0) {
+            $d = $checkStack.Pop()
+            foreach ($sd in ([System.IO.Directory]::GetDirectories($d))) {
+                if (Test-IsReparsePoint -Path $sd) {
+                    throw "Aborting delete: reparse point still present at $sd"
+                }
+                $checkStack.Push($sd)
+            }
+        }
+        Remove-Item -LiteralPath $InstanceDir -Recurse -Force
+    }
+}
+
+function Sync-ProfileInstance {
+    param([string]$RootDir, [string]$ProfileId)
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $sharedServer = Join-Path $RootDir "server"
+
+    foreach ($dir in @($p.ProfileDir, $p.BackupsDir, $p.InstanceDir, $p.BinDir, $p.SavedDir, $p.ConfigDir, $p.SavesDir, $p.LogsDir)) {
+        if (-not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $sharedServer)) {
+        return @{ ok = $true; linked = $false; note = "Shared server/ folder not populated yet." }
+    }
+
+    $sharedEngine  = Join-Path $sharedServer "Engine"
+    $sharedContent = Join-Path $sharedServer "ShooterGame\Content"
+    $sharedBin     = Join-Path $sharedServer "ShooterGame\Binaries\Win64"
+    $sharedConfig  = Join-Path $sharedServer "ShooterGame\Config"
+
+    if (Test-Path -LiteralPath $sharedEngine) {
+        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir "Engine") -TargetPath $sharedEngine)
+    }
+    if (Test-Path -LiteralPath $sharedContent) {
+        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir "ShooterGame\Content") -TargetPath $sharedContent)
+    }
+    if (Test-Path -LiteralPath $sharedConfig) {
+        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir "ShooterGame\Config") -TargetPath $sharedConfig)
+    }
+
+    $excludedFiles = @("banlist.txt", "playersexclusivejoinlist.txt", "allowedcheateraccountids.txt")
+    $hardlinkCount = 0
+    if (Test-Path -LiteralPath $sharedBin) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $sharedBin -File -Force -ErrorAction SilentlyContinue)) {
+            $fl = $f.Name.ToLowerInvariant()
+            if ($excludedFiles -contains $fl -or $fl.EndsWith(".log")) { continue }
+            $dst = Join-Path $p.BinDir $f.Name
+            $needsLink = $true
+            if (Test-Path -LiteralPath $dst) {
+                $di = Get-Item -LiteralPath $dst -Force
+                if ($di.Length -eq $f.Length -and $di.LastWriteTimeUtc -eq $f.LastWriteTimeUtc) {
+                    $needsLink = $false
+                } else {
+                    Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
+                }
+            }
+            if ($needsLink) {
+                try {
+                    New-Item -ItemType HardLink -Path $dst -Target $f.FullName -ErrorAction Stop | Out-Null
+                } catch {
+                    Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+                }
+            }
+            $hardlinkCount++
+        }
+        # Link subdirectories inside Binaries\Win64 (e.g. BattlEye)
+        foreach ($sd in @(Get-ChildItem -LiteralPath $sharedBin -Directory -Force -ErrorAction SilentlyContinue)) {
+            [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.BinDir $sd.Name) -TargetPath $sd.FullName)
+        }
+    }
+
+    return @{ ok = $true; linked = $true; hardlinks = $hardlinkCount }
+}
+
+function Get-LocalProfileIds {
+    param([string]$RootDir)
+    $proot = Get-ProfilesRoot -RootDir $RootDir
+    if (-not (Test-Path -LiteralPath $proot)) { return @() }
+    $ids = [System.Collections.Generic.List[string]]::new()
+    foreach ($d in @(Get-ChildItem -LiteralPath $proot -Directory -ErrorAction SilentlyContinue)) {
+        $pj = Join-Path $d.FullName "profile.json"
+        $cb = Join-Path $d.FullName "config.bat"
+        if ((Test-Path -LiteralPath $pj) -or (Test-Path -LiteralPath $cb)) {
+            $ids.Add($d.Name.ToLowerInvariant())
+        }
+    }
+    return @($ids | Sort-Object)
+}
+
+function Set-SimpleIniKey {
+    param([string]$Path, [string]$Section, [string]$Key, [string]$Value)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    if (Test-Path -LiteralPath $Path) {
+        $raw = ([System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        foreach ($l in ($raw -split "\r?\n")) { $lines.Add($l) }
+    }
+    $header = "[" + $Section.ToLowerInvariant() + "]"
+    $kl = $Key.ToLowerInvariant()
+    $sStart = -1; $sEnd = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t -match '^\[.+\]$') {
+            if ($sStart -ge 0) { $sEnd = $i; break }
+            if ($t.ToLowerInvariant() -eq $header) { $sStart = $i }
+        }
+    }
+    if ($sStart -ge 0) {
+        $found = $false
+        for ($i = $sStart + 1; $i -lt $sEnd; $i++) {
+            $t = $lines[$i].Trim()
+            $eq = $t.IndexOf('=')
+            if ($eq -gt 0 -and $t.Substring(0, $eq).Trim().ToLowerInvariant() -eq $kl) {
+                $lines[$i] = "$Key=$Value"
+                $found = $true
+                break
+            }
+        }
+        if (-not $found) {
+            $ins = $sEnd
+            while ($ins -gt ($sStart + 1) -and $lines[$ins - 1].Trim() -eq "") { $ins-- }
+            $lines.Insert($ins, "$Key=$Value")
+        }
+    } else {
+        if ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -ne "") { $lines.Add("") }
+        $lines.Add("[$Section]")
+        $lines.Add("$Key=$Value")
+    }
+    $parent = Split-Path -Parent $Path
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $out = ($lines -join "`r`n")
+    if (-not $out.EndsWith("`r`n")) { $out += "`r`n" }
+    [System.IO.File]::WriteAllText($Path, $out, $script:ArkProfilesUtf8NoBom)
+}
+
+function Initialize-ProfilesIfNeeded {
+    param([string]$RootDir)
+    $existing = @(Get-LocalProfileIds -RootDir $RootDir)
+    if ($existing.Count -gt 0) {
+        $st = Read-ManagerState -RootDir $RootDir
+        if (-not $st.activeProfileId -or -not ($existing -contains $st.activeProfileId)) {
+            $st.activeProfileId = $existing[0]
+            [void](Write-ManagerState -RootDir $RootDir -State $st)
+        }
+        return $st.activeProfileId
+    }
+
+    # Auto-migrate legacy single-server layout ONLY if real legacy config or saves exist
+    $legacyCfg = Join-Path $RootDir "scripts\config.bat"
+    $legacySavesCheck = Join-Path $RootDir "server\ShooterGame\Saved\SavedArks"
+    $hasLegacySaves = (Test-Path -LiteralPath $legacySavesCheck) -and (@(Get-ChildItem -LiteralPath $legacySavesCheck -File -ErrorAction SilentlyContinue).Count -gt 0)
+    if (-not (Test-Path -LiteralPath $legacyCfg) -and -not $hasLegacySaves) {
+        return ""
+    }
+    $exampleCfg = Join-Path $RootDir "scripts\config.example.bat"
+    $legacyCfgSrc = if (Test-Path $legacyCfg) { $legacyCfg } elseif (Test-Path $exampleCfg) { $exampleCfg } else { $null }
+    $cfgMap = if ($legacyCfgSrc) { Read-ProfileConfigBatMap -ConfigBatPath $legacyCfgSrc } else { @{} }
+    $sessName = if ($cfgMap.ContainsKey("SESSION_NAME") -and $cfgMap["SESSION_NAME"]) { $cfgMap["SESSION_NAME"] } else { "Default Server" }
+    $profId = Sanitize-ProfileId -Value $sessName -Fallback "default"
+
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+    foreach ($dir in @($p.ProfileDir, $p.BackupsDir, $p.InstanceDir, $p.BinDir, $p.SavedDir, $p.ConfigDir, $p.SavesDir, $p.LogsDir)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+
+    if ($legacyCfgSrc) { Copy-Item -LiteralPath $legacyCfgSrc -Destination $p.ConfigBat -Force }
+
+    $legacyLaunch = Join-Path $RootDir "scripts\launch-options.json"
+    $exampleLaunch = Join-Path $RootDir "scripts\launch-options.example.json"
+    if (Test-Path $legacyLaunch) { Copy-Item -LiteralPath $legacyLaunch -Destination $p.LaunchJson -Force }
+    elseif (Test-Path $exampleLaunch) { Copy-Item -LiteralPath $exampleLaunch -Destination $p.LaunchJson -Force }
+
+    foreach ($pair in @(
+        @{ Src = (Join-Path $RootDir "manager\backup-settings.json"); Dst = $p.BackupSettings },
+        @{ Src = (Join-Path $RootDir "manager\automation-settings.json"); Dst = $p.AutoSettings },
+        @{ Src = (Join-Path $RootDir "manager\portal-sync.json"); Dst = $p.PortalSync }
+    )) {
+        if (Test-Path $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination $pair.Dst -Force }
+    }
+
+    $legacyWinCfg = Join-Path $RootDir "server\ShooterGame\Saved\Config\WindowsServer"
+    $templateWinCfg = Join-Path $RootDir "templates\WindowsServer"
+    if (Test-Path $legacyWinCfg) {
+        Copy-Item -Path (Join-Path $legacyWinCfg "*") -Destination $p.ConfigDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $templateWinCfg) {
+        foreach ($f in @("GameUserSettings.ini", "Game.ini", "Engine.ini")) {
+            $dst = Join-Path $p.ConfigDir $f
+            $src = Join-Path $templateWinCfg $f
+            if (-not (Test-Path $dst) -and (Test-Path $src)) {
+                Copy-Item -LiteralPath $src -Destination $dst -Force
+            }
+        }
+    }
+
+    $legacySaves = Join-Path $RootDir "server\ShooterGame\Saved\SavedArks"
+    if (Test-Path $legacySaves) {
+        Copy-Item -Path (Join-Path $legacySaves "*") -Destination $p.SavesDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $legacyBackups = Join-Path $RootDir "backups"
+    if (Test-Path $legacyBackups) {
+        Get-ChildItem -LiteralPath $legacyBackups -Filter "*.zip" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $p.BackupsDir $_.Name) -Force
+        }
+    }
+
+    foreach ($pair in @(
+        @{ Src = (Join-Path $RootDir "server\ShooterGame\Saved\BanList.txt"); Dst = $p.BanListSaved },
+        @{ Src = (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\BanList.txt"); Dst = $p.BanListBin },
+        @{ Src = (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\PlayersExclusiveJoinList.txt"); Dst = $p.WhitelistPath },
+        @{ Src = (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\AllowedCheaterAccountIDs.txt"); Dst = $p.AdminListPath }
+    )) {
+        if (Test-Path $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination $pair.Dst -Force }
+    }
+
+    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{
+        profileId   = $profId
+        displayName = $sessName
+    })
+    [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $profId)
+
+    $st = Read-ManagerState -RootDir $RootDir
+    $st.activeProfileId = $profId
+    [void](Write-ManagerState -RootDir $RootDir -State $st)
+    return $profId
+}
+
+function Get-ActiveProfileId {
+    param([string]$RootDir)
+    return (Initialize-ProfilesIfNeeded -RootDir $RootDir)
+}
+
+function Get-NextFreePorts {
+    param([string]$RootDir)
+    $usedGame = [System.Collections.Generic.HashSet[int]]::new()
+    $usedQuery = [System.Collections.Generic.HashSet[int]]::new()
+    $usedRcon = [System.Collections.Generic.HashSet[int]]::new()
+
+    foreach ($id in @(Get-LocalProfileIds -RootDir $RootDir)) {
+        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $id
+        $m = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+        if ($m["GAME_PORT"] -match '^\d+$') {
+            $gp = [int]$m["GAME_PORT"]
+            [void]$usedGame.Add($gp); [void]$usedGame.Add($gp + 1)
+        }
+        if ($m["QUERY_PORT"] -match '^\d+$') { [void]$usedQuery.Add([int]$m["QUERY_PORT"]) }
+        if ($m["RCON_PORT"] -match '^\d+$') { [void]$usedRcon.Add([int]$m["RCON_PORT"]) }
+    }
+
+    $gpCandidate = 7777
+    while ($usedGame.Contains($gpCandidate) -or $usedGame.Contains($gpCandidate + 1)) { $gpCandidate += 2 }
+    $qpCandidate = 27015
+    while ($usedQuery.Contains($qpCandidate)) { $qpCandidate += 1 }
+    $rpCandidate = 27020
+    while ($usedRcon.Contains($rpCandidate)) { $rpCandidate += 1 }
+
+    return @{
+        gamePort  = $gpCandidate
+        queryPort = $qpCandidate
+        rconPort  = $rpCandidate
+    }
+}
+
+function New-LocalProfile {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId,
+        [string]$DisplayName = "",
+        [string]$CloneFromProfileId = "",
+        [string]$SessionName = "",
+        [string]$MapName = "",
+        [string]$MapModId = "",
+        [string]$AdminPassword = "",
+        [bool]$CopySaves = $false
+    )
+    $profId = Sanitize-ProfileId -Value $ProfileId -Fallback ""
+    if (-not $profId -or $profId.Length -lt 2) {
+        throw "Profile ID must be 2-48 lowercase letters, numbers, or hyphens."
+    }
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+    if ((Test-Path -LiteralPath $p.ProfileJson) -or (Test-Path -LiteralPath $p.ConfigBat)) {
+        throw "Profile '$profId' already exists."
+    }
+
+    $ports = Get-NextFreePorts -RootDir $RootDir
+    foreach ($dir in @($p.ProfileDir, $p.BackupsDir, $p.InstanceDir, $p.BinDir, $p.SavedDir, $p.ConfigDir, $p.SavesDir, $p.LogsDir)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+
+    $cloneId = Sanitize-ProfileId -Value $CloneFromProfileId -Fallback ""
+    if ($cloneId) {
+        $src = Get-ProfilePaths -RootDir $RootDir -ProfileId $cloneId
+        if (Test-Path $src.ConfigBat) { Copy-Item -LiteralPath $src.ConfigBat -Destination $p.ConfigBat -Force }
+        if (Test-Path $src.LaunchJson) { Copy-Item -LiteralPath $src.LaunchJson -Destination $p.LaunchJson -Force }
+        if (Test-Path $src.BackupSettings) { Copy-Item -LiteralPath $src.BackupSettings -Destination $p.BackupSettings -Force }
+        if (Test-Path $src.AutoSettings) { Copy-Item -LiteralPath $src.AutoSettings -Destination $p.AutoSettings -Force }
+        if (Test-Path $src.ConfigDir) { Copy-Item -Path (Join-Path $src.ConfigDir "*") -Destination $p.ConfigDir -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($CopySaves -and (Test-Path $src.SavesDir)) {
+            Copy-Item -Path (Join-Path $src.SavesDir "*") -Destination $p.SavesDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } else {
+        $exCfg = Join-Path $RootDir "scripts\config.example.bat"
+        $exLaunch = Join-Path $RootDir "scripts\launch-options.example.json"
+        $tplDir = Join-Path $RootDir "templates\WindowsServer"
+        if (Test-Path $exCfg) { Copy-Item -LiteralPath $exCfg -Destination $p.ConfigBat -Force }
+        if (Test-Path $exLaunch) { Copy-Item -LiteralPath $exLaunch -Destination $p.LaunchJson -Force }
+        if (Test-Path $tplDir) {
+            Copy-Item -Path (Join-Path $tplDir "*") -Destination $p.ConfigDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $dName = if ([string]::IsNullOrWhiteSpace($DisplayName)) { $profId } else { $DisplayName.Trim() }
+    $sess = if ([string]::IsNullOrWhiteSpace($SessionName)) { $dName } else { $SessionName.Trim() }
+    $updates = @{
+        SESSION_NAME = $sess
+        GAME_PORT    = [string]$ports.gamePort
+        QUERY_PORT   = [string]$ports.queryPort
+        RCON_PORT    = [string]$ports.rconPort
+    }
+    if (-not [string]::IsNullOrWhiteSpace($MapName)) {
+        $updates["MAP_NAME"] = $MapName.Trim()
+        $updates["MAP_MOD_ID"] = $MapModId.Trim()
+    } elseif (-not $cloneId) {
+        $updates["MAP_NAME"] = "TheIsland"
+        $updates["MAP_MOD_ID"] = ""
+    }
+    if (-not [string]::IsNullOrWhiteSpace($AdminPassword)) {
+        $updates["ADMIN_PASSWORD"] = $AdminPassword.Trim()
+    }
+    Write-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat -Updates $updates
+    Set-SimpleIniKey -Path $p.GusPath -Section "SessionSettings" -Key "SessionName" -Value $sess
+    Set-SimpleIniKey -Path $p.GusPath -Section "ServerSettings" -Key "RCONPort" -Value ([string]$ports.rconPort)
+    if (-not [string]::IsNullOrWhiteSpace($AdminPassword)) {
+        Set-SimpleIniKey -Path $p.GusPath -Section "ServerSettings" -Key "ServerAdminPassword" -Value ($AdminPassword.Trim())
+    }
+
+    $meta = Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{
+        profileId   = $profId
+        displayName = $dName
+    }
+    [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $profId)
+    return @{
+        ok      = $true
+        profile = $meta
+        ports   = $ports
+        message = "Created profile '$dName' ($profId) on ports $($ports.gamePort)/$($ports.queryPort)/$($ports.rconPort)."
+    }
+}
+
+function Get-ProfileServerProcess {
+    param([string]$RootDir, [string]$ProfileId)
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $instNorm = ([System.IO.Path]::GetFullPath($p.InstanceDir)).ToLowerInvariant()
+    $flagNeedle = "-arkprofile=" + $p.ProfileId.ToLowerInvariant()
+
+    $cimProcs = @()
+    try {
+        $cimProcs = @(Get-CimInstance Win32_Process -Filter "Name='ShooterGameServer.exe'" -ErrorAction SilentlyContinue)
+    } catch { return $null }
+    if ($cimProcs.Count -eq 0) { return $null }
+
+    $matchedPid = $null
+    foreach ($cp in $cimProcs) {
+        $exe = ([string]$cp.ExecutablePath).ToLowerInvariant()
+        $cmd = ([string]$cp.CommandLine).ToLowerInvariant()
+        if ($exe.StartsWith($instNorm) -or $cmd.Contains($flagNeedle)) {
+            $matchedPid = [int]$cp.ProcessId
+            break
+        }
+    }
+
+    if ($null -eq $matchedPid -and (Test-Path -LiteralPath $p.PidFile)) {
+        try {
+            $stored = ([System.IO.File]::ReadAllText($p.PidFile, [System.Text.Encoding]::UTF8)).Trim()
+            if ($stored -match '^\d+$') {
+                $sp = [int]$stored
+                if ($cimProcs | Where-Object { [int]$_.ProcessId -eq $sp }) {
+                    $matchedPid = $sp
+                }
+            }
+        } catch { }
+    }
+
+    # Legacy fallback: only when single profile exists and exe runs from shared server\
+    if ($null -eq $matchedPid) {
+        $allIds = @(Get-LocalProfileIds -RootDir $RootDir)
+        if ($allIds.Count -eq 1) {
+            $sharedBinNorm = ([System.IO.Path]::GetFullPath((Join-Path $RootDir "server\ShooterGame\Binaries\Win64"))).ToLowerInvariant()
+            foreach ($cp in $cimProcs) {
+                $exe = ([string]$cp.ExecutablePath).ToLowerInvariant()
+                if ($exe.StartsWith($sharedBinNorm) -or $true) {
+                    $matchedPid = [int]$cp.ProcessId
+                    break
+                }
+            }
+        }
+    }
+
+    if ($null -eq $matchedPid) { return $null }
+    try {
+        return (Get-Process -Id $matchedPid -ErrorAction Stop)
+    } catch {
+        return $null
+    }
+}
+
+function Test-ProfilePortConflicts {
+    param([string]$RootDir, [string]$ProfileId)
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+    $gp = if ($cfg["GAME_PORT"] -match '^\d+$') { [int]$cfg["GAME_PORT"] } else { 7777 }
+    $qp = if ($cfg["QUERY_PORT"] -match '^\d+$') { [int]$cfg["QUERY_PORT"] } else { 27015 }
+    $rp = if ($cfg["ENABLE_RCON"] -ieq "true" -and $cfg["RCON_PORT"] -match '^\d+$') { [int]$cfg["RCON_PORT"] } else { 0 }
+
+    $myPorts = @{
+        "GamePort"    = $gp
+        "RawGamePort" = ($gp + 1)
+        "QueryPort"   = $qp
+    }
+    if ($rp -gt 0) { $myPorts["RCONPort"] = $rp }
+
+    $conflicts = [System.Collections.Generic.List[string]]::new()
+    foreach ($otherId in @(Get-LocalProfileIds -RootDir $RootDir)) {
+        if ($otherId -eq $p.ProfileId) { continue }
+        $otherProc = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $otherId
+        if (-not $otherProc) { continue }
+        $op = Get-ProfilePaths -RootDir $RootDir -ProfileId $otherId
+        $ocfg = Read-ProfileConfigBatMap -ConfigBatPath $op.ConfigBat
+        $ogp = if ($ocfg["GAME_PORT"] -match '^\d+$') { [int]$ocfg["GAME_PORT"] } else { 7777 }
+        $oqp = if ($ocfg["QUERY_PORT"] -match '^\d+$') { [int]$ocfg["QUERY_PORT"] } else { 27015 }
+        $orp = if ($ocfg["ENABLE_RCON"] -ieq "true" -and $ocfg["RCON_PORT"] -match '^\d+$') { [int]$ocfg["RCON_PORT"] } else { 0 }
+        $otherSet = [System.Collections.Generic.HashSet[int]]::new()
+        [void]$otherSet.Add($ogp); [void]$otherSet.Add($ogp + 1); [void]$otherSet.Add($oqp)
+        if ($orp -gt 0) { [void]$otherSet.Add($orp) }
+        foreach ($lbl in $myPorts.Keys) {
+            if ($otherSet.Contains($myPorts[$lbl])) {
+                $conflicts.Add("$lbl $($myPorts[$lbl]) collides with running profile '$otherId'")
+            }
+        }
+    }
+    return @{
+        hasConflict = ($conflicts.Count -gt 0)
+        conflicts   = @($conflicts)
+        message     = if ($conflicts.Count -gt 0) { ($conflicts -join "; ") } else { "No port conflicts." }
+    }
+}
+
+function Remove-LocalProfile {
+    param([string]$RootDir, [string]$ProfileId)
+    $profId = Sanitize-ProfileId -Value $ProfileId -Fallback ""
+    $all = @(Get-LocalProfileIds -RootDir $RootDir)
+    if ($all -notcontains $profId) { throw "Profile '$profId' not found." }
+    if (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $profId) {
+        throw "Stop the server for profile '$profId' before deleting it."
+    }
+
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+    # Unregister per-profile backup task if present
+    $taskName = "ARK Server Auto-Backup - $profId"
+    try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue } catch { }
+
+    # Safely unlink junctions BEFORE deleting profile folder
+    Remove-ProfileInstanceSafe -InstanceDir $p.InstanceDir
+    if (Test-Path -LiteralPath $p.ProfileDir) {
+        Remove-Item -LiteralPath $p.ProfileDir -Recurse -Force
+    }
+
+    $remaining = @(Get-LocalProfileIds -RootDir $RootDir)
+    $st = Read-ManagerState -RootDir $RootDir
+    if ($remaining.Count -eq 0) {
+        $st.activeProfileId = ""
+        [void](Write-ManagerState -RootDir $RootDir -State $st)
+    }
+    elseif ($st.activeProfileId -eq $profId) {
+        $st.activeProfileId = $remaining[0]
+        [void](Write-ManagerState -RootDir $RootDir -State $st)
+    }
+    return @{
+        ok              = $true
+        deleted         = $profId
+        activeProfileId = $st.activeProfileId
+        remainingCount  = $remaining.Count
+        message         = "Deleted profile '$profId'."
+    }
+}
+
+function Export-LocalProfileZip {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId,
+        [string]$DestZipPath,
+        [bool]$IncludeSave = $true
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $profId = Sanitize-ProfileId -Value $ProfileId -Fallback ""
+    if (-not $profId) { throw "Profile ID is required." }
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+    if (-not (Test-Path -LiteralPath $p.ProfileDir)) { throw "Profile '$profId' not found." }
+
+    $parent = Split-Path -Parent $DestZipPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-export-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        if (Test-Path -LiteralPath $p.ConfigDir) {
+            Copy-Item -Path $p.ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force
+        }
+        if ($IncludeSave -and (Test-Path -LiteralPath $p.SavesDir)) {
+            Copy-Item -Path $p.SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force
+        }
+        foreach ($pair in @(
+            @{ Src = $p.ProfileJson; Dst = "profile.json" },
+            @{ Src = $p.ConfigBat; Dst = "config.bat" },
+            @{ Src = $p.LaunchJson; Dst = "launch-options.json" },
+            @{ Src = $p.BackupSettings; Dst = "backup-settings.json" },
+            @{ Src = $p.AutoSettings; Dst = "automation-settings.json" },
+            @{ Src = $p.PortalSync; Dst = "portal-sync.json" }
+        )) {
+            if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
+        }
+        $listsDir = Join-Path $stageDir "PlayerLists"
+        New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
+        foreach ($lf in @(
+            @{ Src = $p.BanListSaved; Dst = "Saved_BanList.txt" },
+            @{ Src = $p.BanListBin; Dst = "Bin_BanList.txt" },
+            @{ Src = $p.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
+            @{ Src = $p.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
+        )) {
+            if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
+        }
+        if (Test-Path -LiteralPath $DestZipPath) { Remove-Item -LiteralPath $DestZipPath -Force }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $DestZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+        $fi = Get-Item -LiteralPath $DestZipPath
+        return @{
+            ok     = $true
+            path   = $DestZipPath
+            sizeMB = [math]::Round($fi.Length / 1MB, 2)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Import-LocalProfileZip {
+    param(
+        [string]$RootDir,
+        [string]$ZipPath,
+        [string]$TargetProfileId = "",
+        [bool]$OverwriteExisting = $false,
+        [bool]$ApplyConfigs = $true,
+        [bool]$AutoResolvePorts = $true
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if (-not (Test-Path -LiteralPath $ZipPath)) { throw "ZIP file not found." }
+
+    $extDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-import-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        New-Item -ItemType Directory -Force -Path $extDir | Out-Null
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $extDir)
+
+        $hasSaves = Test-Path -LiteralPath (Join-Path $extDir "SavedArks")
+        $hasCfgDir = Test-Path -LiteralPath (Join-Path $extDir "WindowsServerConfig")
+        $hasCfgBat = Test-Path -LiteralPath (Join-Path $extDir "config.bat")
+        $hasProfJson = Test-Path -LiteralPath (Join-Path $extDir "profile.json")
+        if (-not ($hasSaves -or $hasCfgDir -or $hasCfgBat -or $hasProfJson)) {
+            throw "ZIP does not look like an ArkManager profile export or backup (missing SavedArks, WindowsServerConfig, config.bat, or profile.json)."
+        }
+
+        $requestedPid = Sanitize-ProfileId -Value $TargetProfileId -Fallback ""
+        $profId = $requestedPid
+        if (-not $profId -and $hasProfJson) {
+            try {
+                $pr = ([System.IO.File]::ReadAllText((Join-Path $extDir "profile.json"), [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                $po = $pr | ConvertFrom-Json
+                if ($po -and $po.profileId) { $profId = Sanitize-ProfileId -Value ([string]$po.profileId) -Fallback "" }
+            } catch { }
+        }
+        if (-not $profId) {
+            $baseName = [System.IO.Path]::GetFileNameWithoutExtension($ZipPath)
+            $profId = Sanitize-ProfileId -Value ($baseName -replace '^ark-(profile|backup)-', '') -Fallback "imported-server"
+        }
+        if ($profId.Length -lt 2) { $profId = "imported-server" }
+
+        $locals = @(Get-LocalProfileIds -RootDir $RootDir)
+        if (-not $OverwriteExisting -and ($locals -contains $profId)) {
+            if ($requestedPid) {
+                throw "Profile '$profId' already exists locally. Pick a different Profile ID or import from Backups to overwrite it."
+            }
+            $suffix = 2
+            while ($locals -contains ("$profId-$suffix")) { $suffix++ }
+            $profId = "$profId-$suffix"
+        }
+
+        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+        $existed = ($locals -contains $profId)
+        $safetyBackup = $null
+        if ($existed -and $OverwriteExisting) {
+            if (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $profId) {
+                throw "Stop the server for profile '$profId' before overwriting it."
+            }
+            try {
+                $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+                $safetyBackup = "ark-pre-import-$stamp.zip"
+                if (-not (Test-Path -LiteralPath $p.BackupsDir)) { New-Item -ItemType Directory -Force -Path $p.BackupsDir | Out-Null }
+                [void](Export-LocalProfileZip -RootDir $RootDir -ProfileId $profId -DestZipPath (Join-Path $p.BackupsDir $safetyBackup) -IncludeSave $true)
+            } catch { $safetyBackup = $null }
+        }
+
+        foreach ($dir in @($p.ProfileDir, $p.BackupsDir, $p.InstanceDir, $p.BinDir, $p.SavedDir, $p.ConfigDir, $p.SavesDir, $p.LogsDir)) {
+            if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        }
+
+        $restoredSave = $false
+        $restoredConfigs = $false
+        if ($hasSaves) {
+            Get-ChildItem -LiteralPath $p.SavesDir -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+            Copy-Item -Path (Join-Path $extDir "SavedArks\*") -Destination $p.SavesDir -Recurse -Force
+            $restoredSave = $true
+        }
+
+        if ($ApplyConfigs) {
+            foreach ($pair in @(
+                @{ Src = "profile.json"; Dst = $p.ProfileJson },
+                @{ Src = "config.bat"; Dst = $p.ConfigBat },
+                @{ Src = "launch-options.json"; Dst = $p.LaunchJson },
+                @{ Src = "backup-settings.json"; Dst = $p.BackupSettings },
+                @{ Src = "automation-settings.json"; Dst = $p.AutoSettings },
+                @{ Src = "portal-sync.json"; Dst = $p.PortalSync }
+            )) {
+                $sp = Join-Path $extDir $pair.Src
+                if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
+            }
+            if ($hasCfgDir) {
+                Copy-Item -Path (Join-Path $extDir "WindowsServerConfig\*") -Destination $p.ConfigDir -Recurse -Force
+            }
+            $srcLists = Join-Path $extDir "PlayerLists"
+            if (Test-Path -LiteralPath $srcLists) {
+                foreach ($lp in @(
+                    @{ Src = "Saved_BanList.txt"; Dst = $p.BanListSaved },
+                    @{ Src = "Bin_BanList.txt"; Dst = $p.BanListBin },
+                    @{ Src = "PlayersExclusiveJoinList.txt"; Dst = $p.WhitelistPath },
+                    @{ Src = "AllowedCheaterAccountIDs.txt"; Dst = $p.AdminListPath }
+                )) {
+                    $sp = Join-Path $srcLists $lp.Src
+                    if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $lp.Dst -Force }
+                }
+            }
+            $restoredConfigs = $true
+        }
+
+        # Ensure profile.json matches destination profileId
+        [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{ profileId = $profId })
+
+        $portNote = ""
+        if ($AutoResolvePorts -and (Test-Path -LiteralPath $p.ConfigBat)) {
+            $myCfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+            $usedByOthers = [System.Collections.Generic.HashSet[int]]::new()
+            foreach ($oid in @(Get-LocalProfileIds -RootDir $RootDir)) {
+                if ($oid -eq $profId) { continue }
+                $oc = Read-ProfileConfigBatMap -ConfigBatPath (Get-ProfilePaths -RootDir $RootDir -ProfileId $oid).ConfigBat
+                if ($oc["GAME_PORT"] -match '^\d+$') { [void]$usedByOthers.Add([int]$oc["GAME_PORT"]); [void]$usedByOthers.Add([int]$oc["GAME_PORT"] + 1) }
+                if ($oc["QUERY_PORT"] -match '^\d+$') { [void]$usedByOthers.Add([int]$oc["QUERY_PORT"]) }
+                if ($oc["RCON_PORT"] -match '^\d+$') { [void]$usedByOthers.Add([int]$oc["RCON_PORT"]) }
+            }
+            $myGp = if ($myCfg["GAME_PORT"] -match '^\d+$') { [int]$myCfg["GAME_PORT"] } else { 7777 }
+            $myQp = if ($myCfg["QUERY_PORT"] -match '^\d+$') { [int]$myCfg["QUERY_PORT"] } else { 27015 }
+            $myRp = if ($myCfg["RCON_PORT"] -match '^\d+$') { [int]$myCfg["RCON_PORT"] } else { 27020 }
+            if ($usedByOthers.Contains($myGp) -or $usedByOthers.Contains($myGp + 1) -or $usedByOthers.Contains($myQp) -or $usedByOthers.Contains($myRp)) {
+                $free = Get-NextFreePorts -RootDir $RootDir
+                Write-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat -Updates @{
+                    GAME_PORT  = [string]$free.gamePort
+                    QUERY_PORT = [string]$free.queryPort
+                    RCON_PORT  = [string]$free.rconPort
+                }
+                Set-SimpleIniKey -Path $p.GusPath -Section "ServerSettings" -Key "RCONPort" -Value ([string]$free.rconPort)
+                $portNote = " Ports auto-assigned to $($free.gamePort)/$($free.queryPort)/$($free.rconPort) to avoid conflicts."
+            }
+        }
+
+        [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $profId)
+        $st = Read-ManagerState -RootDir $RootDir
+        $st.activeProfileId = $profId
+        [void](Write-ManagerState -RootDir $RootDir -State $st)
+
+        $parts = [System.Collections.Generic.List[string]]::new()
+        if ($restoredConfigs) { $parts.Add("configs/INIs/manager settings") }
+        if ($restoredSave) { $parts.Add("world save") }
+        $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
+        $safetyNote = if ($safetyBackup) { " Safety copy: $safetyBackup." } else { "" }
+        return @{
+            ok              = $true
+            profileId       = $profId
+            safetyBackup    = $safetyBackup
+            restoredSave    = $restoredSave
+            restoredConfigs = $restoredConfigs
+            message         = "Imported profile '$profId' ($summary)!$portNote$safetyNote"
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}

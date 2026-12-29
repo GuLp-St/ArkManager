@@ -1,0 +1,12 @@
+{
+  "flags": {
+    "-server": { "enabled": true, "value": "" },
+    "-log": { "enabled": true, "value": "" },
+    "-usecache": { "enabled": true, "value": "" },
+    "-automanagedmods": { "enabled": true, "value": "" },
+    "-useallavailablecores": { "enabled": true, "value": "" }
+  },
+  "urlParams": {},
+  "customFlags": [],
+  "customUrlParams": []
+}

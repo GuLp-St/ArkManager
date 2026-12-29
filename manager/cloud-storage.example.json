@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "provider": "r2",
+  "protocol": "s3",
+  "endpoint": "",
+  "bucket": "",
+  "region": "auto",
+  "accessKey": "",
+  "secretKey": "",
+  "basePrefix": "arkmanager"
+}

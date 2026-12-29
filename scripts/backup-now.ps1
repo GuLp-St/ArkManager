@@ -1,4 +1,5 @@
 param(
+    [string]$ProfileId = "",
     [switch]$OnlyIfRunning,
     [int]$KeepCount = 12,
     [switch]$NoRconSave
@@ -9,21 +10,30 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RootDir   = Split-Path -Parent $ScriptDir
-$ConfigBat = Join-Path $ScriptDir "config.bat"
-$ServerDir = Join-Path $RootDir "server"
-$SavedDir  = Join-Path $ServerDir "ShooterGame\Saved"
-$ConfigDir = Join-Path $SavedDir "Config\WindowsServer"
-$SavesDir  = Join-Path $SavedDir "SavedArks"
-$BackupDir = Join-Path $RootDir "backups"
+$ProfilesScript = Join-Path $ScriptDir "profiles.ps1"
+. $ProfilesScript
+
+if ([string]::IsNullOrWhiteSpace($ProfileId)) {
+    $ProfileId = Get-ActiveProfileId -RootDir $RootDir
+} else {
+    [void](Initialize-ProfilesIfNeeded -RootDir $RootDir)
+}
+
+$p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+$meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $p.ProfileId
+$ConfigBat = $p.ConfigBat
+$ConfigDir = $p.ConfigDir
+$SavesDir  = $p.SavesDir
+$BackupDir = $p.BackupsDir
 $LogFile   = Join-Path $BackupDir "backup.log"
 
-if (-not (Test-Path $BackupDir)) {
+if (-not (Test-Path -LiteralPath $BackupDir)) {
     New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 }
 
 function Write-BackupLog {
     param([string]$Message)
-    $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+    $line = "[{0}] [{1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $p.ProfileId, $Message
     Add-Content -Path $LogFile -Value $line -Encoding UTF8
 }
 
@@ -43,10 +53,7 @@ public class ArkBackupRcon
         Buffer.BlockCopy(BitConverter.GetBytes(length), 0, packet, 0, 4);
         Buffer.BlockCopy(BitConverter.GetBytes(requestId), 0, packet, 4, 4);
         Buffer.BlockCopy(BitConverter.GetBytes(packetType), 0, packet, 8, 4);
-        if (bodyBytes.Length > 0)
-        {
-            Buffer.BlockCopy(bodyBytes, 0, packet, 12, bodyBytes.Length);
-        }
+        if (bodyBytes.Length > 0) Buffer.BlockCopy(bodyBytes, 0, packet, 12, bodyBytes.Length);
         packet[12 + bodyBytes.Length] = 0;
         packet[13 + bodyBytes.Length] = 0;
         return packet;
@@ -66,8 +73,7 @@ public class ArkBackupRcon
 
     private static bool ReadPacket(NetworkStream stream, out int requestId, out int packetType)
     {
-        requestId = 0;
-        packetType = 0;
+        requestId = 0; packetType = 0;
         byte[] lenBuf = new byte[4];
         if (!ReadExact(stream, lenBuf, 4)) return false;
         int length = BitConverter.ToInt32(lenBuf, 0);
@@ -85,10 +91,7 @@ public class ArkBackupRcon
         try
         {
             IAsyncResult ar = client.BeginConnect(host, port, null, null);
-            if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(3)))
-            {
-                throw new TimeoutException("RCON connect timeout");
-            }
+            if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(3))) throw new TimeoutException("RCON connect timeout");
             client.EndConnect(ar);
             client.ReceiveTimeout = 3000;
             client.SendTimeout = 3000;
@@ -105,38 +108,26 @@ public class ArkBackupRcon
                 ReadPacket(stream, out id, out type);
             }
         }
-        finally
-        {
-            client.Close();
-        }
+        finally { client.Close(); }
     }
 }
 '@
 
-$serverProc = Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue
+$serverProc = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $p.ProfileId
 if ($OnlyIfRunning -and -not $serverProc) {
     Write-BackupLog "Skipped (server not running)"
     exit 0
 }
 
-# Try a quick RCON SaveWorld before snapshotting if the server is running
 $rconNote = ""
-if ($serverProc -and -not $NoRconSave -and (Test-Path $ConfigBat)) {
+if ($serverProc -and -not $NoRconSave -and (Test-Path -LiteralPath $ConfigBat)) {
     try {
-        $cfgLines = Get-Content -Path $ConfigBat -ErrorAction SilentlyContinue
-        $enableRcon = ""
-        $rconPort = ""
-        $adminPass = ""
-        foreach ($l in $cfgLines) {
-            if ($l -match '^\s*set\s+"ENABLE_RCON=(.*)"\s*$') { $enableRcon = $Matches[1].Trim() }
-            if ($l -match '^\s*set\s+"RCON_PORT=(.*)"\s*$') { $rconPort = $Matches[1].Trim() }
-            if ($l -match '^\s*set\s+"ADMIN_PASSWORD=(.*)"\s*$') { $adminPass = $Matches[1] }
-        }
-        if ($enableRcon -ieq "true" -and $rconPort -match '^\d+$') {
+        $cfgMap = Read-ProfileConfigBatMap -ConfigBatPath $ConfigBat
+        if ($cfgMap["ENABLE_RCON"] -ieq "true" -and $cfgMap["RCON_PORT"] -match '^\d+$') {
             if (-not ("ArkBackupRcon" -as [type])) {
                 Add-Type -TypeDefinition $RconSource -Language CSharp
             }
-            [ArkBackupRcon]::SendSaveWorld("127.0.0.1", [int]$rconPort, $adminPass)
+            [ArkBackupRcon]::SendSaveWorld("127.0.0.1", [int]$cfgMap["RCON_PORT"], [string]$cfgMap["ADMIN_PASSWORD"])
             Start-Sleep -Seconds 2
             $rconNote = " (RCON SaveWorld sent)"
         }
@@ -152,38 +143,87 @@ $stageDir = Join-Path $BackupDir "_stage_$stamp"
 
 try {
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-    if (Test-Path $ConfigDir) {
-        Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force
+    if (Test-Path -LiteralPath $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
+    if (Test-Path -LiteralPath $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
+    foreach ($pair in @(
+        @{ Src = $p.ConfigBat; Dst = "config.bat" },
+        @{ Src = $p.LaunchJson; Dst = "launch-options.json" },
+        @{ Src = $p.ProfileJson; Dst = "profile.json" },
+        @{ Src = $p.BackupSettings; Dst = "backup-settings.json" },
+        @{ Src = $p.AutoSettings; Dst = "automation-settings.json" },
+        @{ Src = $p.PortalSync; Dst = "portal-sync.json" }
+    )) {
+        if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
     }
-    if (Test-Path $SavesDir) {
-        Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force
+    $listsDir = Join-Path $stageDir "PlayerLists"
+    New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
+    foreach ($lf in @(
+        @{ Src = $p.BanListSaved; Dst = "Saved_BanList.txt" },
+        @{ Src = $p.BanListBin; Dst = "Bin_BanList.txt" },
+        @{ Src = $p.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
+        @{ Src = $p.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
+    )) {
+        if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
     }
-    if (Test-Path $ConfigBat) {
-        Copy-Item -Path $ConfigBat -Destination (Join-Path $stageDir "config.bat") -Force
-    }
-    if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
+    if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-    $info = Get-Item $zipPath
+    $info = Get-Item -LiteralPath $zipPath
     $sizeMB = [math]::Round($info.Length / 1MB, 2)
 
     $pruned = 0
     if ($KeepCount -gt 0) {
-        $old = @(Get-ChildItem -Path $BackupDir -Filter "ark-backup-*.zip" -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepCount)
+        $old = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepCount)
         foreach ($f in $old) {
-            Remove-Item -Path $f.FullName -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
             $pruned++
         }
     }
 
     $pruneNote = if ($pruned -gt 0) { " | pruned $pruned old" } else { "" }
     Write-BackupLog "Created $zipName ($sizeMB MB)$rconNote$pruneNote"
+
+    # Optional BYO Cloud Storage sync (per-profile backupMode: local | cloud | both; excludes 15-min ARK autosaves)
+    $backupMode = if ($meta.backupMode -and @("local", "cloud", "both") -contains ([string]$meta.backupMode).ToLowerInvariant()) {
+        ([string]$meta.backupMode).ToLowerInvariant()
+    }
+    elseif ($meta.cloudAutoSync) {
+        "both"
+    }
+    else {
+        "local"
+    }
+
+    if ($backupMode -ne "local") {
+        $cloudScript = Join-Path $ScriptDir "cloud-storage.ps1"
+        if (Test-Path -LiteralPath $cloudScript) {
+            try {
+                . $cloudScript
+                $cloudCfg = Read-CloudStorageConfig -RootDir $RootDir
+                if ($cloudCfg.enabled) {
+                    $upRes = Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cloudCfg -ProfileId $p.ProfileId -LocalZipPath $zipPath
+                    if ($backupMode -eq "cloud" -and $upRes -and $upRes.ok) {
+                        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+                        Write-BackupLog ("Cloud-only mode: uploaded & removed local zip (" + $upRes.message + ")")
+                    }
+                    else {
+                        Write-BackupLog ("Cloud sync OK: " + $upRes.message)
+                    }
+                }
+                else {
+                    Write-BackupLog "Cloud sync skipped (global cloud storage disabled; local backup preserved)"
+                }
+            }
+            catch {
+                Write-BackupLog ("Cloud sync ERROR (local backup preserved): " + $_.Exception.Message)
+            }
+        }
+    }
 } catch {
     Write-BackupLog "ERROR: $($_.Exception.Message)"
     exit 1
 } finally {
-    if (Test-Path $stageDir) {
-        Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $stageDir) {
+        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-

@@ -7,23 +7,29 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 ## Features
 
 - **One-Click Launcher (`ARK-Manager.bat`)**
-  - The **only `.bat` file in the root folder** — double-click it to auto-create `scripts/config.bat`, download SteamCMD + install ARK Dedicated Server (`376030`) on a fresh clone, seed starter INIs, and open the local Web Server Manager (`http://localhost:8787/`).
-  - Optional shortcuts: `ARK-Manager.bat start` (boot server + open UI), `update` (update ARK), `backup` (create zip backup), `firewall` (add Windows Firewall rules).
-- **Local Web Server Manager (`http://localhost:8787/`)**
-  - **Dashboard & Controls:** Start, stop, safe-save, restart, live resource usage, RCON console & live server logs.
-  - **Players Manager:** Online player tracking, kick/ban/whitelist helpers, and quick admin commands.
-  - **Interactive Caballus Heatmap:** Browse creature and custom resource zones without dino-finder cheating.
-  - **Built-in Dododex Calculator:** Instant KO, taming food, narcotics, ammo/weapon, and breeding calculations driven directly by your server rates.
-  - **Giant Resource Codex:** Searchable lookup for where to acquire custom DLC resources and drops on Caballus.
-  - **Updates & Health Watchdog:** Automated update checks and configurable health monitoring.
-  - **Network & Tailscale Diagnostics:** Direct P2P vs DERP relay detection and one-click latency pings.
-  - **Auto-Backups:** Scheduled `.zip` backups (default every 2 hours, keep latest 12, only while running) via `backup-now.ps1` and Windows Task Scheduler.
-  - **Rates, Mods & Raw INI Editor:** Edit `GameUserSettings.ini`, `Game.ini`, and `Engine.ini` directly in the UI.
-- **Starter Config Templates (`templates/WindowsServer/`)**
-  - Balanced "Sweet Spot" rates (`2x` XP, `2.5x` Harvest, `4x` Taming, short ~2 min night via `NightTimeSpeedScale=9.5`, gamma enabled).
-  - Caballus (`Caballus_P`, `1679826889`) + curated QoL mod list (`731604991, 1609138312, 1404697612, 1967741708, 1428596566, 2859999627, 761535755`).
-  - Biome-accurate custom DLC creature spawns & creature-drop overrides (`bAppendItemSets=true`).
-  - Low-ping `Engine.ini` network tuning (`MaxClientRate=100000`, `NetServerMaxTickRate=30`, `LanServerMaxTickRate=35`).
+  - The **only `.bat` file in the root folder** — double-click it to immediately launch the local Web Server Manager (`http://localhost:8787/`).
+  - On a fresh clone (or whenever prerequisites are missing), a **3-Stage Onboarding Flow** guides you automatically:
+    1. **Prerequisites Checklist** — live-watches Disk Space, SteamCMD, ARK Dedicated Server files (`376030`), and Windows Firewall rules (1-click install / UAC button + optional skip).
+    2. **First Server Welcome Screen** — create from scratch, import from your Cloud Storage (auto-saves link into **Backups**), or import a local exported `.zip`.
+    3. **Optional Guided Setup Tour** — non-blocking step-by-step bar walking through Server Settings, Mods, Network, Backups, and Dashboard.
+  - Optional CLI shortcuts: `ARK-Manager.bat start` (boot server + open UI), `update` (update ARK), `backup` (create zip backup), `firewall` (add Windows Firewall rules).
+- **Local Admin Server Manager (`http://localhost:8787/`) — 7 Focused Tabs:**
+  - **Dashboard & Controls:** Start, stop, safe-save, restart, live resource usage, live chat, save history, and a dynamic **Player Connection** card driven by your active Network Mode.
+  - **Players & Console (3 Sub-Tabs: Players | RCON | Live Logs):** Online player management + ban/whitelist/admin lists, live RCON command console, and auto-refreshing `ShooterGame.log` viewer in one place.
+  - **Server Settings (5-Tab Hybrid + Per-Tab Presets + Visual ↔ Raw):** Five focused sub-tabs (`General & Profile`, `Launch Options`, `GameUserSettings.ini`, `Game.ini`, `Engine.ini`) with collapsible category sections inside each tab, dedicated **Quick Presets** per tab, search, and 2-way Visual ↔ Raw syncing.
+  - **Mods Manager (with Quick Mod Presets):** Starts completely empty on fresh install; add/reorder any Steam Workshop Mod ID/URL with live-fetched titles, or apply 1-click presets (including the original Caballus + 8 QoL pack, QoL Only, QoL Lite, and Clear All).
+  - **Backups (Local / Both / Cloud Radio Mode):** Choose **Local Only**, **Both (Local + Cloud)**, or **Cloud Only** (uploads `.zip` and deletes local copy only after verified upload) per profile, with plug-and-play BYO S3/WebDAV storage.
+  - **Network & Connection (Mode-Adaptive + Live Port-Forward Check):** Default `Auto-Detect` (`Public IP` → `VPN` → `LAN`) or choose `Public IP (Port Forwarded)`, `VPN` (`Tailscale`, `ZeroTier`, `Radmin VPN`, `Hamachi`, `Custom`), or `LAN` — with per-mode auto-verification (including a **live Steam Master Server check** in Public IP mode to verify external port forwarding), router port-forwarding guide, ICMP ping, and Tailscale peers/ping shown only when Tailscale is active.
+  - **Updates & Health:** Automated Steam/mod update checks, crash auto-restart watchdog, and **ArkManager UI GitHub Self-Update** (auto-checks `GuLp-St/ArkManager` hourly and lets you update & restart **only the Manager UI** in one click while running ARK servers stay online untouched).
+- **Multi-Server / Multi-Profile Manager:**
+  - Create or download multiple **self-contained Server Profiles** under `profiles/<id>/` — each profile owns its own world save, backups, `config.bat`, `launch-options.json`, all INIs, player lists, backup schedule, crash watchdog, Vercel Portal sync, and cloud auto-sync toggle.
+  - Shares the single ~30 GB `server/` install across all profiles via lightweight **Windows NTFS Junctions & Hardlinks** (~200 MB per extra profile, 100% isolated INIs/saves/logs).
+  - Sticky **Top Live Server Bar** + **Profile Switcher Dropdown** lets you run multiple servers simultaneously (auto-assigned non-overlapping ports + conflict checks) and switch between them instantly.
+  - **1-Click Cross-ARK Cluster:** Enable in **Server Settings → Profile Identity & Cross-ARK Cluster** to share `<RootDir>\clusters\` between matching profiles.
+- **Clean Vanilla Starter Templates (`templates/WindowsServer/`):**
+  - Fresh installs start on `TheIsland` with **zero hardcoded mods** and clean vanilla `GameUserSettings.ini`, `Game.ini`, and `Engine.ini` templates.
+  - Switch rates/tuning in one click using each **Server Settings** sub-tab's **Quick Presets** (and load optional mod packs from **Mods Manager → Quick Mod Presets**).
+- *(Note: The **Interactive Heatmap**, **Dododex Calculator**, and **Resource Codex** remain exclusively in the player-facing `vercel-portal/` companion site.)*
 - **Cloud Player Companion Portal (`vercel-portal/`)**
   - Multi-server, read-only public companion site powered by Vercel Serverless Functions + Private Vercel Blob.
   - Players pick any online synced server and unlock it using the **same in-game server password** (never exposes admin passwords or RCON).
@@ -145,10 +151,28 @@ your ISP uses **CGNAT** (or double-NAT). Use Option 2 below instead.
 
 ---
 
-## 7. Safe Shutdown & Backups
+## 7. Safe Shutdown, Backups & Plug-and-Play Cloud Storage
 
 - In-game (as admin): `enablecheats <ADMIN_PASSWORD>` then `cheat saveworld`.
 - In the Manager UI: click **Save & Stop** (or press **`Ctrl+C`** in the server console).
 - Save files live in `server\ShooterGame\Saved\SavedArks\`.
-- Automatic `.zip` backups run every **2 hours** (keeping the latest **12**, only while running) via `backup-now.ps1` and Windows Task Scheduler (`ARK Server Auto-Backup`).
+- Automatic `.zip` backups run every **2 hours** (keeping the latest **12**, only while running) via `backup-now.ps1` and Windows Task Scheduler (`ARK Server Auto-Backup`). Each zip includes `SavedArks/`, `WindowsServer/` INIs, `config.bat`, and `launch-options.json`.
 - To update the server, stop it first and run `install-or-update.bat`.
+
+### Supported BYO Cloud Storage Providers (`Backups & Cloud` tab)
+Plug in your own storage with a 1-line **Connection Link + Secret** (credentials stay local in gitignored `manager/cloud-storage.json`):
+- **S3-Compatible (AWS Signature V4):** **Cloudflare R2** *(Recommended — 10 GB free, \$0 egress)*, Backblaze B2 *(10 GB free)*, AWS S3, Wasabi, DigitalOcean Spaces, MinIO / self-hosted S3, or any custom S3 endpoint.
+  - Format: `s3://<ACCESS_KEY>:<SECRET_KEY>@<ENDPOINT_HOST>/<BUCKET>?region=auto`
+- **WebDAV (HTTP Basic Auth):** Nextcloud, ownCloud, Synology / QNAP NAS, Hetzner Storage Box, Koofr, pCloud, or any WebDAV URL.
+  - Format: `webdavs://<USER>:<APP_PASSWORD>@<HOST>/<PATH>`
+
+### What is inside each Profile? (and Auto-Sync)
+- **Inside each Profile** (`profiles/<profileId>/` — synced to Cloud as `profile-bundle.zip` + `backups/*.zip`):
+  - World save (`SavedArks/`) & full backup `.zip` files
+  - `config.bat`, `launch-options.json`, mods, and all INIs (`GameUserSettings.ini`, `Game.ini`, `Engine.ini`)
+  - Player lists (`BanList.txt`, `PlayersExclusiveJoinList.txt`, `AllowedCheaterAccountIDs.txt`)
+  - Per-profile Manager settings (auto-backup schedule, crash watchdog, Vercel Player Portal sync, cloud auto-sync & retention, Cross-ARK Cluster toggle)
+- **Global to this PC** (NOT inside profiles):
+  - Shared `server/` & `steamcmd/` install, `manager/cloud-storage.json` connection link/secret, and `manager/manager-state.json` active profile selection.
+- **Autosave vs. Full Backup:** ARK's 15-min autosave overwrites `<MapName>.ark` on disk; ArkManager's **Auto-Sync** uploads **full `.zip` backups** and **profile config bundles** — **excluding** ARK's 15-min autosaves.
+- **Fresh PC Setup:** Connect your storage link in **Backups & Cloud**, pick any cloud profile from the dropdown or table, and click **Download to PC** — it downloads configs + backup, links the shared `server/`, auto-resolves port conflicts, and switches to it immediately.

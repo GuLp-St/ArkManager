@@ -141,100 +141,249 @@ if (-not ("ArkRconClient" -as [type])) {
 }
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RootDir    = Split-Path -Parent $ScriptDir
+$RootDir = Split-Path -Parent $ScriptDir
 $ScriptsDir = Join-Path $RootDir "scripts"
-$ConfigBat  = Join-Path $ScriptsDir "config.bat"
-$StartBat   = Join-Path $ScriptsDir "start-server.bat"
-$UpdateBat  = Join-Path $ScriptsDir "install-or-update.bat"
+$ConfigBat = Join-Path $ScriptsDir "config.bat"
+$StartBat = Join-Path $ScriptsDir "start-server.bat"
+$LaunchScript = Join-Path $ScriptsDir "launch-server.ps1"
+$LaunchJsonPath = Join-Path $ScriptsDir "launch-options.json"
+$LaunchExamplePath = Join-Path $ScriptsDir "launch-options.example.json"
+$ProfilesScript = Join-Path $ScriptsDir "profiles.ps1"
+if (Test-Path $ProfilesScript) {
+    . $ProfilesScript
+}
+$CloudStorageScript = Join-Path $ScriptsDir "cloud-storage.ps1"
+if (Test-Path $CloudStorageScript) {
+    . $CloudStorageScript
+}
+$UpdateBat = Join-Path $ScriptsDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
+$ArkIniSchemaJs = Join-Path $ScriptDir "ark-ini-schema.js"
 $CaballusMapImg = Join-Path $ScriptDir "caballus-map.jpg"
 $CaballusMapDataJs = Join-Path $ScriptDir "caballus-map-data.js"
 $IconPng = Join-Path $ScriptDir "icon.png"
 $FaviconIco = Join-Path $ScriptDir "favicon.ico"
 $MapsDir = Join-Path $ScriptDir "maps"
 $ServerDir = Join-Path $RootDir "server"
-$BinDir    = Join-Path $ServerDir "ShooterGame\Binaries\Win64"
-$SavedDir  = Join-Path $ServerDir "ShooterGame\Saved"
+$BinDir = Join-Path $ServerDir "ShooterGame\Binaries\Win64"
+$SavedDir = Join-Path $ServerDir "ShooterGame\Saved"
 $ConfigDir = Join-Path $SavedDir "Config\WindowsServer"
-$GusPath   = Join-Path $ConfigDir "GameUserSettings.ini"
-$GamePath  = Join-Path $ConfigDir "Game.ini"
+$GusPath = Join-Path $ConfigDir "GameUserSettings.ini"
+$GamePath = Join-Path $ConfigDir "Game.ini"
 $EnginePath = Join-Path $ConfigDir "Engine.ini"
-$LogsDir   = Join-Path $SavedDir "Logs"
-$SavesDir  = Join-Path $SavedDir "SavedArks"
-$ModsDir   = Join-Path $ServerDir "ShooterGame\Content\Mods"
+$LogsDir = Join-Path $SavedDir "Logs"
+$SavesDir = Join-Path $SavedDir "SavedArks"
+$ModsDir = Join-Path $ServerDir "ShooterGame\Content\Mods"
 $ManifestPath = Join-Path $ServerDir "steamapps\appmanifest_376030.acf"
 $BanListSaved = Join-Path $SavedDir "BanList.txt"
-$BanListBin   = Join-Path $BinDir "BanList.txt"
+$BanListBin = Join-Path $BinDir "BanList.txt"
 $WhitelistPath = Join-Path $BinDir "PlayersExclusiveJoinList.txt"
 $AdminListPath = Join-Path $BinDir "AllowedCheaterAccountIDs.txt"
 $BackupDir = Join-Path $RootDir "backups"
 $BackupScript = Join-Path $ScriptsDir "backup-now.ps1"
 $BackupSettingsPath = Join-Path $ScriptDir "backup-settings.json"
-$AutoSettingsPath   = Join-Path $ScriptDir "automation-settings.json"
-$PortalSyncPath     = Join-Path $ScriptDir "portal-sync.json"
-$UpdateCachePath    = Join-Path $ScriptDir "last-update-check.json"
+$AutoSettingsPath = Join-Path $ScriptDir "automation-settings.json"
+$PortalSyncPath = Join-Path $ScriptDir "portal-sync.json"
+$UpdateCachePath = Join-Path $ScriptDir "last-update-check.json"
+$UpdateManagerScript = Join-Path $ScriptsDir "update-manager.ps1"
+$ManagerUpdateCachePath = Join-Path $ScriptDir "manager-update-cache.json"
+$LastSelfUpdatePath = Join-Path $ScriptDir "last-self-update.json"
+$ManagerVersionPath = Join-Path $ScriptDir "version.json"
 $BackupTaskName = "ARK Server Auto-Backup"
-$TailscaleExe   = "C:\Program Files\Tailscale\tailscale.exe"
+$TailscaleExe = "C:\Program Files\Tailscale\tailscale.exe"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-$KnownMods = @{
-    "1679826889" = "Caballus Custom Map"
-    "731604991"  = "Structures Plus (S+)"
-    "1609138312" = "Dino Storage v2"
-    "1404697612" = "Awesome SpyGlass!"
-    "1967741708" = "Lethals Reusables"
-    "1428596566" = "Auto Engrams!"
-    "2859999627" = "Player finder (Tribe Nametags)"
-    "566885854"  = "Death Helper (Corpse Beacon)"
-    "761535755"  = "Ultra Stacks"
-    "889745138"  = "Awesome Teleporters!"
-    "751991809"  = "Death Recovery Mod (v1.13)"
-    "821530042"  = "Upgrade Station v1.8i"
-    "1295978823" = "Simple Spawners"
+$KnownMods = @{}
+$script:SteamModTitleCache = @{}
+
+function Resolve-ModTitles {
+    param([string[]]$ModIds)
+    $cleanIds = @($ModIds | Where-Object { $_ -match '^\d+$' } | Select-Object -Unique)
+    $missing = @($cleanIds | Where-Object { -not $script:SteamModTitleCache.ContainsKey($_) })
+    if ($missing.Count -gt 0) {
+        try {
+            $parts = [System.Collections.Generic.List[string]]::new()
+            $parts.Add("itemcount=" + $missing.Count)
+            for ($i = 0; $i -lt $missing.Count; $i++) {
+                $parts.Add("publishedfileids[$i]=" + $missing[$i])
+            }
+            $resp = Invoke-RestMethod -Uri "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/" -Method POST -Body ($parts -join "&") -ContentType "application/x-www-form-urlencoded" -TimeoutSec 5
+            if ($resp.response -and $resp.response.publishedfiledetails) {
+                foreach ($it in $resp.response.publishedfiledetails) {
+                    $pidStr = [string]$it.publishedfileid
+                    if ($it.title) { $script:SteamModTitleCache[$pidStr] = [string]$it.title }
+                }
+            }
+        }
+        catch { }
+    }
+    $out = @{}
+    foreach ($id in $cleanIds) {
+        if ($script:SteamModTitleCache.ContainsKey($id)) { $out[$id] = $script:SteamModTitleCache[$id] }
+        else { $out[$id] = "Workshop Mod $id" }
+    }
+    return $out
 }
 
 $GusRateKeys = @(
-    "DifficultyOffset","OverrideOfficialDifficulty","ServerPVE","AllowFlyerCarryPvE",
-    "AllowAnyoneBabyImprintCuddle","AllowCaveBuildingPvE","PvEAllowStructuresAtSupplyDrops",
-    "AllowRaidDinoFeeding","AllowThirdPersonPlayer","ShowMapPlayerLocation","ServerCrosshair",
-    "ShowFloatingDamageText","AllowHitMarkers","AlwaysAllowStructurePickup",
-    "DisableStructureDecayPvE","DisableDinoDecayPvE","AllowUnlimitedRespecs",
-    "bAllowFlyerSpeedLeveling","XPMultiplier","HarvestAmountMultiplier","TamingSpeedMultiplier",
-    "DayCycleSpeedScale","NightTimeSpeedScale","PlayerCharacterFoodDrainMultiplier",
-    "PlayerCharacterWaterDrainMultiplier","GlobalSpoilingTimeMultiplier",
-    "GlobalItemDecompositionTimeMultiplier","GlobalCorpseDecompositionTimeMultiplier",
-    "SupplyCrateLootQualityMultiplier","FishingLootQualityMultiplier",
-    "ResourcesRespawnPeriodMultiplier","AutoSavePeriodMinutes"
+    "DifficultyOffset", "OverrideOfficialDifficulty", "ServerPVE", "AllowFlyerCarryPvE",
+    "AllowAnyoneBabyImprintCuddle", "AllowCaveBuildingPvE", "PvEAllowStructuresAtSupplyDrops",
+    "AllowRaidDinoFeeding", "AllowThirdPersonPlayer", "ShowMapPlayerLocation", "ServerCrosshair",
+    "ShowFloatingDamageText", "AllowHitMarkers", "AlwaysAllowStructurePickup",
+    "DisableStructureDecayPvE", "DisableDinoDecayPvE", "AllowUnlimitedRespecs",
+    "bAllowFlyerSpeedLeveling", "XPMultiplier", "HarvestAmountMultiplier", "TamingSpeedMultiplier",
+    "DayCycleSpeedScale", "NightTimeSpeedScale", "PlayerCharacterFoodDrainMultiplier",
+    "PlayerCharacterWaterDrainMultiplier", "GlobalSpoilingTimeMultiplier",
+    "GlobalItemDecompositionTimeMultiplier", "GlobalCorpseDecompositionTimeMultiplier",
+    "SupplyCrateLootQualityMultiplier", "FishingLootQualityMultiplier",
+    "ResourcesRespawnPeriodMultiplier", "AutoSavePeriodMinutes"
 )
 
 $GameRateKeys = @(
-    "MatingIntervalMultiplier","MatingSpeedMultiplier","EggHatchSpeedMultiplier",
-    "BabyMatureSpeedMultiplier","BabyCuddleIntervalMultiplier","BabyImprintAmountMultiplier",
-    "BabyFoodConsumptionSpeedMultiplier","LayEggIntervalMultiplier","CropGrowthSpeedMultiplier",
-    "PerLevelStatsMultiplier_Player[7]","PerLevelStatsMultiplier_Player[11]",
-    "PerLevelStatsMultiplier_DinoTamed[7]","bDisableStructurePlacementCollision","bAllowUnlimitedRespecs","bUseCorpseLocator",
-    "ResourceNoReplenishRadiusStructures","ResourceNoReplenishRadiusPlayers"
+    "MatingIntervalMultiplier", "MatingSpeedMultiplier", "EggHatchSpeedMultiplier",
+    "BabyMatureSpeedMultiplier", "BabyCuddleIntervalMultiplier", "BabyImprintAmountMultiplier",
+    "BabyFoodConsumptionSpeedMultiplier", "LayEggIntervalMultiplier", "CropGrowthSpeedMultiplier",
+    "PerLevelStatsMultiplier_Player[7]", "PerLevelStatsMultiplier_Player[11]",
+    "PerLevelStatsMultiplier_DinoTamed[7]", "bDisableStructurePlacementCollision", "bAllowUnlimitedRespecs", "bUseCorpseLocator",
+    "ResourceNoReplenishRadiusStructures", "ResourceNoReplenishRadiusPlayers"
 )
 
 $ConfigKeys = @(
-    "SESSION_NAME","MAP_NAME","MAP_MOD_ID","MOD_IDS","MOD_COLLECTION_ID","SERVER_PASSWORD","ADMIN_PASSWORD",
-    "MAX_PLAYERS","GAME_PORT","QUERY_PORT","ENABLE_RCON","RCON_PORT","USE_BATTLEYE","STEAM_BRANCH"
+    "SESSION_NAME", "MAP_NAME", "MAP_MOD_ID", "MOD_IDS", "MOD_COLLECTION_ID", "SERVER_PASSWORD", "ADMIN_PASSWORD",
+    "MAX_PLAYERS", "GAME_PORT", "QUERY_PORT", "ENABLE_RCON", "RCON_PORT", "USE_BATTLEYE", "STEAM_BRANCH"
 )
 
-# Runtime state for caching & watchdog
-$script:ChatHistory = [System.Collections.Generic.List[object]]::new()
-$script:WasServerRunning = ($null -ne (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue))
-$script:IntentionalStop  = $false
+# Runtime state per profile (keyed by profileId)
+$script:CurrentProfileId = ""
+$script:ChatHistoryByProfile = @{}
+$script:WasRunningByProfile = @{}
+$script:IntentionalStopByProfile = @{}
+$script:LastPortalSyncAttemptByProfile = @{}
+$script:LastPortalSyncAtByProfile = @{}
+$script:LastPortalSyncStatusByProfile = @{}
+$script:LastPortalSyncErrorByProfile = @{}
+$script:LastPlayerCountAtByProfile = @{}
+$script:CachedPlayerCountByProfile = @{}
 $script:LastWatchdogCheck = (Get-Date).AddMinutes(-5)
-$script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
-$script:LastPortalSyncAt = $null
-$script:LastPortalSyncStatus = "idle"
-$script:LastPortalSyncError = $null
-$script:LastPlayerCountAt = (Get-Date).AddMinutes(-5)
-$script:CachedPlayerCount = 0
 $script:CachedPublicIp = $null
 $script:CachedPublicIpAt = (Get-Date).AddHours(-2)
+
+function Set-ActiveProfileContext {
+    param([string]$ProfileId)
+    $fallbackId = Get-ActiveProfileId -RootDir $RootDir
+    $id = if ([string]::IsNullOrWhiteSpace($ProfileId)) { $fallbackId } else { Sanitize-ProfileId -Value $ProfileId -Fallback $fallbackId }
+    if ([string]::IsNullOrWhiteSpace($id)) {
+        $script:CurrentProfileId = ""
+        return $null
+    }
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $id
+    $script:CurrentProfileId = $p.ProfileId
+    $script:ConfigBat = $p.ConfigBat
+    $script:LaunchJsonPath = $p.LaunchJson
+    $script:BinDir = $p.BinDir
+    $script:SavedDir = $p.SavedDir
+    $script:ConfigDir = $p.ConfigDir
+    $script:GusPath = $p.GusPath
+    $script:GamePath = $p.GamePath
+    $script:EnginePath = $p.EnginePath
+    $script:LogsDir = $p.LogsDir
+    $script:SavesDir = $p.SavesDir
+    $script:BanListSaved = $p.BanListSaved
+    $script:BanListBin = $p.BanListBin
+    $script:WhitelistPath = $p.WhitelistPath
+    $script:AdminListPath = $p.AdminListPath
+    $script:BackupDir = $p.BackupsDir
+    $script:BackupSettingsPath = $p.BackupSettings
+    $script:AutoSettingsPath = $p.AutoSettings
+    $script:PortalSyncPath = $p.PortalSync
+    $script:UpdateCachePath = $p.UpdateCache
+    $script:BackupTaskName = "ARK Server Auto-Backup - " + $p.ProfileId
+    if (-not $script:ChatHistoryByProfile.ContainsKey($p.ProfileId)) {
+        $script:ChatHistoryByProfile[$p.ProfileId] = [System.Collections.Generic.List[object]]::new()
+    }
+    if (-not $script:WasRunningByProfile.ContainsKey($p.ProfileId)) {
+        $script:WasRunningByProfile[$p.ProfileId] = ($null -ne (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $p.ProfileId))
+    }
+    if (-not $script:IntentionalStopByProfile.ContainsKey($p.ProfileId)) { $script:IntentionalStopByProfile[$p.ProfileId] = $false }
+    if (-not $script:LastPortalSyncAttemptByProfile.ContainsKey($p.ProfileId)) { $script:LastPortalSyncAttemptByProfile[$p.ProfileId] = (Get-Date).AddMinutes(-5) }
+    if (-not $script:LastPortalSyncStatusByProfile.ContainsKey($p.ProfileId)) { $script:LastPortalSyncStatusByProfile[$p.ProfileId] = "idle" }
+    if (-not $script:LastPlayerCountAtByProfile.ContainsKey($p.ProfileId)) { $script:LastPlayerCountAtByProfile[$p.ProfileId] = (Get-Date).AddMinutes(-5) }
+    if (-not $script:CachedPlayerCountByProfile.ContainsKey($p.ProfileId)) { $script:CachedPlayerCountByProfile[$p.ProfileId] = 0 }
+    return $p
+}
+
+function Get-CurrentServerProc {
+    param([string]$ProfileId = "")
+    $target = if ([string]::IsNullOrWhiteSpace($ProfileId)) { $script:CurrentProfileId } else { $ProfileId }
+    return (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $target)
+}
+
+function Get-ProfileChatList {
+    param([string]$ProfileId = "")
+    $target = if ([string]::IsNullOrWhiteSpace($ProfileId)) { $script:CurrentProfileId } else { $ProfileId }
+    if (-not $script:ChatHistoryByProfile.ContainsKey($target)) {
+        $script:ChatHistoryByProfile[$target] = [System.Collections.Generic.List[object]]::new()
+    }
+    return $script:ChatHistoryByProfile[$target]
+}
+
+function Get-AllProfilesSummary {
+    $savedCtx = $script:CurrentProfileId
+    $list = [System.Collections.Generic.List[object]]::new()
+    $totalRunning = 0
+    $totalRamMB = 0
+    foreach ($profId in @(Get-LocalProfileIds -RootDir $RootDir)) {
+        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+        $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $profId
+        $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+        $proc = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $profId
+        $running = ($null -ne $proc)
+        $ramMB = 0; $srvPid = $null; $uptime = $null
+        if ($running) {
+            $totalRunning++
+            $srvPid = $proc.Id
+            $ramMB = [math]::Round($proc.WorkingSet64 / 1MB, 0)
+            $totalRamMB += $ramMB
+            try {
+                $ts = (Get-Date) - $proc.StartTime
+                $uptime = "{0}h {1}m" -f ([int][math]::Floor($ts.TotalHours)), $ts.Minutes
+            }
+            catch { }
+        }
+        $pCount = if ($running -and $script:CachedPlayerCountByProfile.ContainsKey($profId)) { [int]$script:CachedPlayerCountByProfile[$profId] } else { 0 }
+        $list.Add(@{
+                profileId      = $profId
+                displayName    = $meta.displayName
+                sessionName    = if ($cfg["SESSION_NAME"]) { $cfg["SESSION_NAME"] } else { $meta.displayName }
+                mapName        = if ($cfg["MAP_NAME"]) { $cfg["MAP_NAME"] } else { "Unknown" }
+                mapModId       = (Sanitize-ModId $cfg["MAP_MOD_ID"])
+                maxPlayers     = if ($cfg["MAX_PLAYERS"] -match '^\d+$') { [int]$cfg["MAX_PLAYERS"] } else { 20 }
+                gamePort       = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
+                queryPort      = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
+                rconPort       = if ($cfg["RCON_PORT"]) { $cfg["RCON_PORT"] } else { "27020" }
+                running        = $running
+                pid            = $srvPid
+                ramMB          = $ramMB
+                uptime         = $uptime
+                playersOnline  = $pCount
+                cloudAutoSync  = [bool]$meta.cloudAutoSync
+                cloudKeepCount = [int]$meta.cloudKeepCount
+                clusterEnabled = [bool]$meta.clusterEnabled
+                clusterId      = [string]$meta.clusterId
+            })
+    }
+    if ($savedCtx) { [void](Set-ActiveProfileContext -ProfileId $savedCtx) }
+    return @{
+        profiles          = @($list)
+        totalRunningCount = $totalRunning
+        totalRunningRamMB = $totalRamMB
+    }
+}
+
+# Ensure initial profile exists and load it into context
+[void](Initialize-ProfilesIfNeeded -RootDir $RootDir)
+[void](Set-ActiveProfileContext -ProfileId (Get-ActiveProfileId -RootDir $RootDir))
 
 function Write-TextNoBom {
     param([string]$Path, [string]$Content)
@@ -381,7 +530,8 @@ function Set-IniKeyInSection {
                 $insertAt++
             }
         }
-    } else {
+    }
+    else {
         if ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -ne "") { $lines.Add("") }
         $lines.Add("[" + $Section + "]")
         foreach ($k in $KeyValues.Keys) { $lines.Add($k + "=" + ([string]$KeyValues[$k])) }
@@ -432,7 +582,8 @@ function Set-ModInstallerSection {
             if ($id -match '^\d+$') { $lines.Insert($insertAt, "ModIDS=" + $id); $insertAt++ }
         }
         if ($insertAt -lt $lines.Count) { $lines.Insert($insertAt, "") }
-    } else {
+    }
+    else {
         if ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -ne "") { $lines.Add("") }
         $lines.Add("[ModInstaller]")
         foreach ($id in $Ids) {
@@ -469,7 +620,7 @@ function Get-AllConfiguredModIds {
 
 function Get-OnlinePlayersViaRcon {
     param([hashtable]$Cfg)
-    $proc = Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue
+    $proc = Get-CurrentServerProc
     if (-not $proc -or $Cfg["ENABLE_RCON"] -ine "true") {
         return @{ rconOnline = $false; players = @() }
     }
@@ -480,15 +631,16 @@ function Get-OnlinePlayersViaRcon {
             if ($line -match '^\s*(\d+)\.\s*(.+?),\s*(\d{17})\s*$') {
                 $sid = $Matches[3]
                 $list.Add(@{
-                    index = [int]$Matches[1]
-                    name = $Matches[2].Trim()
-                    steamId = $sid
-                    profileUrl = "https://steamcommunity.com/profiles/$sid"
-                })
+                        index      = [int]$Matches[1]
+                        name       = $Matches[2].Trim()
+                        steamId    = $sid
+                        profileUrl = "https://steamcommunity.com/profiles/$sid"
+                    })
             }
         }
         return @{ rconOnline = $true; players = @($list) }
-    } catch {
+    }
+    catch {
         return @{ rconOnline = $false; players = @(); error = $_.Exception.Message }
     }
 }
@@ -503,7 +655,8 @@ function Read-BackupSettings {
         if ($null -ne $obj.intervalHours) { $defaults.intervalHours = [int]$obj.intervalHours }
         if ($null -ne $obj.keepCount) { $defaults.keepCount = [int]$obj.keepCount }
         if ($null -ne $obj.onlyIfRunning) { $defaults.onlyIfRunning = [bool]$obj.onlyIfRunning }
-    } catch { }
+    }
+    catch { }
     return $defaults
 }
 
@@ -520,7 +673,8 @@ function Read-AutoSettings {
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.autoCheckUpdatesHours) { $defaults.autoCheckUpdatesHours = [int]$obj.autoCheckUpdatesHours }
         if ($null -ne $obj.crashAutoRestart) { $defaults.crashAutoRestart = [bool]$obj.crashAutoRestart }
-    } catch { }
+    }
+    catch { }
     return $defaults
 }
 
@@ -535,7 +689,8 @@ function New-RandomHex {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try {
         $rng.GetBytes($bytes)
-    } finally {
+    }
+    finally {
         $rng.Dispose()
     }
     return (($bytes | ForEach-Object { $_.ToString("x2") }) -join "")
@@ -553,11 +708,12 @@ function Read-PortalSyncSettings {
             if ($null -ne $obj.portalUrl) { $defaults.portalUrl = [string]$obj.portalUrl }
             if ($null -ne $obj.syncSecret) { $defaults.syncSecret = [string]$obj.syncSecret }
             if ($null -ne $obj.serverId) { $defaults.serverId = [string]$obj.serverId }
-            if ($null -ne $obj.connectionMode -and @("auto","tailscale","public","lan","custom") -contains ([string]$obj.connectionMode).ToLower()) {
+            if ($null -ne $obj.connectionMode -and @("auto", "tailscale", "public", "lan", "custom") -contains ([string]$obj.connectionMode).ToLower()) {
                 $defaults.connectionMode = ([string]$obj.connectionMode).ToLower()
             }
             if ($null -ne $obj.customJoinIp) { $defaults.customJoinIp = ([string]$obj.customJoinIp).Trim() }
-        } catch { }
+        }
+        catch { }
     }
     $changed = $false
     if ([string]::IsNullOrWhiteSpace($defaults.portalUrl)) {
@@ -595,7 +751,8 @@ function Get-Sha256Hex {
         $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Text)
         $hash = $sha.ComputeHash($bytes)
         return (($hash | ForEach-Object { $_.ToString("x2") }) -join "")
-    } finally {
+    }
+    finally {
         $sha.Dispose()
     }
 }
@@ -616,23 +773,23 @@ function Get-HeatmapRulesFromGameIni {
                 $bp = $em.Groups[3].Value
                 $pct = if ($limits.ContainsKey($bp)) { $limits[$bp] } else { 0.0 }
                 $customSpawns.Add(@{
-                    container = $container
-                    entryName = $em.Groups[1].Value
-                    creatureBp = $bp
-                    entryWeight = [double]$em.Groups[2].Value
-                    maxPct = $pct
-                })
+                        container   = $container
+                        entryName   = $em.Groups[1].Value
+                        creatureBp  = $bp
+                        entryWeight = [double]$em.Groups[2].Value
+                        maxPct      = $pct
+                    })
             }
         }
         if ($trim -match '^ConfigOverrideSupplyCrateItems=' -and $trim -match 'SupplyCrateClassString="([^"]+)"') {
             $dropComp = $Matches[1]
             foreach ($im in [regex]::Matches($trim, 'ItemClassStrings=\("([^"]+)"\),ItemsWeights=\([0-9.]+\),MinQuantity=([0-9.]+),MaxQuantity=([0-9.]+)')) {
                 $customDrops.Add(@{
-                    dropComponent = $dropComp
-                    itemClass = $im.Groups[1].Value
-                    minQty = [double]$im.Groups[2].Value
-                    maxQty = [double]$im.Groups[3].Value
-                })
+                        dropComponent = $dropComp
+                        itemClass     = $im.Groups[1].Value
+                        minQty        = [double]$im.Groups[2].Value
+                        maxQty        = [double]$im.Groups[3].Value
+                    })
             }
         }
     }
@@ -642,7 +799,7 @@ function Get-HeatmapRulesFromGameIni {
 function Build-PortalSnapshot {
     param([string]$ServerId)
     $cfg = Read-ConfigBat
-    $proc = Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $proc = Get-CurrentServerProc
     $gameOnline = ($null -ne $proc)
     $uptimeStr = $null
     $playerNames = @()
@@ -650,14 +807,26 @@ function Build-PortalSnapshot {
         try {
             $ts = (Get-Date) - $proc.StartTime
             $uptimeStr = "{0}h {1}m" -f ([int][math]::Floor($ts.TotalHours)), $ts.Minutes
-        } catch { }
+        }
+        catch { }
         $pr = Get-OnlinePlayersViaRcon -Cfg $cfg
         if ($pr.rconOnline) {
             $playerNames = @($pr.players | ForEach-Object { [string]$_.name })
         }
     }
     $psCfg = Read-PortalSyncSettings
-    $conn = Get-BestHostConnection -Mode $psCfg.connectionMode -CustomIp $psCfg.customJoinIp
+    if ($psCfg.connectionMode -eq "auto") {
+        $nd = Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId
+        $conn = @{
+            type  = $nd.resolved.effectiveMode
+            label = $nd.resolved.label
+            ip    = $nd.resolved.joinIp
+            note  = $nd.resolved.note
+        }
+    }
+    else {
+        $conn = Get-BestHostConnection -Mode $psCfg.connectionMode -CustomIp $psCfg.customJoinIp
+    }
     $qPort = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
     $gPort = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
     $joinHost = if ($conn.ip) { "$($conn.ip):$qPort" } else { "" }
@@ -666,70 +835,78 @@ function Build-PortalSnapshot {
     $pwHash = if ($hasPw) { Get-Sha256Hex -Text $cfg["SERVER_PASSWORD"] } else { "" }
 
     $modIds = Get-AllConfiguredModIds -Cfg $cfg
+    $titleMap = Resolve-ModTitles -ModIds $modIds
     $mods = [System.Collections.Generic.List[object]]::new()
     foreach ($id in $modIds) {
-        $name = if ($KnownMods.ContainsKey($id)) { $KnownMods[$id] } else { "Workshop Mod $id" }
+        $name = if ($titleMap.ContainsKey($id)) { $titleMap[$id] } else { "Workshop Mod $id" }
         $mods.Add(@{ id = $id; name = $name; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$id" })
     }
 
     $rates = @{}
-    foreach ($k in @("XPMultiplier","HarvestAmountMultiplier","TamingSpeedMultiplier","OverrideOfficialDifficulty","DayCycleSpeedScale","NightTimeSpeedScale","DisablePvEGamma","ServerPVE")) {
+    foreach ($k in @("XPMultiplier", "HarvestAmountMultiplier", "TamingSpeedMultiplier", "OverrideOfficialDifficulty", "DayCycleSpeedScale", "NightTimeSpeedScale", "DisablePvEGamma", "ServerPVE")) {
         $v = Get-IniKeyInSection -Path $GusPath -Section "ServerSettings" -Key $k
         if ($null -ne $v) { $rates[$k] = $v }
     }
-    foreach ($k in @("EggHatchSpeedMultiplier","BabyMatureSpeedMultiplier","MatingIntervalMultiplier")) {
+    foreach ($k in @("EggHatchSpeedMultiplier", "BabyMatureSpeedMultiplier", "MatingIntervalMultiplier")) {
         $v = Get-IniKeyInSection -Path $GamePath -Section "/script/shootergame.shootergamemode" -Key $k
         if ($null -ne $v) { $rates[$k] = $v }
     }
 
     $hm = Get-HeatmapRulesFromGameIni
+    $profMeta = Read-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId
+    $clusterEnabled = [bool]$profMeta.clusterEnabled
+    $clusterId = if ($clusterEnabled -and $profMeta.clusterId) { [string]$profMeta.clusterId } else { "" }
     return @{
-        serverId = $ServerId
-        sessionName = $cfg["SESSION_NAME"]
-        mapName = $cfg["MAP_NAME"]
-        mapModId = (Sanitize-ModId $cfg["MAP_MOD_ID"])
-        gameOnline = $gameOnline
-        uptime = $uptimeStr
-        playersOnline = $playerNames.Count
-        maxPlayers = [int]($(if ($cfg["MAX_PLAYERS"] -match '^\d+$') { $cfg["MAX_PLAYERS"] } else { 20 }))
-        players = @($playerNames)
-        joinHost = $joinHost
-        gamePort = $gPort
-        queryPort = $qPort
+        serverId        = $ServerId
+        sessionName     = $cfg["SESSION_NAME"]
+        mapName         = $cfg["MAP_NAME"]
+        mapModId        = (Sanitize-ModId $cfg["MAP_MOD_ID"])
+        gameOnline      = $gameOnline
+        uptime          = $uptimeStr
+        playersOnline   = $playerNames.Count
+        maxPlayers      = [int]($(if ($cfg["MAX_PLAYERS"] -match '^\d+$') { $cfg["MAX_PLAYERS"] } else { 20 }))
+        players         = @($playerNames)
+        joinHost        = $joinHost
+        gamePort        = $gPort
+        queryPort       = $qPort
         steamConnectUrl = $steamUrl
-        connectionType = $conn.type
+        connectionType  = $conn.type
         connectionLabel = $conn.label
-        connectionNote = $conn.note
-        hasPassword = $hasPw
-        passwordHash = $pwHash
+        connectionNote  = $conn.note
+        clusterEnabled  = $clusterEnabled
+        clusterId       = $clusterId
+        hasPassword     = $hasPw
+        passwordHash    = $pwHash
         modCollectionId = (Sanitize-ModId $cfg["MOD_COLLECTION_ID"])
-        mods = @($mods)
-        rates = $rates
-        customSpawns = @($hm.customSpawns)
-        customDrops = @($hm.customDrops)
+        mods            = @($mods)
+        rates           = $rates
+        customSpawns    = @($hm.customSpawns)
+        customDrops     = @($hm.customDrops)
     }
 }
 
 function Invoke-PortalSync {
+    $id = $script:CurrentProfileId
     $ps = Read-PortalSyncSettings
     if ([string]::IsNullOrWhiteSpace($ps.portalUrl) -or [string]::IsNullOrWhiteSpace($ps.syncSecret)) {
-        $script:LastPortalSyncStatus = "unconfigured"
-        $script:LastPortalSyncError = "Portal URL or Sync Secret is blank."
-        return @{ ok = $false; error = $script:LastPortalSyncError }
+        $script:LastPortalSyncStatusByProfile[$id] = "unconfigured"
+        $script:LastPortalSyncErrorByProfile[$id] = "Portal URL or Sync Secret is blank."
+        return @{ ok = $false; error = $script:LastPortalSyncErrorByProfile[$id] }
     }
     try {
         $endpoint = ($ps.portalUrl.TrimEnd('/')) + "/api/sync"
         $snap = Build-PortalSnapshot -ServerId $ps.serverId
         $json = $snap | ConvertTo-Json -Depth 8 -Compress
         $resp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers @{ Authorization = ("Bearer " + $ps.syncSecret) } -ContentType "application/json; charset=utf-8" -Body $json -TimeoutSec 8
-        $script:LastPortalSyncAt = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
-        $script:LastPortalSyncStatus = "ok"
-        $script:LastPortalSyncError = $null
-        return @{ ok = $true; pushedAt = $script:LastPortalSyncAt; serverId = $ps.serverId; response = $resp }
-    } catch {
-        $script:LastPortalSyncStatus = "error"
-        $script:LastPortalSyncError = $_.Exception.Message
-        return @{ ok = $false; error = $script:LastPortalSyncError }
+        $script:LastPortalSyncAtByProfile[$id] = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+        $script:LastPortalSyncStatusByProfile[$id] = "ok"
+        $script:LastPortalSyncErrorByProfile[$id] = $null
+        return @{ ok = $true; pushedAt = $script:LastPortalSyncAtByProfile[$id]; serverId = $ps.serverId; response = $resp }
+    }
+    catch {
+        $script:LastPortalSyncStatusByProfile[$id] = "error"
+        $script:LastPortalSyncErrorByProfile[$id] = $_.Exception.Message
+        return @{ ok = $false; error = $script:LastPortalSyncErrorByProfile[$id] }
     }
 }
 
@@ -746,8 +923,8 @@ function Get-SaveHistory {
         if (Test-Path $mainArk) {
             $fi = Get-Item $mainArk
             $activeWorld = @{
-                name = $fi.Name
-                sizeMB = [math]::Round($fi.Length / 1MB, 2)
+                name      = $fi.Name
+                sizeMB    = [math]::Round($fi.Length / 1MB, 2)
                 updatedAt = $fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
             }
         }
@@ -755,16 +932,16 @@ function Get-SaveHistory {
         $tribesCount = @(Get-ChildItem -Path $SavesDir -Filter "*.arktribe" -File -ErrorAction SilentlyContinue).Count
 
         $snaps = @(Get-ChildItem -Path $SavesDir -File -ErrorAction SilentlyContinue | Where-Object {
-            ($_.Extension -eq ".bak") -or ($_.Extension -eq ".ark" -and $_.Name -ine ($mapName + ".ark"))
-        })
+                ($_.Extension -eq ".bak") -or ($_.Extension -eq ".ark" -and $_.Name -ine ($mapName + ".ark"))
+            })
         foreach ($sf in $snaps) {
             $events.Add([PSCustomObject]@{
-                type = "snapshot"
-                time = $sf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
-                sortKey = $sf.LastWriteTime.ToString("o")
-                label = $sf.Name
-                detail = ("{0:N2} MB (SavedArks)" -f ($sf.Length / 1MB))
-            })
+                    type    = "snapshot"
+                    time    = $sf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    sortKey = $sf.LastWriteTime.ToString("o")
+                    label   = $sf.Name
+                    detail  = ("{0:N2} MB (SavedArks)" -f ($sf.Length / 1MB))
+                })
         }
     }
 
@@ -775,19 +952,19 @@ function Get-SaveHistory {
         $zipCount = $zips.Count
         if ($zips.Count -gt 0) {
             $lastZip = @{
-                name = $zips[0].Name
-                sizeMB = [math]::Round($zips[0].Length / 1MB, 2)
+                name    = $zips[0].Name
+                sizeMB  = [math]::Round($zips[0].Length / 1MB, 2)
                 created = $zips[0].LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
             }
         }
         foreach ($zf in ($zips | Select-Object -First 15)) {
             $events.Add([PSCustomObject]@{
-                type = "zip_backup"
-                time = $zf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
-                sortKey = $zf.LastWriteTime.ToString("o")
-                label = $zf.Name
-                detail = ("{0:N2} MB (Full Backup)" -f ($zf.Length / 1MB))
-            })
+                    type    = "zip_backup"
+                    time    = $zf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    sortKey = $zf.LastWriteTime.ToString("o")
+                    label   = $zf.Name
+                    detail  = ("{0:N2} MB (Full Backup)" -f ($zf.Length / 1MB))
+                })
         }
     }
 
@@ -802,14 +979,15 @@ function Get-SaveHistory {
                     $loc = $utc.ToLocalTime()
                     $took = [double]$g[7].Value
                     $events.Add([PSCustomObject]@{
-                        type = "world_save"
-                        time = $loc.ToString("yyyy-MM-dd HH:mm:ss")
-                        sortKey = $loc.ToString("o")
-                        label = "World Save Complete"
-                        detail = ("Took {0:N2}s ({1})" -f $took, $lf.Name)
-                    })
+                            type    = "world_save"
+                            time    = $loc.ToString("yyyy-MM-dd HH:mm:ss")
+                            sortKey = $loc.ToString("o")
+                            label   = "World Save Complete"
+                            detail  = ("Took {0:N2}s ({1})" -f $took, $lf.Name)
+                        })
                 }
-            } catch { }
+            }
+            catch { }
         }
     }
 
@@ -818,19 +996,20 @@ function Get-SaveHistory {
     $lastWorldEv = $sorted | Where-Object { $_.type -eq "world_save" } | Select-Object -First 1
     if ($lastWorldEv) {
         $lastSaveTime = $lastWorldEv.time
-    } elseif ($activeWorld) {
+    }
+    elseif ($activeWorld) {
         $lastSaveTime = $activeWorld.updatedAt
     }
 
     return @{
-        ok = $true
-        activeWorld = $activeWorld
+        ok            = $true
+        activeWorld   = $activeWorld
         profilesCount = $profilesCount
-        tribesCount = $tribesCount
-        zipCount = $zipCount
-        lastZip = $lastZip
-        lastSaveTime = $lastSaveTime
-        events = @($sorted)
+        tribesCount   = $tribesCount
+        zipCount      = $zipCount
+        lastZip       = $lastZip
+        lastSaveTime  = $lastSaveTime
+        events        = @($sorted)
     }
 }
 
@@ -838,16 +1017,18 @@ function Send-SafeBroadcast {
     param([hashtable]$Cfg, [string]$Message)
     if ([string]::IsNullOrWhiteSpace($Message)) { return }
     if ($Cfg["ENABLE_RCON"] -ine "true") { return }
-    if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) { return }
+    if (-not (Get-CurrentServerProc)) { return }
     try {
         [void][ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], ("Broadcast " + $Message))
-    } catch { }
+    }
+    catch { }
 }
 
 function Poll-RconChat {
     param([hashtable]$Cfg)
     if ($Cfg["ENABLE_RCON"] -ine "true") { return $false }
-    if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Get-CurrentServerProc)) { return $false }
+    $chatList = Get-ProfileChatList
     try {
         $raw = [ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], "GetChat")
         if (-not [string]::IsNullOrWhiteSpace($raw)) {
@@ -856,14 +1037,15 @@ function Poll-RconChat {
                 foreach ($line in ($trimmed -split "\r?\n")) {
                     $lt = $line.Trim()
                     if ($lt -and $lt -notmatch '^Server received, But no response') {
-                        $script:ChatHistory.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = $lt; isAdmin = $false })
+                        $chatList.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = $lt; isAdmin = $false })
                     }
                 }
-                while ($script:ChatHistory.Count -gt 100) { $script:ChatHistory.RemoveAt(0) }
+                while ($chatList.Count -gt 100) { $chatList.RemoveAt(0) }
             }
         }
         return $true
-    } catch { return $false }
+    }
+    catch { return $false }
 }
 
 function New-SafetyBackupZip {
@@ -877,12 +1059,310 @@ function New-SafetyBackupZip {
         New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
         if (Test-Path $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
         if (Test-Path $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
-        if (Test-Path $ConfigBat) { Copy-Item -Path $ConfigBat -Destination (Join-Path $stageDir "config.bat") -Force }
+        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $script:CurrentProfileId
+        foreach ($pair in @(
+                @{ Src = $p.ConfigBat; Dst = "config.bat" },
+                @{ Src = $p.LaunchJson; Dst = "launch-options.json" },
+                @{ Src = $p.ProfileJson; Dst = "profile.json" },
+                @{ Src = $p.BackupSettings; Dst = "backup-settings.json" },
+                @{ Src = $p.AutoSettings; Dst = "automation-settings.json" },
+                @{ Src = $p.PortalSync; Dst = "portal-sync.json" }
+            )) {
+            if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
+        }
+        $listsDir = Join-Path $stageDir "PlayerLists"
+        New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
+        foreach ($lf in @(
+                @{ Src = $p.BanListSaved; Dst = "Saved_BanList.txt" },
+                @{ Src = $p.BanListBin; Dst = "Bin_BanList.txt" },
+                @{ Src = $p.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
+                @{ Src = $p.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
+            )) {
+            if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
+        }
         if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
         [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
         return $zipName
-    } finally {
+    }
+    finally {
         if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+$script:MultiOccurrenceIniKeys = @(
+    "configaddnpcsawnentriescontainer",
+    "configaddnpcspawnentriescontainer",
+    "configoverridesupplycrateitems",
+    "modids",
+    "overridenamedengramentries",
+    "configoverrideitemcraftingcosts",
+    "excludeitemindices",
+    "configoverridenpcspawnentriescontainer",
+    "npcreplacements",
+    "dinospawnweightmultipliers",
+    "harvestresourceitemamountclassmultipliers",
+    "tameddinoclassdamagemultipliers",
+    "tameddinoclassresistancemultipliers",
+    "dinoclassdamagemultipliers",
+    "dinoclassresistancemultipliers",
+    "preventdinoTameclassnames",
+    "preventdinotameclassnames",
+    "configoverrideitemmaxquantity",
+    "supplycrateitemsets"
+)
+
+function Read-LaunchOptions {
+    $defaults = @{
+        flags           = [ordered]@{
+            "-server"               = @{ enabled = $true; value = "" }
+            "-log"                  = @{ enabled = $true; value = "" }
+            "-usecache"             = @{ enabled = $true; value = "" }
+            "-automanagedmods"      = @{ enabled = $true; value = "" }
+            "-useallavailablecores" = @{ enabled = $true; value = "" }
+        }
+        urlParams       = [ordered]@{}
+        customFlags     = @()
+        customUrlParams = @()
+    }
+    $src = if (Test-Path $LaunchJsonPath) { $LaunchJsonPath } elseif (Test-Path $LaunchExamplePath) { $LaunchExamplePath } else { $null }
+    if (-not $src) { return $defaults }
+    try {
+        $raw = ([System.IO.File]::ReadAllText($src, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        $obj = $raw | ConvertFrom-Json
+        $flags = [ordered]@{}
+        if ($obj.flags) {
+            foreach ($p in $obj.flags.PSObject.Properties) {
+                $flags[$p.Name] = @{
+                    enabled = if ($null -ne $p.Value.enabled) { [bool]$p.Value.enabled } else { $false }
+                    value   = if ($null -ne $p.Value.value) { [string]$p.Value.value } else { "" }
+                }
+            }
+        }
+        $urlParams = [ordered]@{}
+        if ($obj.urlParams) {
+            foreach ($p in $obj.urlParams.PSObject.Properties) {
+                $urlParams[$p.Name] = @{
+                    enabled = if ($null -ne $p.Value.enabled) { [bool]$p.Value.enabled } else { $false }
+                    value   = if ($null -ne $p.Value.value) { [string]$p.Value.value } else { "" }
+                }
+            }
+        }
+        $cFlags = [System.Collections.Generic.List[object]]::new()
+        if ($obj.customFlags) {
+            foreach ($cf in @($obj.customFlags)) {
+                if ($null -eq $cf) { continue }
+                $nm = ([string]$cf.name).Trim()
+                if (-not $nm) { continue }
+                $cFlags.Add(@{
+                        name    = $nm
+                        value   = if ($null -ne $cf.value) { [string]$cf.value } else { "" }
+                        enabled = if ($null -ne $cf.enabled) { [bool]$cf.enabled } else { $true }
+                    })
+            }
+        }
+        $cUrl = [System.Collections.Generic.List[object]]::new()
+        if ($obj.customUrlParams) {
+            foreach ($cu in @($obj.customUrlParams)) {
+                if ($null -eq $cu) { continue }
+                $nm = ([string]$cu.name).Trim()
+                if (-not $nm) { continue }
+                $cUrl.Add(@{
+                        name    = $nm
+                        value   = if ($null -ne $cu.value) { [string]$cu.value } else { "" }
+                        enabled = if ($null -ne $cu.enabled) { [bool]$cu.enabled } else { $true }
+                    })
+            }
+        }
+        return @{
+            flags           = $flags
+            urlParams       = $urlParams
+            customFlags     = @($cFlags)
+            customUrlParams = @($cUrl)
+        }
+    }
+    catch {
+        return $defaults
+    }
+}
+
+function Write-LaunchOptions {
+    param([hashtable]$Options)
+    Write-TextNoBom -Path $LaunchJsonPath -Content (($Options | ConvertTo-Json -Depth 6) + "`r`n")
+}
+
+function Get-LaunchCommandPreview {
+    if (-not (Test-Path $LaunchScript)) { return "" }
+    try {
+        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $LaunchScript -ProfileId $script:CurrentProfileId -DryRun 2>$null
+        if ($LASTEXITCODE -eq 0 -and $out) {
+            $parsed = ($out -join "`n") | ConvertFrom-Json
+            if ($parsed -and $parsed.commandLine) { return [string]$parsed.commandLine }
+        }
+    }
+    catch { }
+    return ""
+}
+
+function Get-StructuredIni {
+    param([string]$Path)
+    $sectionOrder = [System.Collections.Generic.List[string]]::new()
+    $sections = [ordered]@{}
+    $counts = @{}
+    $currentSection = ""
+    $lines = Read-LinesSafe -Path $Path
+
+    # First pass: count occurrences of each (section, key) to preserve multi-occurrence keys
+    foreach ($line in $lines) {
+        $trim = $line.Trim()
+        if ($trim -eq "" -or $trim.StartsWith(";") -or $trim.StartsWith("#")) { continue }
+        if ($trim -match '^\[([^\]]+)\]$') {
+            $currentSection = $Matches[1].Trim()
+            if (-not $sections.Contains($currentSection)) {
+                $sections[$currentSection] = [ordered]@{}
+                $sectionOrder.Add($currentSection)
+            }
+            continue
+        }
+        $eqIdx = $trim.IndexOf('=')
+        if ($eqIdx -gt 0 -and $currentSection -ne "") {
+            $k = $trim.Substring(0, $eqIdx).Trim()
+            $ck = $currentSection.ToLowerInvariant() + "||" + $k.ToLowerInvariant()
+            if (-not $counts.ContainsKey($ck)) { $counts[$ck] = 0 }
+            $counts[$ck]++
+        }
+    }
+
+    $currentSection = ""
+    $preservedMultiCount = 0
+    foreach ($line in $lines) {
+        $trim = $line.Trim()
+        if ($trim -eq "" -or $trim.StartsWith(";") -or $trim.StartsWith("#")) { continue }
+        if ($trim -match '^\[([^\]]+)\]$') {
+            $currentSection = $Matches[1].Trim()
+            continue
+        }
+        $eqIdx = $trim.IndexOf('=')
+        if ($eqIdx -gt 0 -and $currentSection -ne "") {
+            $k = $trim.Substring(0, $eqIdx).Trim()
+            $v = $trim.Substring($eqIdx + 1)
+            $kl = $k.ToLowerInvariant()
+            $ck = $currentSection.ToLowerInvariant() + "||" + $kl
+            if ($counts[$ck] -gt 1 -or ($script:MultiOccurrenceIniKeys -contains $kl)) {
+                $preservedMultiCount++
+                continue
+            }
+            $sections[$currentSection][$k] = $v
+        }
+    }
+
+    return @{
+        sections            = $sections
+        sectionOrder        = @($sectionOrder)
+        preservedMultiCount = $preservedMultiCount
+    }
+}
+
+function Apply-StructuredIniChanges {
+    param([string]$Path, [object[]]$Changes)
+    if (Test-Path $Path) {
+        Copy-Item -Path $Path -Destination ($Path + ".bak") -Force
+    }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($l in (Read-LinesSafe -Path $Path)) { $lines.Add($l) }
+
+    foreach ($ch in $Changes) {
+        if ($null -eq $ch) { continue }
+        $section = ([string]$ch.section).Trim()
+        $key = ([string]$ch.key).Trim()
+        $enabled = [bool]$ch.enabled
+        $val = if ($null -ne $ch.value) { [string]$ch.value } else { "" }
+        if (-not $section -or -not $key) { continue }
+        $kl = $key.ToLowerInvariant()
+        if ($script:MultiOccurrenceIniKeys -contains $kl) { continue }
+
+        $targetHeader = "[" + $section.ToLowerInvariant() + "]"
+        $secStart = -1
+        $secEnd = $lines.Count
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $t = $lines[$i].Trim()
+            if ($t -match '^\[([^\]]+)\]$') {
+                if ($secStart -ge 0) { $secEnd = $i; break }
+                if ($t.ToLowerInvariant() -eq $targetHeader) { $secStart = $i }
+            }
+        }
+
+        if ($secStart -ge 0) {
+            # Collect exact key matches (skipping comments)
+            $matchIndices = [System.Collections.Generic.List[int]]::new()
+            for ($i = $secStart + 1; $i -lt $secEnd; $i++) {
+                $t = $lines[$i].Trim()
+                if ($t -eq "" -or $t.StartsWith(";") -or $t.StartsWith("#")) { continue }
+                $eqIdx = $t.IndexOf('=')
+                if ($eqIdx -gt 0) {
+                    $lineKey = $t.Substring(0, $eqIdx).Trim().ToLowerInvariant()
+                    if ($lineKey -eq $kl) {
+                        $matchIndices.Add($i)
+                    }
+                }
+            }
+            if ($matchIndices.Count -gt 1) {
+                # Never clobber multi-occurrence keys
+                continue
+            }
+            if ($enabled) {
+                if ($matchIndices.Count -eq 1) {
+                    $lines[$matchIndices[0]] = $key + "=" + $val
+                }
+                else {
+                    $insertAt = $secEnd
+                    while ($insertAt -gt ($secStart + 1) -and $lines[$insertAt - 1].Trim() -eq "") { $insertAt-- }
+                    $lines.Insert($insertAt, $key + "=" + $val)
+                }
+            }
+            else {
+                if ($matchIndices.Count -eq 1) {
+                    $lines.RemoveAt($matchIndices[0])
+                }
+            }
+        }
+        elseif ($enabled) {
+            if ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -ne "") { $lines.Add("") }
+            $lines.Add("[" + $section + "]")
+            $lines.Add($key + "=" + $val)
+        }
+    }
+
+    $outText = ($lines -join "`r`n")
+    if (-not $outText.EndsWith("`r`n")) { $outText += "`r`n" }
+    Write-TextNoBom -Path $Path -Content $outText
+}
+
+function Invoke-AutoCloudConfigSync {
+    if (-not (Get-Command Read-CloudStorageConfig -ErrorAction SilentlyContinue)) {
+        return @{ skipped = $true; reason = "Cloud storage library not loaded." }
+    }
+    try {
+        $cc = Read-CloudStorageConfig -RootDir $RootDir
+        $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId
+        if (-not ($cc.enabled -and $meta.cloudAutoSync)) {
+            return @{ skipped = $true }
+        }
+        return (Sync-CloudProfileBundle -RootDir $RootDir -Config $cc -ProfileId $script:CurrentProfileId)
+    }
+    catch {
+        return @{ ok = $false; error = $_.Exception.Message }
+    }
+}
+
+function Build-CloudConfigResponse {
+    param([hashtable]$Config)
+    $link = ""
+    try { $link = Build-CloudConnectionLink -Config $Config } catch { }
+    return @{
+        ok                 = $true
+        config             = $Config
+        connectionLink     = $link
+        supportedProviders = (Get-CloudStorageProviders)
     }
 }
 
@@ -903,12 +1383,12 @@ function Get-BackupTaskStatus {
 
 function Sync-BackupScheduledTask {
     param([hashtable]$Settings)
-    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -KeepCount ' + $Settings.keepCount
+    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -KeepCount ' + $Settings.keepCount
     if ($Settings.onlyIfRunning) { $psArgs += ' -OnlyIfRunning' }
     $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory $RootDir
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $Settings.intervalHours)
     $taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-    Register-ScheduledTask -TaskName $BackupTaskName -Action $action -Trigger $trigger -Settings $taskSettings -Description "Automatic zip backup for ARK: Survival Evolved dedicated server" -Force | Out-Null
+    Register-ScheduledTask -TaskName $BackupTaskName -Action $action -Trigger $trigger -Settings $taskSettings -Description "Automatic zip backup for ARK profile $($script:CurrentProfileId)" -Force | Out-Null
     if ($Settings.enabled) { Enable-ScheduledTask -TaskName $BackupTaskName | Out-Null } else { Disable-ScheduledTask -TaskName $BackupTaskName | Out-Null }
 }
 
@@ -927,10 +1407,12 @@ function Invoke-UpdateCheck {
         $branchObj = $info.data.'376030'.depots.branches.$branch
         if ($branchObj -and $branchObj.buildid) {
             $latestBuild = [string]$branchObj.buildid
-        } else {
+        }
+        else {
             $serverError = "Branch '$branch' not found in Steam metadata."
         }
-    } catch {
+    }
+    catch {
         $serverError = $_.Exception.Message
     }
     $serverUpdateAvailable = ($installedBuild -and $latestBuild -and ($installedBuild -ne $latestBuild))
@@ -953,7 +1435,8 @@ function Invoke-UpdateCheck {
                     $remoteMap[[string]$it.publishedfileid] = $it
                 }
             }
-        } catch {
+        }
+        catch {
             $modError = $_.Exception.Message
         }
 
@@ -982,55 +1465,260 @@ function Invoke-UpdateCheck {
                 }
             }
             $modResults.Add(@{
-                id = $id
-                title = $title
-                localUpdated = $localStr
-                remoteUpdated = $remoteStr
-                updateAvailable = $updAvail
-                url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$id"
-            })
+                    id              = $id
+                    title           = $title
+                    localUpdated    = $localStr
+                    remoteUpdated   = $remoteStr
+                    updateAvailable = $updAvail
+                    url             = "https://steamcommunity.com/sharedfiles/filedetails/?id=$id"
+                })
         }
     }
 
     $modUpdatesCount = @($modResults | Where-Object { $_.updateAvailable }).Count
     $result = @{
-        ok = $true
-        checkedAt = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
-        server = @{
-            branch = $branch
-            installedBuild = $installedBuild
-            latestBuild = $latestBuild
+        ok              = $true
+        checkedAt       = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+        server          = @{
+            branch          = $branch
+            installedBuild  = $installedBuild
+            latestBuild     = $latestBuild
             updateAvailable = [bool]$serverUpdateAvailable
-            error = $serverError
+            error           = $serverError
         }
-        mods = @($modResults)
+        mods            = @($modResults)
         modUpdatesCount = $modUpdatesCount
-        modError = $modError
+        modError        = $modError
     }
     Write-TextNoBom -Path $UpdateCachePath -Content ($result | ConvertTo-Json -Depth 6)
     return $result
 }
 
-function Read-UpdateCacheSummary {
-    if (-not (Test-Path $UpdateCachePath)) { return $null }
+function Sync-UpdateCacheToConfiguredMods {
+    if (-not (Test-Path -LiteralPath $UpdateCachePath)) { return $null }
     try {
         $raw = ([System.IO.File]::ReadAllText($UpdateCachePath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
         $obj = $raw | ConvertFrom-Json
-        return @{
-            checkedAt = [string]$obj.checkedAt
-            serverUpdateAvailable = [bool]$obj.server.updateAvailable
-            modUpdatesCount = [int]$obj.modUpdatesCount
+        $cfgIds = @(Get-AllConfiguredModIds -Cfg (Read-ConfigBat))
+        $cachedMods = if ($null -ne $obj.mods) { @($obj.mods) } else { @() }
+        $filteredMods = @($cachedMods | Where-Object { $null -ne $_ -and ($cfgIds -contains ([string]$_.id)) })
+        $newCount = @($filteredMods | Where-Object { [bool]$_.updateAvailable }).Count
+        $oldCount = if ($null -ne $obj.modUpdatesCount) { [int]$obj.modUpdatesCount } else { 0 }
+        $changed = ($filteredMods.Count -ne $cachedMods.Count) -or ($newCount -ne $oldCount)
+        if ($changed) {
+            $obj.mods = @($filteredMods)
+            $obj.modUpdatesCount = $newCount
+            Write-TextNoBom -Path $UpdateCachePath -Content ($obj | ConvertTo-Json -Depth 6)
         }
-    } catch { return $null }
+        return $obj
+    }
+    catch { return $null }
+}
+
+function Read-UpdateCacheSummary {
+    $obj = Sync-UpdateCacheToConfiguredMods
+    if ($null -eq $obj) { return $null }
+    return @{
+        checkedAt             = [string]$obj.checkedAt
+        serverUpdateAvailable = [bool]$obj.server.updateAvailable
+        modUpdatesCount       = [int]$obj.modUpdatesCount
+    }
+}
+
+function Get-ManagerRepoInfo {
+    $repo = "GuLp-St/ArkManager"
+    $branch = "main"
+    $method = "zip"
+    $localSha = $null
+    $localShort = $null
+    $dirty = $false
+    $dirtyCount = 0
+
+    $gitCmd = Get-Command git -ErrorAction SilentlyContinue
+    if ((Test-Path -LiteralPath (Join-Path $RootDir ".git")) -and ($null -ne $gitCmd)) {
+        $method = "git"
+        try {
+            $remoteUrl = (& git -C $RootDir remote get-url origin 2>$null | Out-String).Trim()
+            if ($remoteUrl -match 'github\.com[:/]([^/]+/[^/.]+?)(?:\.git)?$') {
+                $repo = $Matches[1]
+            }
+        }
+        catch { }
+        try {
+            $br = (& git -C $RootDir rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+            if ($br -and $br -ne "HEAD") { $branch = $br }
+        }
+        catch { }
+        try {
+            $sha = (& git -C $RootDir rev-parse HEAD 2>$null | Out-String).Trim()
+            if ($sha -match '^[0-9a-f]{7,40}$') {
+                $localSha = $sha
+                $localShort = $sha.Substring(0, [Math]::Min(7, $sha.Length))
+            }
+        }
+        catch { }
+        try {
+            $stLines = @(& git -C $RootDir status --porcelain 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            $dirtyCount = $stLines.Count
+            $dirty = ($dirtyCount -gt 0)
+        }
+        catch { }
+    }
+    elseif (Test-Path -LiteralPath $ManagerVersionPath) {
+        try {
+            $vRaw = ([System.IO.File]::ReadAllText($ManagerVersionPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+            $vObj = $vRaw | ConvertFrom-Json
+            if ($vObj.repo) { $repo = [string]$vObj.repo }
+            if ($vObj.branch) { $branch = [string]$vObj.branch }
+            if ($vObj.sha) {
+                $localSha = [string]$vObj.sha
+                $localShort = $localSha.Substring(0, [Math]::Min(7, $localSha.Length))
+            }
+        }
+        catch { }
+    }
+
+    return @{
+        repo       = $repo
+        branch     = $branch
+        method     = $method
+        localSha   = $localSha
+        localShort = $localShort
+        dirty      = $dirty
+        dirtyCount = $dirtyCount
+    }
+}
+
+function Invoke-ManagerUpdateCheck {
+    $info = Get-ManagerRepoInfo
+    $headers = @{ "User-Agent" = "ArkManager-Updater"; "Accept" = "application/vnd.github+json" }
+    $result = @{
+        ok              = $true
+        checkedAt       = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+        repo            = $info.repo
+        branch          = $info.branch
+        method          = $info.method
+        localSha        = $info.localSha
+        localShort      = $info.localShort
+        dirty           = $info.dirty
+        dirtyCount      = $info.dirtyCount
+        remoteSha       = $null
+        remoteShort     = $null
+        commitMessage   = $null
+        commitDate      = $null
+        commitAuthor    = $null
+        commitUrl       = $null
+        commitsBehind   = 0
+        localAhead      = $false
+        unknownLocal    = ($null -eq $info.localSha)
+        updateAvailable = $false
+        error           = $null
+    }
+
+    try {
+        $commitUrl = "https://api.github.com/repos/$($info.repo)/commits/$($info.branch)"
+        $resp = Invoke-RestMethod -Uri $commitUrl -Headers $headers -TimeoutSec 8
+        $remoteSha = if ($resp.sha) { [string]$resp.sha } else { $null }
+        $result.remoteSha = $remoteSha
+        if ($remoteSha) {
+            $result.remoteShort = $remoteSha.Substring(0, [Math]::Min(7, $remoteSha.Length))
+        }
+        if ($resp.commit) {
+            if ($resp.commit.message) {
+                $result.commitMessage = ([string]$resp.commit.message -split "`r?`n")[0].Trim()
+            }
+            if ($resp.commit.author) {
+                $result.commitAuthor = [string]$resp.commit.author.name
+                $result.commitDate = [string]$resp.commit.author.date
+            }
+        }
+        if ($resp.html_url) { $result.commitUrl = [string]$resp.html_url }
+
+        if ($info.localSha -and $remoteSha) {
+            if ($info.localSha -eq $remoteSha) {
+                $result.updateAvailable = $false
+                $result.commitsBehind = 0
+            }
+            else {
+                $compared = $false
+                try {
+                    $cmpUrl = "https://api.github.com/repos/$($info.repo)/compare/$($info.localSha)...$($info.branch)"
+                    $cmp = Invoke-RestMethod -Uri $cmpUrl -Headers $headers -TimeoutSec 8
+                    if ($cmp -and $cmp.status) {
+                        $compared = $true
+                        $cmpStatus = [string]$cmp.status
+                        if ($cmpStatus -eq "ahead" -or $cmpStatus -eq "diverged") {
+                            $result.commitsBehind = [int]$cmp.ahead_by
+                            $result.updateAvailable = ($result.commitsBehind -gt 0)
+                        }
+                        elseif ($cmpStatus -eq "behind" -or $cmpStatus -eq "identical") {
+                            $result.commitsBehind = 0
+                            $result.updateAvailable = $false
+                            $result.localAhead = ($cmpStatus -eq "behind")
+                        }
+                    }
+                }
+                catch { }
+
+                if (-not $compared) {
+                    if ($info.method -eq "git") {
+                        & git -C $RootDir merge-base --is-ancestor $remoteSha HEAD 2>$null
+                        if ($LASTEXITCODE -eq 0) {
+                            $result.updateAvailable = $false
+                            $result.localAhead = $true
+                        }
+                        else {
+                            $result.updateAvailable = $true
+                        }
+                    }
+                    else {
+                        $result.updateAvailable = ($info.localSha -ne $remoteSha)
+                    }
+                }
+            }
+        }
+        else {
+            $result.updateAvailable = $false
+            $result.unknownLocal = $true
+        }
+    }
+    catch {
+        $result.ok = $false
+        $result.error = $_.Exception.Message
+    }
+
+    try {
+        Write-TextNoBom -Path $ManagerUpdateCachePath -Content (($result | ConvertTo-Json -Depth 5) + "`r`n")
+    }
+    catch { }
+    return $result
+}
+
+function Read-ManagerUpdateCache {
+    if (-not (Test-Path -LiteralPath $ManagerUpdateCachePath)) { return $null }
+    try {
+        $raw = ([System.IO.File]::ReadAllText($ManagerUpdateCachePath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        return ($raw | ConvertFrom-Json)
+    }
+    catch { return $null }
+}
+
+function Read-LastSelfUpdate {
+    if (-not (Test-Path -LiteralPath $LastSelfUpdatePath)) { return $null }
+    try {
+        $raw = ([System.IO.File]::ReadAllText($LastSelfUpdatePath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        return ($raw | ConvertFrom-Json)
+    }
+    catch { return $null }
 }
 
 function Get-TailscaleDiagnostics {
     $res = @{
-        installed = (Test-Path $TailscaleExe)
-        self = $null
-        peers = @()
-        firewall41641 = $false
-        engineTuned = $false
+        installed      = (Test-Path $TailscaleExe)
+        self           = $null
+        peers          = @()
+        firewall41641  = $false
+        engineTuned    = $false
         serverPriority = $null
     }
     $fw = Get-NetFirewallRule -DisplayName "ARK Server - Tailscale Direct UDP (41641)" -ErrorAction SilentlyContinue
@@ -1039,7 +1727,7 @@ function Get-TailscaleDiagnostics {
         $engText = [System.IO.File]::ReadAllText($EnginePath, [System.Text.Encoding]::UTF8)
         if ($engText -match 'MaxClientRate=100000') { $res.engineTuned = $true }
     }
-    $proc = Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $proc = Get-CurrentServerProc
     if ($proc) { $res.serverPriority = [string]$proc.PriorityClass }
 
     if ($res.installed) {
@@ -1050,8 +1738,8 @@ function Get-TailscaleDiagnostics {
                 if ($j.Self) {
                     $res.self = @{
                         hostName = [string]$j.Self.HostName
-                        ip = if ($j.Self.TailscaleIPs) { [string]$j.Self.TailscaleIPs[0] } else { $null }
-                        online = [bool]$j.Self.Online
+                        ip       = if ($j.Self.TailscaleIPs) { [string]$j.Self.TailscaleIPs[0] } else { $null }
+                        online   = [bool]$j.Self.Online
                     }
                 }
                 $plist = [System.Collections.Generic.List[object]]::new()
@@ -1060,20 +1748,21 @@ function Get-TailscaleDiagnostics {
                         $v = $prop.Value
                         $cur = [string]$v.CurAddr
                         $plist.Add(@{
-                            hostName = [string]$v.HostName
-                            ip = if ($v.TailscaleIPs) { [string]$v.TailscaleIPs[0] } else { "" }
-                            online = [bool]$v.Online
-                            active = [bool]$v.Active
-                            direct = (-not [string]::IsNullOrWhiteSpace($cur))
-                            curAddr = $cur
-                            relay = [string]$v.Relay
-                            os = [string]$v.OS
-                        })
+                                hostName = [string]$v.HostName
+                                ip       = if ($v.TailscaleIPs) { [string]$v.TailscaleIPs[0] } else { "" }
+                                online   = [bool]$v.Online
+                                active   = [bool]$v.Active
+                                direct   = (-not [string]::IsNullOrWhiteSpace($cur))
+                                curAddr  = $cur
+                                relay    = [string]$v.Relay
+                                os       = [string]$v.OS
+                            })
                     }
                 }
                 $res.peers = @($plist)
             }
-        } catch { }
+        }
+        catch { }
     }
     return $res
 }
@@ -1086,14 +1775,16 @@ function Get-TailscaleIp {
             $ip = ($out | Select-Object -First 1).Trim()
             if ($ip -match '^\d+\.\d+\.\d+\.\d+$') { return $ip }
         }
-    } catch { }
+    }
+    catch { }
     return $null
 }
 
 function Get-LocalIp {
     try {
         return (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | Select-Object -First 1).IPv4Address.IPAddress
-    } catch { return $null }
+    }
+    catch { return $null }
 }
 
 function Get-PublicIpv4 {
@@ -1108,7 +1799,8 @@ function Get-PublicIpv4 {
             $script:CachedPublicIpAt = $now
             return $resp
         }
-    } catch { }
+    }
+    catch { }
     return $null
 }
 
@@ -1128,8 +1820,430 @@ function Get-VpnOverlayIp {
                 return @{ ip = $ip; label = "ZeroTier VPN" }
             }
         }
-    } catch { }
+    }
+    catch { }
     return $null
+}
+
+$script:CachedFwPorts = $null
+$script:CachedFwPortsAt = (Get-Date).AddMinutes(-10)
+
+function Get-AllowedInboundFirewallPorts {
+    param([switch]$ForceRefresh)
+    $now = Get-Date
+    if (-not $ForceRefresh -and $null -ne $script:CachedFwPorts -and (($now - $script:CachedFwPortsAt).TotalSeconds -lt 60)) {
+        return $script:CachedFwPorts
+    }
+    $entries = [System.Collections.Generic.List[object]]::new()
+    try {
+        $rules = @(Get-NetFirewallRule -DisplayName "*ARK*" -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue)
+        foreach ($r in $rules) {
+            $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+            if (-not $pf) { continue }
+            $entries.Add(@{ protocol = [string]$pf.Protocol; localPort = [string]$pf.LocalPort })
+        }
+        $script:CachedFwPorts = @($entries)
+        $script:CachedFwPortsAt = $now
+    }
+    catch { return $null }
+    return $script:CachedFwPorts
+}
+
+function Test-FirewallPortCovered {
+    param([int]$Port, [string]$Protocol = "UDP")
+    $entries = Get-AllowedInboundFirewallPorts
+    if ($null -eq $entries) { return $null }
+    foreach ($e in $entries) {
+        if ($e.protocol -ine $Protocol) { continue }
+        $lp = [string]$e.localPort
+        if ($lp -eq "Any") { return $true }
+        foreach ($tok in @($lp -split ',')) {
+            $t = $tok.Trim()
+            if ($t -match '^(\d+)-(\d+)$') {
+                if ($Port -ge [int]$Matches[1] -and $Port -le [int]$Matches[2]) { return $true }
+            }
+            elseif ($t -match '^\d+$' -and [int]$t -eq $Port) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
+function Test-PortListening {
+    param([int]$Port, [string]$Protocol = "UDP")
+    try {
+        if ($Protocol -ieq "TCP") {
+            return ($null -ne (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1))
+        }
+        return ($null -ne (Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1))
+    }
+    catch { return $null }
+}
+
+function Get-AllVpnAdapters {
+    $list = [System.Collections.Generic.List[object]]::new()
+    $tsIp = Get-TailscaleIp
+    if ($tsIp) {
+        $list.Add(@{ kind = "tailscale"; label = "Tailscale"; ip = $tsIp })
+    }
+    try {
+        $addrs = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.AddressState -eq "Preferred" -and $_.IPAddress -ne "127.0.0.1" }
+        foreach ($a in $addrs) {
+            $ip = [string]$a.IPAddress
+            $alias = [string]$a.InterfaceAlias
+            if ($ip -eq $tsIp) { continue }
+            if ($alias -match 'ZeroTier') {
+                $list.Add(@{ kind = "zerotier"; label = "ZeroTier"; ip = $ip })
+            }
+            elseif ($ip -match '^26\.' -or $alias -match 'Radmin') {
+                $list.Add(@{ kind = "radmin"; label = "Radmin VPN"; ip = $ip })
+            }
+            elseif ($ip -match '^25\.' -or $alias -match 'Hamachi') {
+                $list.Add(@{ kind = "hamachi"; label = "Hamachi"; ip = $ip })
+            }
+        }
+    }
+    catch { }
+    return @($list)
+}
+
+$script:SteamMasterCache = @{}
+
+function Test-SteamMasterReachable {
+    param(
+        [string]$PublicIp,
+        [int]$QueryPort,
+        [int]$GamePort,
+        [switch]$ForceFresh
+    )
+    if ([string]::IsNullOrWhiteSpace($PublicIp)) {
+        return @{ reachable = $false; matchedAddr = ""; serverCount = 0; error = "No public IP" }
+    }
+    $key = "$PublicIp|$QueryPort|$GamePort"
+    $now = Get-Date
+    if (-not $ForceFresh -and $script:SteamMasterCache.ContainsKey($key)) {
+        $entry = $script:SteamMasterCache[$key]
+        if (($now - $entry.at).TotalSeconds -lt 30) {
+            return $entry.result
+        }
+    }
+    $result = @{ reachable = $false; matchedAddr = ""; serverCount = 0; error = $null }
+    try {
+        $url = "https://api.steampowered.com/ISteamApps/GetServersAtAddress/v1/?addr=" + [System.Uri]::EscapeDataString($PublicIp)
+        $resp = Invoke-RestMethod -Uri $url -TimeoutSec 5
+        $servers = @()
+        if ($resp -and $resp.response -and $resp.response.servers) {
+            $servers = @($resp.response.servers)
+        }
+        $result.serverCount = $servers.Count
+        foreach ($srv in $servers) {
+            $sAddr = if ($srv.addr) { [string]$srv.addr } else { "" }
+            $sGamePort = if ($null -ne $srv.gameport) { [int]$srv.gameport } else { -1 }
+            $sAppId = if ($null -ne $srv.appid) { [int]$srv.appid } else { -1 }
+            if ($sAddr.EndsWith(":$QueryPort") -or $sGamePort -eq $GamePort -or ($sAppId -eq 346110 -and $sAddr.EndsWith(":$QueryPort"))) {
+                $result.reachable = $true
+                $result.matchedAddr = $sAddr
+                break
+            }
+        }
+    }
+    catch {
+        $result.error = $_.Exception.Message
+    }
+    $script:SteamMasterCache[$key] = @{ at = $now; result = $result }
+    return $result
+}
+
+function Get-NetworkDiagnostics {
+    param(
+        [string]$ProfileId = "",
+        [switch]$ForceFresh
+    )
+    $targetId = if ([string]::IsNullOrWhiteSpace($ProfileId)) { $script:CurrentProfileId } else { $ProfileId }
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $targetId
+    $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $p.ProfileId
+    $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+
+    $gPort = if ($cfg["GAME_PORT"] -match '^\d+$') { [int]$cfg["GAME_PORT"] } else { 7777 }
+    $gPort2 = $gPort + 1
+    $qPort = if ($cfg["QUERY_PORT"] -match '^\d+$') { [int]$cfg["QUERY_PORT"] } else { 27015 }
+    $rconEnabled = ($cfg["ENABLE_RCON"] -ieq "true")
+    $rPort = if ($cfg["RCON_PORT"] -match '^\d+$') { [int]$cfg["RCON_PORT"] } else { 27020 }
+
+    $configuredMode = if ($meta.networkMode) { ([string]$meta.networkMode).ToLowerInvariant() } else { "auto" }
+    $vpnProviderPref = if ($meta.vpnProvider) { ([string]$meta.vpnProvider).ToLowerInvariant() } else { "auto" }
+    $customHost = if ($meta.customHost) { ([string]$meta.customHost).Trim() } else { "" }
+
+    $localIp = Get-LocalIp
+    $publicIp = Get-PublicIpv4
+    $gatewayIp = $null
+    $ifaceName = $null
+    try {
+        $nic = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | Select-Object -First 1
+        if ($nic) {
+            $gatewayIp = [string]$nic.IPv4DefaultGateway.NextHop
+            $ifaceName = [string]$nic.InterfaceAlias
+        }
+    }
+    catch { }
+
+    $vpns = @(Get-AllVpnAdapters)
+    $tsDiag = $null
+    $tsInstalled = (Test-Path $TailscaleExe)
+    $hasTsAdapter = ($null -ne ($vpns | Where-Object { $_.kind -eq "tailscale" }))
+    $cgnatLikely = $false
+    if ($gatewayIp -and ($gatewayIp -match '^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.')) {
+        $cgnatLikely = $true
+    }
+
+    # Engine.ini tuning check
+    $engineTuned = $false
+    if (Test-Path -LiteralPath $p.EnginePath) {
+        try {
+            $engText = [System.IO.File]::ReadAllText($p.EnginePath, [System.Text.Encoding]::UTF8)
+            if ($engText -match 'MaxClientRate\s*=\s*100000') { $engineTuned = $true }
+        }
+        catch { }
+    }
+    $proc = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $p.ProfileId
+    $srvRunning = ($null -ne $proc)
+    $srvPriority = if ($proc) { try { [string]$proc.PriorityClass } catch { $null } } else { $null }
+
+    # Firewall checks (non-fatal if restricted)
+    $fwGame1 = Test-FirewallPortCovered -Port $gPort -Protocol "UDP"
+    $fwGame2 = Test-FirewallPortCovered -Port $gPort2 -Protocol "UDP"
+    $fwQuery = Test-FirewallPortCovered -Port $qPort -Protocol "UDP"
+    $fwRcon = if ($rconEnabled) { Test-FirewallPortCovered -Port $rPort -Protocol "TCP" } else { $true }
+    $fwAllOk = ($fwGame1 -eq $true -and $fwGame2 -eq $true -and $fwQuery -eq $true -and $fwRcon -eq $true)
+    $fwUnknown = ($null -eq $fwGame1 -or $null -eq $fwQuery)
+
+    # Listening socket checks (only meaningful when running)
+    $listenGame = if ($srvRunning) { Test-PortListening -Port $gPort -Protocol "UDP" } else { $null }
+    $listenQuery = if ($srvRunning) { Test-PortListening -Port $qPort -Protocol "UDP" } else { $null }
+
+    # Resolve effective mode
+    $effectiveMode = $configuredMode
+    $autoReason = ""
+    if ($configuredMode -eq "auto") {
+        if (-not [string]::IsNullOrWhiteSpace($customHost) -or ($publicIp -and -not $cgnatLikely)) {
+            $effectiveMode = "public"
+            $autoReason = if ($customHost) { "Custom domain/host configured" } else { "Public IPv4 detected (primary mode)" }
+        }
+        elseif ($vpns.Count -gt 0) {
+            $effectiveMode = "vpn"
+            $autoReason = "$($vpns[0].label) VPN adapter active"
+        }
+        else {
+            $effectiveMode = "lan"
+            $autoReason = "Local LAN adapter fallback"
+        }
+    }
+
+    # Resolve join IP, VPN kind, label, note, and mode-specific verification checks
+    $vpnKind = ""
+    $vpnLabel = ""
+    $joinIp = ""
+    $modeLabel = ""
+    $note = ""
+    $checks = [System.Collections.Generic.List[object]]::new()
+
+    if ($effectiveMode -eq "public") {
+        $modeLabel = "Public IP (Port Forwarded)"
+        $joinIp = if ($customHost) { $customHost } elseif ($publicIp) { $publicIp } else { "" }
+        $note = "Players connect directly over the internet (no VPN required). Forward the ports below on your router."
+
+        $extCheckIp = $publicIp
+        if ($customHost) {
+            $dnsOk = $false; $dnsDetail = "Could not resolve DNS"
+            try {
+                $ips = [System.Net.Dns]::GetHostAddresses($customHost) | Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | Select-Object -First 1
+                if ($ips) {
+                    $dnsOk = $true
+                    $extCheckIp = $ips.IPAddressToString
+                    $dnsDetail = "Resolves to $($ips.IPAddressToString)"
+                }
+            }
+            catch { $dnsDetail = $_.Exception.Message }
+            $checks.Add(@{ label = "Custom Domain / Host ($customHost)"; status = $(if ($dnsOk) { "ok" } else { "err" }); detail = $dnsDetail })
+        }
+        $checks.Add(@{
+                label  = "Public IPv4 Detected"
+                status = $(if ($publicIp) { "ok" } else { "err" })
+                detail = $(if ($publicIp) { $publicIp } else { "Could not reach api.ipify.org" })
+            })
+        $checks.Add(@{
+                label  = "CGNAT Heuristic Check"
+                status = $(if ($cgnatLikely) { "warn" } else { "ok" })
+                detail = $(if ($cgnatLikely) { "Gateway in 100.64/10 range - ISP may use CGNAT (use VPN mode if port forwarding fails)" } else { "No obvious CGNAT on gateway ($gatewayIp)" })
+            })
+        $checks.Add(@{
+                label  = "Windows Firewall Rules ($gPort-$gPort2 UDP, $qPort UDP$(if ($rconEnabled) { ", $rPort TCP" }))"
+                status = $(if ($fwAllOk) { "ok" } elseif ($fwUnknown) { "warn" } else { "warn" })
+                detail = $(if ($fwAllOk) { "ALLOWED" } elseif ($fwUnknown) { "Check manually (needs elevation)" } else { "MISSING - run ARK-Manager.bat firewall" })
+            })
+        $checks.Add(@{
+                label  = "Server Listening Sockets"
+                status = $(if (-not $srvRunning) { "warn" } elseif ($listenGame -and $listenQuery) { "ok" } else { "warn" })
+                detail = $(if (-not $srvRunning) { "Server offline" } elseif ($listenGame -and $listenQuery) { "UDP $gPort & $qPort active" } else { "Ports not yet bound (booting?)" })
+            })
+        if (-not $srvRunning) {
+            $checks.Add(@{
+                    label  = "External Port Forward Test (Steam Master)"
+                    status = "warn"
+                    detail = "Start server to verify external UDP $gPort-$gPort2 & $qPort"
+                })
+        }
+        elseif (-not $extCheckIp) {
+            $checks.Add(@{
+                    label  = "External Port Forward Test (Steam Master)"
+                    status = "err"
+                    detail = "No public IPv4 to check"
+                })
+        }
+        else {
+            $sm = Test-SteamMasterReachable -PublicIp $extCheckIp -QueryPort $qPort -GamePort $gPort -ForceFresh:$ForceFresh
+            if ($sm.error) {
+                $checks.Add(@{
+                        label  = "External Port Forward Test (Steam Master)"
+                        status = "warn"
+                        detail = "Steam API unreachable ($($sm.error))"
+                    })
+            }
+            elseif ($sm.reachable) {
+                $checks.Add(@{
+                        label  = "External Port Forward Test (Steam Master)"
+                        status = "ok"
+                        detail = "OPEN & VERIFIED (Visible on Steam at $($sm.matchedAddr))"
+                    })
+            }
+            else {
+                $upSecs = 999
+                try { $upSecs = ((Get-Date) - $proc.StartTime).TotalSeconds } catch { }
+                if ($upSecs -lt 120) {
+                    $checks.Add(@{
+                            label  = "External Port Forward Test (Steam Master)"
+                            status = "warn"
+                            detail = "Server booting (<2 min) - click Re-Verify once loaded"
+                        })
+                }
+                else {
+                    $checks.Add(@{
+                            label  = "External Port Forward Test (Steam Master)"
+                            status = "err"
+                            detail = "NOT REACHABLE externally (check router port forward UDP $gPort-$gPort2, $qPort or ISP CGNAT)"
+                        })
+                }
+            }
+        }
+        $checks.Add(@{
+                label  = "Engine.ini Bandwidth Tuning (100k)"
+                status = $(if ($engineTuned) { "ok" } else { "warn" })
+                detail = $(if ($engineTuned) { "ACTIVE" } else { "Not set (apply Low-Ping preset)" })
+            })
+    }
+    elseif ($effectiveMode -eq "vpn") {
+        $chosenVpn = $null
+        if ($vpnProviderPref -eq "custom" -and $customHost) {
+            $vpnKind = "custom"; $vpnLabel = "Custom VPN"; $joinIp = $customHost
+        }
+        elseif ($vpnProviderPref -ne "auto" -and $vpnProviderPref -ne "custom") {
+            $chosenVpn = $vpns | Where-Object { $_.kind -eq $vpnProviderPref } | Select-Object -First 1
+            $vpnKind = $vpnProviderPref
+            $vpnLabel = switch ($vpnProviderPref) { "tailscale" { "Tailscale" } "zerotier" { "ZeroTier" } "radmin" { "Radmin VPN" } "hamachi" { "Hamachi" } default { "VPN" } }
+            $joinIp = if ($chosenVpn) { $chosenVpn.ip } else { "" }
+        }
+        elseif ($vpns.Count -gt 0) {
+            $chosenVpn = $vpns[0]
+            $vpnKind = $chosenVpn.kind; $vpnLabel = $chosenVpn.label; $joinIp = $chosenVpn.ip
+        }
+        else {
+            $vpnKind = "none"; $vpnLabel = "VPN"; $joinIp = ""
+        }
+        $modeLabel = "VPN ($vpnLabel)"
+        $note = if ($vpnKind -eq "tailscale") { "Requires players to connect via Tailscale and accept your share invite." } else { "Requires players to be connected to the same $vpnLabel virtual network." }
+
+        if ($vpnKind -eq "tailscale") {
+            $tsDiag = Get-TailscaleDiagnostics
+            $checks.Add(@{ label = "Tailscale Installed & Online"; status = $(if ($joinIp) { "ok" } else { "err" }); detail = $(if ($joinIp) { $joinIp } else { "Not connected" }) })
+            $checks.Add(@{ label = "Tailscale Direct UDP 41641 Firewall"; status = $(if ($tsDiag.firewall41641) { "ok" } else { "warn" }); detail = $(if ($tsDiag.firewall41641) { "ALLOWED" } else { "MISSING" }) })
+            $checks.Add(@{ label = "Engine.ini Bandwidth Tuning (100k)"; status = $(if ($engineTuned) { "ok" } else { "warn" }); detail = $(if ($engineTuned) { "ACTIVE" } else { "Not set" }) })
+            $checks.Add(@{ label = "Server CPU Priority"; status = $(if ($srvPriority -eq "High") { "ok" } else { "warn" }); detail = $(if ($srvPriority) { $srvPriority } else { "OFFLINE" }) })
+        }
+        else {
+            $checks.Add(@{ label = "$vpnLabel Adapter IPv4"; status = $(if ($joinIp) { "ok" } else { "err" }); detail = $(if ($joinIp) { $joinIp } else { "Adapter not detected - start $vpnLabel" }) })
+            $checks.Add(@{ label = "Windows Firewall Rules ($gPort-$gPort2, $qPort UDP)"; status = $(if ($fwAllOk) { "ok" } else { "warn" }); detail = $(if ($fwAllOk) { "ALLOWED" } else { "Check firewall rules" }) })
+            $checks.Add(@{ label = "Server Listening Sockets"; status = $(if (-not $srvRunning) { "warn" } elseif ($listenGame -and $listenQuery) { "ok" } else { "warn" }); detail = $(if (-not $srvRunning) { "Server offline" } elseif ($listenGame -and $listenQuery) { "UDP $gPort & $qPort active" } else { "Waiting for server" }) })
+            $checks.Add(@{ label = "Engine.ini Bandwidth Tuning (100k)"; status = $(if ($engineTuned) { "ok" } else { "warn" }); detail = $(if ($engineTuned) { "ACTIVE" } else { "Not set" }) })
+        }
+    }
+    else {
+        # LAN
+        $effectiveMode = "lan"
+        $modeLabel = "Local Network (LAN)"
+        $joinIp = if ($localIp) { $localIp } else { "" }
+        $note = "Same home Wi-Fi / LAN network only. No router port forwarding required."
+        $checks.Add(@{ label = "Local IPv4 Address"; status = $(if ($localIp) { "ok" } else { "err" }); detail = $(if ($localIp) { "$localIp ($ifaceName)" } else { "Not detected" }) })
+        $checks.Add(@{ label = "Windows Firewall Rules ($gPort-$gPort2, $qPort UDP)"; status = $(if ($fwAllOk) { "ok" } else { "warn" }); detail = $(if ($fwAllOk) { "ALLOWED" } else { "Run ARK-Manager.bat firewall" }) })
+        $checks.Add(@{ label = "Server Listening Sockets"; status = $(if (-not $srvRunning) { "warn" } elseif ($listenGame -and $listenQuery) { "ok" } else { "warn" }); detail = $(if (-not $srvRunning) { "Server offline" } elseif ($listenGame -and $listenQuery) { "UDP $gPort & $qPort active" } else { "Waiting for server" }) })
+        $checks.Add(@{ label = "Engine.ini Bandwidth Tuning (100k)"; status = $(if ($engineTuned) { "ok" } else { "warn" }); detail = $(if ($engineTuned) { "ACTIVE" } else { "Not set" }) })
+    }
+
+    $hasErr = ($null -ne ($checks | Where-Object { $_.status -eq "err" }))
+    $hasWarn = ($null -ne ($checks | Where-Object { $_.status -eq "warn" }))
+    $verStatus = if ($hasErr) { "error" } elseif ($hasWarn) { "warn" } else { "verified" }
+    $verSummary = if ($verStatus -eq "verified") { "All checks passed for $modeLabel" } elseif ($verStatus -eq "warn") { "Connected with item(s) to check" } else { "Action needed - $modeLabel not ready" }
+
+    $joinAddr = if ($joinIp) { "${joinIp}:${qPort}" } else { "" }
+    $consoleCmd = if ($joinIp) { "open ${joinIp}:${gPort}" } else { "" }
+    $pfTable = @(
+        @{ external = $gPort; internal = $gPort; protocol = "UDP"; purpose = "Game traffic" },
+        @{ external = $gPort2; internal = $gPort2; protocol = "UDP"; purpose = "Raw UDP / peer port (GamePort + 1)" },
+        @{ external = $qPort; internal = $qPort; protocol = "UDP"; purpose = "Steam query / server browser" }
+    )
+    if ($rconEnabled) {
+        $pfTable += @{ external = $rPort; internal = $rPort; protocol = "TCP"; purpose = "RCON remote admin (optional - keep local only if not needed externally)" }
+    }
+
+    return @{
+        ok               = $true
+        config           = @{
+            networkMode = $configuredMode
+            vpnProvider = $vpnProviderPref
+            customHost  = $customHost
+        }
+        resolved         = @{
+            effectiveMode = $effectiveMode
+            autoReason    = $autoReason
+            label         = $modeLabel
+            vpnKind       = $vpnKind
+            vpnLabel      = $vpnLabel
+            joinIp        = $joinIp
+            joinAddress   = $joinAddr
+            consoleCmd    = $consoleCmd
+            gamePort      = $gPort
+            queryPort     = $qPort
+            rconPort      = $rPort
+            rconEnabled   = $rconEnabled
+            note          = $note
+        }
+        detected         = @{
+            localIp        = $localIp
+            gatewayIp      = $gatewayIp
+            publicIp       = $publicIp
+            cgnatLikely    = $cgnatLikely
+            vpns           = $vpns
+            engineTuned    = $engineTuned
+            serverPriority = $srvPriority
+        }
+        verification     = @{
+            status  = $verStatus
+            summary = $verSummary
+            checks  = @($checks)
+        }
+        portForwardTable = $pfTable
+        tailscale        = $(if ($vpnKind -eq "tailscale" -and $tsDiag) { $tsDiag } else { $null })
+    }
 }
 
 function Get-BestHostConnection {
@@ -1210,37 +2324,59 @@ function Read-RequestJson {
 
 function Invoke-Watchdog {
     $now = Get-Date
-    if (($now - $script:LastPortalSyncAttempt).TotalSeconds -ge 30) {
-        $script:LastPortalSyncAttempt = $now
-        $ps = Read-PortalSyncSettings
-        if ($ps.enabled -and -not [string]::IsNullOrWhiteSpace($ps.portalUrl) -and -not [string]::IsNullOrWhiteSpace($ps.syncSecret)) {
-            try { [void](Invoke-PortalSync) } catch { }
-        }
-    }
-    if (($now - $script:LastWatchdogCheck).TotalSeconds -lt 60) { return }
-    $script:LastWatchdogCheck = $now
+    $savedCtx = $script:CurrentProfileId
+    $doHeavy = (($now - $script:LastWatchdogCheck).TotalSeconds -ge 60)
+    if ($doHeavy) { $script:LastWatchdogCheck = $now }
 
-    $auto = Read-AutoSettings
-    $proc = Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue
-    if ($proc) {
-        $script:WasServerRunning = $true
-    } elseif ($auto.crashAutoRestart -and $script:WasServerRunning -and -not $script:IntentionalStop) {
-        Write-Host ("[WATCHDOG {0}] ShooterGameServer exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
-        $script:IntentionalStop = $false
-        if (Test-Path $StartBat) {
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $StartBat + '"')) -WorkingDirectory $RootDir
-        }
-        $script:WasServerRunning = $false
-    }
+    foreach ($profId in @(Get-LocalProfileIds -RootDir $RootDir)) {
+        try {
+            [void](Set-ActiveProfileContext -ProfileId $profId)
+            $lastSync = $script:LastPortalSyncAttemptByProfile[$profId]
+            if (($now - $lastSync).TotalSeconds -ge 30) {
+                $script:LastPortalSyncAttemptByProfile[$profId] = $now
+                $ps = Read-PortalSyncSettings
+                if ($ps.enabled -and -not [string]::IsNullOrWhiteSpace($ps.portalUrl) -and -not [string]::IsNullOrWhiteSpace($ps.syncSecret)) {
+                    try { [void](Invoke-PortalSync) } catch { }
+                }
+            }
 
-    if ($auto.autoCheckUpdatesHours -gt 0) {
-        $needCheck = $true
-        if (Test-Path $UpdateCachePath) {
-            $ageHours = ($now - (Get-Item $UpdateCachePath).LastWriteTime).TotalHours
-            if ($ageHours -lt $auto.autoCheckUpdatesHours) { $needCheck = $false }
+            if ($doHeavy) {
+                $auto = Read-AutoSettings
+                $proc = Get-CurrentServerProc -ProfileId $profId
+                if ($proc) {
+                    $script:WasRunningByProfile[$profId] = $true
+                }
+                elseif ($auto.crashAutoRestart -and $script:WasRunningByProfile[$profId] -and -not $script:IntentionalStopByProfile[$profId]) {
+                    Write-Host ("[WATCHDOG {0}] Profile '$profId' exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
+                    $script:IntentionalStopByProfile[$profId] = $false
+                    if (Test-Path $LaunchScript) {
+                        Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $profId) -WorkingDirectory $RootDir
+                    }
+                    $script:WasRunningByProfile[$profId] = $false
+                }
+                if ($auto.autoCheckUpdatesHours -gt 0) {
+                    $needCheck = $true
+                    if (Test-Path $UpdateCachePath) {
+                        $ageHours = ($now - (Get-Item $UpdateCachePath).LastWriteTime).TotalHours
+                        if ($ageHours -lt $auto.autoCheckUpdatesHours) { $needCheck = $false }
+                    }
+                    if ($needCheck) {
+                        try { [void](Invoke-UpdateCheck) } catch { }
+                    }
+                }
+            }
         }
-        if ($needCheck) {
-            try { [void](Invoke-UpdateCheck) } catch { }
+        catch { }
+    }
+    if ($savedCtx) { [void](Set-ActiveProfileContext -ProfileId $savedCtx) }
+    if ($doHeavy) {
+        $needMgrCheck = $true
+        if (Test-Path -LiteralPath $ManagerUpdateCachePath) {
+            $ageMins = ($now - (Get-Item -LiteralPath $ManagerUpdateCachePath).LastWriteTime).TotalMinutes
+            if ($ageMins -lt 60) { $needMgrCheck = $false }
+        }
+        if ($needMgrCheck) {
+            try { [void](Invoke-ManagerUpdateCheck) } catch { }
         }
     }
 }
@@ -1266,7 +2402,8 @@ while ($Running -and $Listener.IsListening) {
     if ($null -eq $Pending) {
         try {
             $Pending = $Listener.BeginGetContext($null, $null)
-        } catch { break }
+        }
+        catch { break }
     }
 
     $signaled = $Pending.AsyncWaitHandle.WaitOne(2000)
@@ -1278,7 +2415,8 @@ while ($Running -and $Listener.IsListening) {
     try {
         $ctx = $Listener.EndGetContext($Pending)
         $Pending = $null
-    } catch {
+    }
+    catch {
         $Pending = $null
         continue
     }
@@ -1289,12 +2427,17 @@ while ($Running -and $Listener.IsListening) {
     if ($path -eq "") { $path = "/" }
     $method = $req.HttpMethod.ToUpperInvariant()
 
+    # Bind request context to ?profile=<id> or activeProfileId
+    $reqProfId = if ($req.QueryString["profile"]) { [string]$req.QueryString["profile"] } else { Get-ActiveProfileId -RootDir $RootDir }
+    [void](Set-ActiveProfileContext -ProfileId $reqProfId)
+
     try {
         if ($method -eq "GET" -and $path -eq "/") {
             if (Test-Path $IndexHtml) {
                 $html = [System.IO.File]::ReadAllText($IndexHtml, [System.Text.Encoding]::UTF8)
                 Send-Text -Response $res -Text $html -ContentType "text/html; charset=utf-8"
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "manager/index.html not found" -StatusCode 404
             }
             continue
@@ -1304,8 +2447,20 @@ while ($Running -and $Listener.IsListening) {
             if (Test-Path $ArkDataJs) {
                 $js = [System.IO.File]::ReadAllText($ArkDataJs, [System.Text.Encoding]::UTF8)
                 Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "manager/ark-data.js not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/ark-ini-schema.js") {
+            if (Test-Path $ArkIniSchemaJs) {
+                $js = [System.IO.File]::ReadAllText($ArkIniSchemaJs, [System.Text.Encoding]::UTF8)
+                Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
+            }
+            else {
+                Send-Text -Response $res -Text "manager/ark-ini-schema.js not found" -StatusCode 404
             }
             continue
         }
@@ -1314,7 +2469,8 @@ while ($Running -and $Listener.IsListening) {
             if (Test-Path $CaballusMapDataJs) {
                 $js = [System.IO.File]::ReadAllText($CaballusMapDataJs, [System.Text.Encoding]::UTF8)
                 Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "manager/caballus-map-data.js not found" -StatusCode 404
             }
             continue
@@ -1329,7 +2485,8 @@ while ($Running -and $Listener.IsListening) {
                 $res.Headers.Add("Cache-Control", "public, max-age=86400")
                 $res.OutputStream.Write($iconBytes, 0, $iconBytes.Length)
                 $res.Close()
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "manager/icon.png not found" -StatusCode 404
             }
             continue
@@ -1344,7 +2501,8 @@ while ($Running -and $Listener.IsListening) {
                 $res.Headers.Add("Cache-Control", "public, max-age=86400")
                 $res.OutputStream.Write($icoBytes, 0, $icoBytes.Length)
                 $res.Close()
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "manager/favicon.ico not found" -StatusCode 404
             }
             continue
@@ -1359,7 +2517,8 @@ while ($Running -and $Listener.IsListening) {
                 $res.Headers.Add("Cache-Control", "public, max-age=86400")
                 $res.OutputStream.Write($imgBytes, 0, $imgBytes.Length)
                 $res.Close()
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "manager/caballus-map.jpg not found" -StatusCode 404
             }
             continue
@@ -1376,7 +2535,8 @@ while ($Running -and $Listener.IsListening) {
                 $res.Headers.Add("Cache-Control", "public, max-age=86400")
                 $res.OutputStream.Write($bytes, 0, $bytes.Length)
                 $res.Close()
-            } else {
+            }
+            else {
                 Send-Text -Response $res -Text "Map asset not found" -StatusCode 404
             }
             continue
@@ -1387,18 +2547,164 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
 
-        # --- Status ---
+function Get-OnboardingStatus {
+    param([switch]$FreshFirewall)
+    if ($FreshFirewall) { $script:CachedFwPorts = $null }
+
+    $driveLetter = "C"
+    try {
+        $rootQual = [System.IO.Path]::GetPathRoot($RootDir)
+        if ($rootQual -match '^([A-Za-z]):') { $driveLetter = $Matches[1] }
+    }
+    catch { }
+    $disk = Get-PSDrive -Name $driveLetter -ErrorAction SilentlyContinue
+    $diskFreeGB = if ($disk) { [math]::Round($disk.Free / 1GB, 1) } else { 0 }
+    $diskOk = ($diskFreeGB -ge 45)
+
+    $steamCmdExe = Join-Path $RootDir "steamcmd\steamcmd.exe"
+    $serverExe = Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"
+    $thirdPartySc = Join-Path $RootDir "server\Engine\Binaries\ThirdParty\SteamCMD\Win64\steamcmd.exe"
+
+    $steamCmdInstalled = (Test-Path -LiteralPath $steamCmdExe)
+    $serverExeInstalled = (Test-Path -LiteralPath $serverExe)
+    $thirdPartySteamCmdOk = (Test-Path -LiteralPath $thirdPartySc)
+
+    $installRunning = $false
+    try {
+        if (Get-Process -Name "steamcmd" -ErrorAction SilentlyContinue) {
+            $installRunning = $true
+        }
+        else {
+            $cmds = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue)
+            foreach ($cp in $cmds) {
+                if (([string]$cp.CommandLine).ToLowerInvariant().Contains("install-or-update.bat")) {
+                    $installRunning = $true
+                    break
+                }
+            }
+        }
+    }
+    catch { }
+
+    $fw7777 = Test-FirewallPortCovered -Port 7777 -Protocol "UDP"
+    $fw7778 = Test-FirewallPortCovered -Port 7778 -Protocol "UDP"
+    $fw27015 = Test-FirewallPortCovered -Port 27015 -Protocol "UDP"
+    $fwOk = ($fw7777 -eq $true -and $fw7778 -eq $true -and $fw27015 -eq $true)
+    $fwUnknown = ($null -eq $fw7777 -or $null -eq $fw27015)
+
+    $st = Read-ManagerState -RootDir $RootDir
+    $locals = @(Get-LocalProfileIds -RootDir $RootDir)
+    $profileCount = $locals.Count
+    $hasProfiles = ($profileCount -gt 0)
+    $steamCmdSkipped = [bool]$st.steamCmdSkipped
+    $serverInstallSkipped = [bool]$st.serverInstallSkipped
+    $firewallSkipped = [bool]$st.firewallSkipped
+    $prereqsMet = (($steamCmdInstalled -or $steamCmdSkipped) -and ($serverExeInstalled -or $serverInstallSkipped) -and ($fwOk -or $firewallSkipped))
+    $dashboardAlert = (-not $diskOk -or -not $steamCmdInstalled -or -not $serverExeInstalled)
+    $networkAlert = (-not $fwOk)
+    $needsWelcome = ($prereqsMet -and -not $hasProfiles)
+
+    return @{
+        driveLetter          = $driveLetter
+        diskFreeGB           = $diskFreeGB
+        diskOk               = $diskOk
+        steamCmdInstalled    = $steamCmdInstalled
+        steamCmdSkipped      = $steamCmdSkipped
+        serverExeInstalled   = $serverExeInstalled
+        serverInstallSkipped = $serverInstallSkipped
+        thirdPartySteamCmdOk = $thirdPartySteamCmdOk
+        installRunning       = $installRunning
+        firewallOk           = $fwOk
+        firewallUnknown      = $fwUnknown
+        firewallSkipped      = $firewallSkipped
+        prereqsMet           = $prereqsMet
+        dashboardAlert       = $dashboardAlert
+        networkAlert         = $networkAlert
+        profileCount         = $profileCount
+        hasProfiles          = $hasProfiles
+        needsWelcome         = $needsWelcome
+        tourActive           = [bool]$st.tourActive
+        tourStep             = [int]$st.tourStep
+        tourCompleted        = [bool]$st.tourCompleted
+    }
+}
+
+# --- Status ---
         if ($method -eq "GET" -and $path -eq "/api/status") {
-            $proc = Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue | Select-Object -First 1
-            $cfg = Read-ConfigBat
+            $onboard = Get-OnboardingStatus
+            $allSummary = Get-AllProfilesSummary
+            $hasProfiles = ($allSummary.profiles.Count -gt 0)
             $os = Get-CimInstance Win32_OperatingSystem
-            $disk = Get-PSDrive -Name C -ErrorAction SilentlyContinue
+            $disk = Get-PSDrive -Name $onboard.driveLetter -ErrorAction SilentlyContinue
+
+            if (-not $hasProfiles) {
+                Send-Json -Response $res -Data @{
+                    ok                = $true
+                    hasProfiles       = $false
+                    onboarding        = $onboard
+                    activeProfileId   = ""
+                    activeProfileMeta = $null
+                    allProfiles       = @()
+                    totalRunningCount = 0
+                    totalRunningRamMB = 0
+                    connection        = @{
+                        configuredMode = "auto"
+                        effectiveMode  = "auto"
+                        label          = "Auto-Detect"
+                        joinIp         = ""
+                        joinAddress    = ""
+                        consoleCmd     = ""
+                        note           = "Create your first server profile to configure networking."
+                        verifiedStatus = "warn"
+                        verifiedSummary = "No server profiles yet"
+                    }
+                    server            = @{
+                        running       = $false
+                        pid           = $null
+                        ramMB         = 0
+                        uptime        = $null
+                        startTime     = $null
+                        priority      = $null
+                        playersOnline = 0
+                    }
+                    host              = @{
+                        ramFreeGB            = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+                        ramTotalGB           = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
+                        diskFreeGB           = if ($disk) { [math]::Round($disk.Free / 1GB, 1) } else { 0 }
+                        localIp              = (Get-LocalIp)
+                        publicIp             = $null
+                        tailscalePeersOnline = 0
+                    }
+                    config            = @{
+                        sessionName               = "No Server Yet"
+                        mapName                   = ""
+                        mapModId                  = ""
+                        maxPlayers                = "20"
+                        gamePort                  = "7777"
+                        queryPort                 = "27015"
+                        rconPort                  = "27020"
+                        rconEnabled               = $true
+                        useBattlEye               = $true
+                        modCount                  = 0
+                        usingDefaultAdminPassword = $false
+                    }
+                    updates           = $null
+                    managerUpdate     = (Read-ManagerUpdateCache)
+                    lastSelfUpdate    = (Read-LastSelfUpdate)
+                }
+                continue
+            }
+
+            $activeId = $script:CurrentProfileId
+            $activeMeta = Read-ProfileMeta -RootDir $RootDir -ProfileId $activeId
+            $proc = Get-CurrentServerProc -ProfileId $activeId
+            $cfg = Read-ConfigBat
             $allMods = Get-AllConfiguredModIds -Cfg $cfg
 
             $uptimeStr = $null; $startTimeStr = $null; $ramMB = 0; $srvPid = $null; $priority = $null; $isRunning = $false
             if ($proc) {
                 $isRunning = $true
-                $script:WasServerRunning = $true
+                $script:WasRunningByProfile[$activeId] = $true
                 $srvPid = $proc.Id
                 $ramMB = [math]::Round($proc.WorkingSet64 / 1MB, 0)
                 try { $priority = [string]$proc.PriorityClass } catch { }
@@ -1406,99 +2712,324 @@ while ($Running -and $Listener.IsListening) {
                     $ts = (Get-Date) - $proc.StartTime
                     $uptimeStr = "{0}h {1}m {2}s" -f ([int][math]::Floor($ts.TotalHours)), $ts.Minutes, $ts.Seconds
                     $startTimeStr = $proc.StartTime.ToString("yyyy-MM-dd HH:mm:ss")
-                } catch { }
-                if (((Get-Date) - $script:LastPlayerCountAt).TotalSeconds -ge 10) {
-                    $pr = Get-OnlinePlayersViaRcon -Cfg $cfg
-                    if ($pr.rconOnline) { $script:CachedPlayerCount = @($pr.players).Count }
-                    $script:LastPlayerCountAt = Get-Date
                 }
-            } else {
-                $script:CachedPlayerCount = 0
+                catch { }
+                if (((Get-Date) - $script:LastPlayerCountAtByProfile[$activeId]).TotalSeconds -ge 10) {
+                    $pr = Get-OnlinePlayersViaRcon -Cfg $cfg
+                    if ($pr.rconOnline) { $script:CachedPlayerCountByProfile[$activeId] = @($pr.players).Count }
+                    $script:LastPlayerCountAtByProfile[$activeId] = Get-Date
+                }
+            }
+            else {
+                $script:CachedPlayerCountByProfile[$activeId] = 0
             }
 
-            $tsIp = Get-TailscaleIp
-            $peersOnline = 0
-            if (Test-Path $TailscaleExe) {
-                try {
-                    $tj = (& $TailscaleExe status --json 2>$null) -join "`n"
-                    if ($tj) {
-                        $tobj = $tj | ConvertFrom-Json
-                        if ($tobj.Peer) {
-                            foreach ($pp in $tobj.Peer.PSObject.Properties) {
-                                if ($pp.Value.Online) { $peersOnline++ }
-                            }
-                        }
-                    }
-                } catch { }
+            $netDiag = Get-NetworkDiagnostics -ProfileId $activeId
+            $tsPeersOnline = 0
+            if ($netDiag.tailscale -and $netDiag.tailscale.peers) {
+                $tsPeersOnline = @($netDiag.tailscale.peers | Where-Object { $_.online }).Count
             }
 
             Send-Json -Response $res -Data @{
-                ok = $true
-                server = @{
-                    running = $isRunning
-                    pid = $srvPid
-                    ramMB = $ramMB
-                    uptime = $uptimeStr
-                    startTime = $startTimeStr
-                    priority = $priority
-                    playersOnline = $script:CachedPlayerCount
+                ok                = $true
+                hasProfiles       = $true
+                onboarding        = $onboard
+                activeProfileId   = $activeId
+                activeProfileMeta = $activeMeta
+                allProfiles       = $allSummary.profiles
+                totalRunningCount = $allSummary.totalRunningCount
+                totalRunningRamMB = $allSummary.totalRunningRamMB
+                connection        = @{
+                    configuredMode       = $netDiag.config.networkMode
+                    effectiveMode        = $netDiag.resolved.effectiveMode
+                    label                = $netDiag.resolved.label
+                    vpnKind              = $netDiag.resolved.vpnKind
+                    vpnLabel             = $netDiag.resolved.vpnLabel
+                    joinIp               = $netDiag.resolved.joinIp
+                    joinAddress          = $netDiag.resolved.joinAddress
+                    consoleCmd           = $netDiag.resolved.consoleCmd
+                    note                 = $netDiag.resolved.note
+                    verifiedStatus       = $netDiag.verification.status
+                    verifiedSummary      = $netDiag.verification.summary
+                    tailscalePeersOnline = $tsPeersOnline
                 }
-                host = @{
-                    ramFreeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
-                    ramTotalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
-                    diskFreeGB = if ($disk) { [math]::Round($disk.Free / 1GB, 1) } else { 0 }
-                    localIp = (Get-LocalIp)
-                    tailscaleIp = $tsIp
-                    tailscalePeersOnline = $peersOnline
-                    tailscaleInstalled = (Test-Path $TailscaleExe)
+                server            = @{
+                    running       = $isRunning
+                    pid           = $srvPid
+                    ramMB         = $ramMB
+                    uptime        = $uptimeStr
+                    startTime     = $startTimeStr
+                    priority      = $priority
+                    playersOnline = [int]$script:CachedPlayerCountByProfile[$activeId]
                 }
-                config = @{
-                    sessionName = $cfg["SESSION_NAME"]
-                    mapName = $cfg["MAP_NAME"]
-                    mapModId = (Sanitize-ModId $cfg["MAP_MOD_ID"])
-                    maxPlayers = $cfg["MAX_PLAYERS"]
-                    gamePort = $cfg["GAME_PORT"]
-                    queryPort = $cfg["QUERY_PORT"]
-                    rconPort = $cfg["RCON_PORT"]
-                    rconEnabled = ($cfg["ENABLE_RCON"] -ieq "true")
-                    useBattlEye = ($cfg["USE_BATTLEYE"] -ine "false")
-                    modCount = $allMods.Count
+                host              = @{
+                    ramFreeGB            = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+                    ramTotalGB           = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
+                    diskFreeGB           = if ($disk) { [math]::Round($disk.Free / 1GB, 1) } else { 0 }
+                    localIp              = $netDiag.detected.localIp
+                    publicIp             = $netDiag.detected.publicIp
+                    tailscalePeersOnline = $tsPeersOnline
+                }
+                config            = @{
+                    sessionName               = $cfg["SESSION_NAME"]
+                    mapName                   = $cfg["MAP_NAME"]
+                    mapModId                  = (Sanitize-ModId $cfg["MAP_MOD_ID"])
+                    maxPlayers                = $cfg["MAX_PLAYERS"]
+                    gamePort                  = $cfg["GAME_PORT"]
+                    queryPort                 = $cfg["QUERY_PORT"]
+                    rconPort                  = $cfg["RCON_PORT"]
+                    rconEnabled               = ($cfg["ENABLE_RCON"] -ieq "true")
+                    useBattlEye               = ($cfg["USE_BATTLEYE"] -ine "false")
+                    modCount                  = $allMods.Count
                     usingDefaultAdminPassword = ($cfg["ADMIN_PASSWORD"] -eq "ChangeMeAdmin123")
                 }
-                updates = (Read-UpdateCacheSummary)
+                updates           = (Read-UpdateCacheSummary)
+                managerUpdate     = (Read-ManagerUpdateCache)
+                lastSelfUpdate    = (Read-LastSelfUpdate)
             }
+            continue
+        }
+
+        # --- Onboarding & Prerequisites ---
+        if ($method -eq "GET" -and $path -eq "/api/onboarding/status") {
+            $freshFw = ($req.QueryString["fresh"] -eq "1")
+            Send-Json -Response $res -Data (@{ ok = $true } + (Get-OnboardingStatus -FreshFirewall:$freshFw))
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/onboarding/install-server") {
+            if (-not (Test-Path -LiteralPath $UpdateBat)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "scripts/install-or-update.bat not found." } -StatusCode 404
+                continue
+            }
+            Start-Process -FilePath "cmd.exe" -ArgumentList @("/k", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
+            Send-Json -Response $res -Data @{ ok = $true; message = "Launched SteamCMD & ARK Server installer window. Keep it open - this checklist updates automatically!" }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/onboarding/setup-firewall") {
+            $fwScript = Join-Path $ScriptsDir "setup-firewall.ps1"
+            if (-not (Test-Path -LiteralPath $fwScript)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "scripts/setup-firewall.ps1 not found." } -StatusCode 404
+                continue
+            }
+            try {
+                Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $fwScript + '"')) -Verb RunAs -WorkingDirectory $RootDir
+                $script:CachedFwPorts = $null
+                Send-Json -Response $res -Data @{ ok = $true; message = "Requested Administrator permission to add Windows Firewall rules." }
+            }
+            catch {
+                Send-Json -Response $res -Data @{ ok = $false; error = "UAC canceled or failed: $($_.Exception.Message)" }
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/onboarding/state") {
+            $body = Read-RequestJson -Request $req
+            $st = Read-ManagerState -RootDir $RootDir
+            if ($body.ContainsKey("steamCmdSkipped")) { $st.steamCmdSkipped = [bool]$body["steamCmdSkipped"] }
+            if ($body.ContainsKey("serverInstallSkipped")) { $st.serverInstallSkipped = [bool]$body["serverInstallSkipped"] }
+            if ($body.ContainsKey("firewallSkipped")) { $st.firewallSkipped = [bool]$body["firewallSkipped"] }
+            if ($body.ContainsKey("tourActive")) { $st.tourActive = [bool]$body["tourActive"] }
+            if ($body.ContainsKey("tourStep")) { $st.tourStep = [int]$body["tourStep"] }
+            if ($body.ContainsKey("tourCompleted")) { $st.tourCompleted = [bool]$body["tourCompleted"] }
+            [void](Write-ManagerState -RootDir $RootDir -State $st)
+            Send-Json -Response $res -Data (@{ ok = $true } + (Get-OnboardingStatus))
+            continue
+        }
+
+        # --- Multi-Profile Management ---
+        if ($method -eq "GET" -and $path -eq "/api/profiles") {
+            $sum = Get-AllProfilesSummary
+            $nextPorts = Get-NextFreePorts -RootDir $RootDir
+            Send-Json -Response $res -Data @{
+                ok                = $true
+                activeProfileId   = (Get-ActiveProfileId -RootDir $RootDir)
+                profiles          = $sum.profiles
+                totalRunningCount = $sum.totalRunningCount
+                totalRunningRamMB = $sum.totalRunningRamMB
+                nextFreePorts     = $nextPorts
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/profiles/select") {
+            $body = Read-RequestJson -Request $req
+            $profId = Sanitize-ProfileId -Value ([string]$body["profileId"]) -Fallback ""
+            $locals = @(Get-LocalProfileIds -RootDir $RootDir)
+            if (-not $profId -or $locals -notcontains $profId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile '$profId' not found locally." } -StatusCode 404
+                continue
+            }
+            $st = Read-ManagerState -RootDir $RootDir
+            $st.activeProfileId = $profId
+            [void](Write-ManagerState -RootDir $RootDir -State $st)
+            [void](Set-ActiveProfileContext -ProfileId $profId)
+            $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $profId
+            Send-Json -Response $res -Data @{ ok = $true; activeProfileId = $profId; profile = $meta; message = "Switched to profile '$($meta.displayName)'." }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/profiles/create") {
+            $body = Read-RequestJson -Request $req
+            $profId = [string]$body["profileId"]
+            $displayName = [string]$body["displayName"]
+            $cloneFrom = [string]$body["cloneFrom"]
+            $sessionName = [string]$body["sessionName"]
+            $mapName = [string]$body["mapName"]
+            $mapModId = [string]$body["mapModId"]
+            $adminPw = if ($body.ContainsKey("adminPassword")) { [string]$body["adminPassword"] } else { "" }
+            $copySaves = ($body["copySaves"] -eq $true)
+            $created = New-LocalProfile -RootDir $RootDir -ProfileId $profId -DisplayName $displayName -CloneFromProfileId $cloneFrom -SessionName $sessionName -MapName $mapName -MapModId $mapModId -AdminPassword $adminPw -CopySaves $copySaves
+            if ($body["select"] -ne $false) {
+                $st = Read-ManagerState -RootDir $RootDir
+                $st.activeProfileId = $created.profile.profileId
+                if ($body["startTour"] -eq $true) {
+                    $st.tourActive = $true
+                    $st.tourStep = 0
+                    $st.tourCompleted = $false
+                }
+                [void](Write-ManagerState -RootDir $RootDir -State $st)
+            }
+            Send-Json -Response $res -Data $created
+            continue
+        }
+        if ($method -eq "GET" -and $path -eq "/api/profiles/export") {
+            $profId = if ($req.QueryString["profileId"]) { Sanitize-ProfileId ([string]$req.QueryString["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $includeSave = ($req.QueryString["includeSave"] -ne "0")
+            if (-not $profId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile ID is required." } -StatusCode 400
+                continue
+            }
+            $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+            $dlName = "ark-profile-$profId-$stamp.zip"
+            $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-exp-" + [Guid]::NewGuid().ToString("N") + ".zip")
+            try {
+                [void](Export-LocalProfileZip -RootDir $RootDir -ProfileId $profId -DestZipPath $tmpZip -IncludeSave $includeSave)
+                $zipBytes = [System.IO.File]::ReadAllBytes($tmpZip)
+                $res.StatusCode = 200
+                $res.ContentType = "application/zip"
+                $res.ContentLength64 = $zipBytes.Length
+                $res.Headers.Add("Content-Disposition", "attachment; filename=`"$dlName`"")
+                $res.Headers.Add("Cache-Control", "no-store")
+                $res.OutputStream.Write($zipBytes, 0, $zipBytes.Length)
+                $res.Close()
+            }
+            finally {
+                if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/profiles/import-local") {
+            $targetPid = if ($req.QueryString["targetProfileId"]) { ([string]$req.QueryString["targetProfileId"]).Trim() } else { "" }
+            $overwrite = ($req.QueryString["overwrite"] -eq "1" -or $req.QueryString["overwrite"] -ieq "true")
+            $applyConfigs = ($req.QueryString["applyConfigs"] -ne "0" -and $req.QueryString["applyConfigs"] -ine "false")
+            $autoPorts = ($req.QueryString["autoResolvePorts"] -ne "0" -and $req.QueryString["autoResolvePorts"] -ine "false")
+            $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-imp-" + [Guid]::NewGuid().ToString("N") + ".zip")
+            try {
+                $fs = [System.IO.File]::Create($tmpZip)
+                try { $req.InputStream.CopyTo($fs) } finally { $fs.Close() }
+                $fi = Get-Item -LiteralPath $tmpZip
+                if ($fi.Length -lt 22) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Uploaded file is empty or not a valid ZIP archive." } -StatusCode 400
+                    continue
+                }
+                $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts
+                Send-Json -Response $res -Data $impRes
+            }
+            finally {
+                if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/profiles/update") {
+            $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            [void](Set-ActiveProfileContext -ProfileId $targetId)
+            $updates = @{}
+            if ($body.ContainsKey("displayName")) { $updates["displayName"] = ([string]$body["displayName"]).Trim() }
+            if ($body.ContainsKey("cloudAutoSync")) { $updates["cloudAutoSync"] = [bool]$body["cloudAutoSync"] }
+            if ($body.ContainsKey("cloudKeepCount")) {
+                $kc = [int]$body["cloudKeepCount"]
+                if ($kc -lt 0 -or $kc -gt 500) { $kc = 15 }
+                $updates["cloudKeepCount"] = $kc
+            }
+            if ($body.ContainsKey("clusterEnabled")) { $updates["clusterEnabled"] = [bool]$body["clusterEnabled"] }
+            if ($body.ContainsKey("backupMode")) {
+                $bm = ([string]$body["backupMode"]).Trim().ToLowerInvariant()
+                if (@("local", "cloud", "both") -contains $bm) {
+                    $updates["backupMode"] = $bm
+                    $updates["cloudAutoSync"] = ($bm -ne "local")
+                }
+            }
+            if ($body.ContainsKey("clusterId")) {
+                $cid = ([string]$body["clusterId"]).Trim() -replace '[^a-zA-Z0-9_-]', ''
+                $updates["clusterId"] = if ($cid) { $cid } else { "ArkManagerCluster" }
+            }
+            if ($body.ContainsKey("networkMode")) {
+                $nm = ([string]$body["networkMode"]).Trim().ToLowerInvariant()
+                if (@("auto", "public", "vpn", "lan") -contains $nm) { $updates["networkMode"] = $nm }
+            }
+            if ($body.ContainsKey("vpnProvider")) {
+                $vp = ([string]$body["vpnProvider"]).Trim().ToLowerInvariant()
+                if (@("auto", "tailscale", "zerotier", "radmin", "hamachi", "custom") -contains $vp) { $updates["vpnProvider"] = $vp }
+            }
+            if ($body.ContainsKey("customHost")) {
+                $updates["customHost"] = (([string]$body["customHost"]).Trim() -replace '[^a-zA-Z0-9.\-]', '')
+            }
+            $savedMeta = Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta $updates
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{ ok = $true; profile = $savedMeta; cloudSync = $cloudSync; message = "Saved profile settings for '$($savedMeta.displayName)'." }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/profiles/delete") {
+            $body = Read-RequestJson -Request $req
+            $targetId = [string]$body["profileId"]
+            Send-Json -Response $res -Data (Remove-LocalProfile -RootDir $RootDir -ProfileId $targetId)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/profiles/sync-instance") {
+            $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { [string]$body["profileId"] } else { $script:CurrentProfileId }
+            Send-Json -Response $res -Data (Sync-ProfileInstance -RootDir $RootDir -ProfileId $targetId)
             continue
         }
 
         # --- Start / Stop / Restart / Priority / Update ---
         if ($method -eq "POST" -and $path -eq "/api/server/start") {
-            if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Server is already running." } -StatusCode 409
+            $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            [void](Set-ActiveProfileContext -ProfileId $targetId)
+            if (Get-CurrentServerProc -ProfileId $targetId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile '$targetId' is already running." } -StatusCode 409
                 continue
             }
-            if (-not (Test-Path $StartBat)) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "start-server.bat not found." } -StatusCode 404
+            $portCheck = Test-ProfilePortConflicts -RootDir $RootDir -ProfileId $targetId
+            if ($portCheck.hasConflict) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Port conflict: $($portCheck.message). Change ports in Server Settings first." } -StatusCode 409
                 continue
             }
-            $script:IntentionalStop = $false
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $StartBat + '"')) -WorkingDirectory $RootDir
-            $script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
-            Send-Json -Response $res -Data @{ ok = $true; message = "Server launch initiated!" }
+            [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $targetId)
+            if (-not (Test-Path $LaunchScript)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "launch-server.ps1 not found." } -StatusCode 404
+                continue
+            }
+            $script:IntentionalStopByProfile[$targetId] = $false
+            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
+            $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            Send-Json -Response $res -Data @{ ok = $true; profileId = $targetId; message = "Server launch initiated for '$targetId'!" }
             continue
         }
 
         if ($method -eq "POST" -and $path -eq "/api/server/stop") {
             $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            [void](Set-ActiveProfileContext -ProfileId $targetId)
             $force = ($body["force"] -eq $true)
-            $procs = @(Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)
-            $script:IntentionalStop = $true
-            if ($procs.Count -eq 0) {
-                Send-Json -Response $res -Data @{ ok = $true; message = "Server is already stopped." }
+            $proc = Get-CurrentServerProc -ProfileId $targetId
+            $script:IntentionalStopByProfile[$targetId] = $true
+            if (-not $proc) {
+                Send-Json -Response $res -Data @{ ok = $true; message = "Server '$targetId' is already stopped." }
                 continue
             }
             if ($force) {
-                $procs | Stop-Process -Force
-                Send-Json -Response $res -Data @{ ok = $true; message = "Server force-stopped." }
+                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                Send-Json -Response $res -Data @{ ok = $true; message = "Server '$targetId' force-stopped." }
                 continue
             }
             $cfg = Read-ConfigBat
@@ -1514,9 +3045,10 @@ while ($Running -and $Listener.IsListening) {
                 [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "SaveWorld")
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
-                $script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
-                Send-Json -Response $res -Data @{ ok = $true; message = "Broadcast sent, saved world, and sent DoExit via RCON." }
-            } catch {
+                $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+                Send-Json -Response $res -Data @{ ok = $true; message = "Broadcast sent, saved world, and sent DoExit via RCON for '$targetId'." }
+            }
+            catch {
                 Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = $_.Exception.Message }
             }
             continue
@@ -1524,12 +3056,14 @@ while ($Running -and $Listener.IsListening) {
 
         if ($method -eq "POST" -and $path -eq "/api/server/restart") {
             $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            [void](Set-ActiveProfileContext -ProfileId $targetId)
             $backupFirst = ($body["backupFirst"] -eq $true)
             $cfg = Read-ConfigBat
-            $script:IntentionalStop = $true
+            $script:IntentionalStopByProfile[$targetId] = $true
 
-            $procs = @(Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)
-            if ($procs.Count -gt 0) {
+            $proc = Get-CurrentServerProc -ProfileId $targetId
+            if ($proc) {
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
                         $rp = [int]$cfg["RCON_PORT"]; $pw = $cfg["ADMIN_PASSWORD"]
@@ -1539,57 +3073,58 @@ while ($Running -and $Listener.IsListening) {
                         [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
                         Start-Sleep -Seconds 2
                         try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
-                    } catch {
+                    }
+                    catch {
                         Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = "RCON restart failed: $($_.Exception.Message)" }
                         continue
                     }
                     $waited = 0
-                    while ($waited -lt 25 -and (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) {
+                    while ($waited -lt 25 -and (Get-CurrentServerProc -ProfileId $targetId)) {
                         Start-Sleep -Seconds 1
                         $waited++
                     }
-                } else {
+                }
+                else {
                     Send-Json -Response $res -Data @{ ok = $false; error = "RCON must be enabled for graceful restart." }
                     continue
                 }
             }
-            if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
+            if (Get-CurrentServerProc -ProfileId $targetId) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Server did not exit within 25s. Wait or Force Stop, then Start." }
                 continue
             }
             if ($backupFirst -and (Test-Path $BackupScript)) {
                 $bs = Read-BackupSettings
-                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -KeepCount $bs.keepCount -NoRconSave | Out-Null
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $targetId -KeepCount $bs.keepCount -NoRconSave | Out-Null
             }
-            $script:IntentionalStop = $false
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $StartBat + '"')) -WorkingDirectory $RootDir
-            $script:LastPortalSyncAttempt = (Get-Date).AddMinutes(-5)
-            Send-Json -Response $res -Data @{ ok = $true; message = if ($backupFirst) { "Saved, backed up, and restarting server!" } else { "Saved and restarting server!" } }
+            $script:IntentionalStopByProfile[$targetId] = $false
+            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
+            $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            Send-Json -Response $res -Data @{ ok = $true; message = if ($backupFirst) { "Saved, backed up, and restarting '$targetId'!" } else { "Saved and restarting '$targetId'!" } }
             continue
         }
 
         if ($method -eq "POST" -and $path -eq "/api/server/priority") {
             $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
             $level = [string]$body["priority"]
-            if (@("Normal","AboveNormal","High") -notcontains $level) {
+            if (@("Normal", "AboveNormal", "High") -notcontains $level) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Priority must be Normal, AboveNormal, or High." } -StatusCode 400
                 continue
             }
-            $procs = @(Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)
-            if ($procs.Count -eq 0) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Server is not running." }
+            $proc = Get-CurrentServerProc -ProfileId $targetId
+            if (-not $proc) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Server '$targetId' is not running." }
                 continue
             }
-            foreach ($p in $procs) {
-                $p.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::$level
-            }
-            Send-Json -Response $res -Data @{ ok = $true; priority = $level; message = "Set ShooterGameServer priority to $level." }
+            $proc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::$level
+            Send-Json -Response $res -Data @{ ok = $true; priority = $level; message = "Set '$targetId' priority to $level." }
             continue
         }
 
         if ($method -eq "POST" -and $path -eq "/api/server/update") {
             if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Stop the server before updating." } -StatusCode 409
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop all running servers before updating shared ARK files." } -StatusCode 409
                 continue
             }
             Start-Process -FilePath "cmd.exe" -ArgumentList @("/k", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
@@ -1605,13 +3140,13 @@ while ($Running -and $Listener.IsListening) {
             $whitelist = Read-SteamIdList -Paths @($WhitelistPath)
             $admins = Read-SteamIdList -Paths @($AdminListPath)
             Send-Json -Response $res -Data @{
-                ok = $true
+                ok         = $true
                 rconOnline = [bool]$onlineRes.rconOnline
-                error = $onlineRes.error
-                online = @($onlineRes.players)
-                banned = @($banned)
-                whitelist = @($whitelist)
-                admins = @($admins)
+                error      = $onlineRes.error
+                online     = @($onlineRes.players)
+                banned     = @($banned)
+                whitelist  = @($whitelist)
+                admins     = @($admins)
             }
             continue
         }
@@ -1635,7 +3170,7 @@ while ($Running -and $Listener.IsListening) {
                 }
                 "ban" {
                     $out = ""
-                    if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
+                    if (Get-CurrentServerProc) {
                         try { $out = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "BanPlayer $steamId") } catch { }
                     }
                     Add-SteamIdToFile -Path $BanListSaved -SteamId $steamId
@@ -1643,7 +3178,7 @@ while ($Running -and $Listener.IsListening) {
                 }
                 "unban" {
                     $out = ""
-                    if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
+                    if (Get-CurrentServerProc) {
                         try { $out = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "UnbanPlayer $steamId") } catch { }
                     }
                     Remove-SteamIdFromFile -Path $BanListSaved -SteamId $steamId
@@ -1686,9 +3221,16 @@ while ($Running -and $Listener.IsListening) {
         if ($method -eq "GET" -and $path -eq "/api/updates/check") {
             $cached = ($req.QueryString["cached"] -eq "1")
             if ($cached -and (Test-Path $UpdateCachePath)) {
-                $raw = ([System.IO.File]::ReadAllText($UpdateCachePath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
-                Send-Text -Response $res -Text $raw -ContentType "application/json; charset=utf-8"
-                continue
+                $reconciled = Sync-UpdateCacheToConfiguredMods
+                if ($null -ne $reconciled) {
+                    $cfgIds = @(Get-AllConfiguredModIds -Cfg (Read-ConfigBat))
+                    $cachedIds = @($reconciled.mods | ForEach-Object { [string]$_.id })
+                    $missingConfigured = @($cfgIds | Where-Object { $cachedIds -notcontains $_ })
+                    if ($missingConfigured.Count -eq 0) {
+                        Send-Json -Response $res -Data $reconciled
+                        continue
+                    }
+                }
             }
             Send-Json -Response $res -Data (Invoke-UpdateCheck)
             continue
@@ -1712,7 +3254,34 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
 
-        # --- Network / Tailscale Diagnostics ---
+        # --- Network & Connection Diagnostics (Mode-Adaptive) ---
+        if ($method -eq "GET" -and $path -eq "/api/network/diagnostics") {
+            $forceFresh = ($req.QueryString["fresh"] -eq "1")
+            Send-Json -Response $res -Data (Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId -ForceFresh:$forceFresh)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/network/config") {
+            $body = Read-RequestJson -Request $req
+            $updates = @{}
+            if ($body.ContainsKey("networkMode")) {
+                $nm = ([string]$body["networkMode"]).Trim().ToLowerInvariant()
+                if (@("auto", "public", "vpn", "lan") -contains $nm) { $updates["networkMode"] = $nm }
+            }
+            if ($body.ContainsKey("vpnProvider")) {
+                $vp = ([string]$body["vpnProvider"]).Trim().ToLowerInvariant()
+                if (@("auto", "tailscale", "zerotier", "radmin", "hamachi", "custom") -contains $vp) { $updates["vpnProvider"] = $vp }
+            }
+            if ($body.ContainsKey("customHost")) {
+                $updates["customHost"] = (([string]$body["customHost"]).Trim() -replace '[^a-zA-Z0-9.\-]', '')
+            }
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta $updates)
+            $cloudSync = Invoke-AutoCloudConfigSync
+            $diag = Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId
+            $diag["message"] = "Saved network mode ($($diag.resolved.label))."
+            $diag["cloudSync"] = $cloudSync
+            Send-Json -Response $res -Data $diag
+            continue
+        }
         if ($method -eq "GET" -and $path -eq "/api/network/tailscale") {
             Send-Json -Response $res -Data (@{ ok = $true } + (Get-TailscaleDiagnostics))
             continue
@@ -1720,18 +3289,27 @@ while ($Running -and $Listener.IsListening) {
         if ($method -eq "POST" -and $path -eq "/api/network/ping") {
             $body = Read-RequestJson -Request $req
             $ip = ([string]$body["ip"]).Trim()
-            if ($ip -notmatch '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$') {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Invalid Tailscale IPv4 address." } -StatusCode 400
+            $pMode = ([string]$body["mode"]).Trim().ToLowerInvariant()
+            if ($ip -notmatch '^[a-zA-Z0-9.\-]{1,128}$') {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Enter a valid IPv4 address or hostname." } -StatusCode 400
                 continue
             }
-            if (-not (Test-Path $TailscaleExe)) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Tailscale is not installed." } -StatusCode 404
-                continue
+            if ($pMode -eq "tailscale" -or ($pMode -eq "" -and $ip -match '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$' -and (Test-Path $TailscaleExe))) {
+                if (-not (Test-Path $TailscaleExe)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Tailscale is not installed." } -StatusCode 404
+                    continue
+                }
+                $outLines = @(& $TailscaleExe ping -c 3 --timeout=3s $ip 2>&1)
+                $outText = ($outLines -join "`n")
+                $routeMode = if ($outText -match 'via \d+\.\d+\.\d+\.\d+') { "direct" } elseif ($outText -match 'via DERP') { "relay" } else { "unknown" }
+                Send-Json -Response $res -Data @{ ok = $true; ip = $ip; mode = $routeMode; output = $outText }
             }
-            $outLines = @(& $TailscaleExe ping -c 3 --timeout=3s $ip 2>&1)
-            $outText = ($outLines -join "`n")
-            $mode = if ($outText -match 'via \d+\.\d+\.\d+\.\d+') { "direct" } elseif ($outText -match 'via DERP') { "relay" } else { "unknown" }
-            Send-Json -Response $res -Data @{ ok = $true; ip = $ip; mode = $mode; output = $outText }
+            else {
+                $outLines = @(& ping.exe -n 3 -w 2000 $ip 2>&1)
+                $outText = ($outLines -join "`n")
+                $okPing = ($LASTEXITCODE -eq 0 -or $outText -match 'TTL=')
+                Send-Json -Response $res -Data @{ ok = $true; ip = $ip; mode = $(if ($okPing) { "icmp-ok" } else { "icmp-fail" }); output = $outText }
+            }
             continue
         }
 
@@ -1748,7 +3326,7 @@ while ($Running -and $Listener.IsListening) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "RCON is disabled in config.bat." }
                 continue
             }
-            if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) {
+            if (-not (Get-CurrentServerProc)) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Server is not running." }
                 continue
             }
@@ -1759,7 +3337,8 @@ while ($Running -and $Listener.IsListening) {
                 $output = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $ct)
                 if ($ct -imatch '^SaveWorld\b') { Send-SafeBroadcast -Cfg $cfg -Message "World saved!" }
                 Send-Json -Response $res -Data @{ ok = $true; output = $output }
-            } catch {
+            }
+            catch {
                 Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message }
             }
             continue
@@ -1768,9 +3347,10 @@ while ($Running -and $Listener.IsListening) {
         # --- Live Chat ---
         if ($method -eq "GET" -and $path -eq "/api/chat") {
             $cfg = Read-ConfigBat
-            $isRunning = ($null -ne (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue))
+            $isRunning = ($null -ne (Get-CurrentServerProc))
             if ($isRunning) { [void](Poll-RconChat -Cfg $cfg) }
-            Send-Json -Response $res -Data @{ ok = $true; online = $isRunning; messages = @($script:ChatHistory) }
+            $chatList = Get-ProfileChatList
+            Send-Json -Response $res -Data @{ ok = $true; online = $isRunning; messages = @($chatList) }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/chat/send") {
@@ -1786,7 +3366,7 @@ while ($Running -and $Listener.IsListening) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "RCON is disabled in config.bat." }
                 continue
             }
-            if (-not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) {
+            if (-not (Get-CurrentServerProc)) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Server is not running." }
                 continue
             }
@@ -1794,10 +3374,12 @@ while ($Running -and $Listener.IsListening) {
                 $rCmd = if ($mode -eq "broadcast") { "Broadcast " + $msg } else { "ServerChat " + $msg }
                 [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $rCmd)
                 $tag = if ($mode -eq "broadcast") { "[Broadcast] " } else { "[Admin] " }
-                $script:ChatHistory.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = ($tag + $msg); isAdmin = $true })
-                while ($script:ChatHistory.Count -gt 100) { $script:ChatHistory.RemoveAt(0) }
-                Send-Json -Response $res -Data @{ ok = $true; messages = @($script:ChatHistory) }
-            } catch {
+                $chatList = Get-ProfileChatList
+                $chatList.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = ($tag + $msg); isAdmin = $true })
+                while ($chatList.Count -gt 100) { $chatList.RemoveAt(0) }
+                Send-Json -Response $res -Data @{ ok = $true; messages = @($chatList) }
+            }
+            catch {
                 Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message }
             }
             continue
@@ -1817,7 +3399,8 @@ while ($Running -and $Listener.IsListening) {
             $tail = @()
             try {
                 $tail = @(Get-Content -Path $latest.FullName -Tail 200 -ErrorAction Stop)
-            } catch {
+            }
+            catch {
                 $fs = New-Object System.IO.FileStream($latest.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
                 $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
                 $all = $sr.ReadToEnd() -split "\r?\n"
@@ -1853,7 +3436,83 @@ while ($Running -and $Listener.IsListening) {
             if ($updates.ContainsKey("MAX_PLAYERS") -and ($updates["MAX_PLAYERS"] -match '^\d+$')) {
                 Set-IniKeyInSection -Path $GusPath -Section "/Script/Engine.GameSession" -KeyValues @{ MaxPlayers = $updates["MAX_PLAYERS"] }
             }
-            Send-Json -Response $res -Data @{ ok = $true; message = "Saved config.bat (restart server to apply)." }
+            [void](Sync-UpdateCacheToConfiguredMods)
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{ ok = $true; message = "Saved config.bat (restart server to apply)."; cloudSync = $cloudSync }
+            continue
+        }
+
+        # --- Launch Options GET/POST ---
+        if ($method -eq "GET" -and $path -eq "/api/launch-options") {
+            $opts = Read-LaunchOptions
+            $preview = Get-LaunchCommandPreview
+            Send-Json -Response $res -Data @{ ok = $true; options = $opts; preview = $preview }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/launch-options") {
+            $body = Read-RequestJson -Request $req
+            $flags = [ordered]@{}
+            if ($body.ContainsKey("flags") -and $body["flags"]) {
+                foreach ($p in $body["flags"].PSObject.Properties) {
+                    $flags[$p.Name] = @{
+                        enabled = [bool]$p.Value.enabled
+                        value   = if ($null -ne $p.Value.value) { [string]$p.Value.value } else { "" }
+                    }
+                }
+            }
+            $urlParams = [ordered]@{}
+            if ($body.ContainsKey("urlParams") -and $body["urlParams"]) {
+                foreach ($p in $body["urlParams"].PSObject.Properties) {
+                    $urlParams[$p.Name] = @{
+                        enabled = [bool]$p.Value.enabled
+                        value   = if ($null -ne $p.Value.value) { [string]$p.Value.value } else { "" }
+                    }
+                }
+            }
+            $cFlags = [System.Collections.Generic.List[object]]::new()
+            if ($body.ContainsKey("customFlags") -and $body["customFlags"]) {
+                foreach ($cf in @($body["customFlags"])) {
+                    $nm = ([string]$cf.name).Trim()
+                    if (-not $nm) { continue }
+                    $cFlags.Add(@{
+                            name    = $nm
+                            value   = if ($null -ne $cf.value) { [string]$cf.value } else { "" }
+                            enabled = [bool]$cf.enabled
+                        })
+                }
+            }
+            $cUrl = [System.Collections.Generic.List[object]]::new()
+            if ($body.ContainsKey("customUrlParams") -and $body["customUrlParams"]) {
+                foreach ($cu in @($body["customUrlParams"])) {
+                    $nm = ([string]$cu.name).Trim()
+                    if (-not $nm) { continue }
+                    $cUrl.Add(@{
+                            name    = $nm
+                            value   = if ($null -ne $cu.value) { [string]$cu.value } else { "" }
+                            enabled = [bool]$cu.enabled
+                        })
+                }
+            }
+            $optsToSave = @{
+                flags           = $flags
+                urlParams       = $urlParams
+                customFlags     = @($cFlags)
+                customUrlParams = @($cUrl)
+            }
+            Write-LaunchOptions -Options $optsToSave
+            if ($flags.Contains("-NoBattlEye")) {
+                $beVal = if ($flags["-NoBattlEye"].enabled) { "false" } else { "true" }
+                Write-ConfigBat -Updates @{ USE_BATTLEYE = $beVal }
+            }
+            $preview = Get-LaunchCommandPreview
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{
+                ok        = $true
+                message   = "Saved launch options (restart server to apply)."
+                options   = $optsToSave
+                preview   = $preview
+                cloudSync = $cloudSync
+            }
             continue
         }
 
@@ -1887,7 +3546,8 @@ while ($Running -and $Listener.IsListening) {
             }
             if ($gusUpdates.Count -gt 0) { Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues $gusUpdates }
             if ($gameUpdates.Count -gt 0) { Set-IniKeyInSection -Path $GamePath -Section "/script/shootergame.shootergamemode" -KeyValues $gameUpdates }
-            Send-Json -Response $res -Data @{ ok = $true; message = "Saved rates & gameplay settings. Custom spawns & loot drops preserved." }
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{ ok = $true; message = "Saved rates & gameplay settings. Custom spawns & loot drops preserved."; cloudSync = $cloudSync }
             continue
         }
 
@@ -1895,47 +3555,43 @@ while ($Running -and $Listener.IsListening) {
         if ($method -eq "GET" -and $path -eq "/api/mods") {
             $cfg = Read-ConfigBat
             $mapModId = Sanitize-ModId $cfg["MAP_MOD_ID"]
-            $modList = [System.Collections.Generic.List[object]]::new()
+            $allLookup = [System.Collections.Generic.List[string]]::new()
+            if ($mapModId) { $allLookup.Add($mapModId) }
+            $rawIds = [System.Collections.Generic.List[string]]::new()
             if ($cfg["MOD_IDS"]) {
                 foreach ($id in @($cfg["MOD_IDS"] -split ',')) {
                     $clean = Sanitize-ModId $id
-                    if ($clean) {
-                        $name = if ($KnownMods.ContainsKey($clean)) { $KnownMods[$clean] } else { "Workshop Mod $clean" }
-                        $modList.Add(@{ id = $clean; name = $name; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean"; steamUrl = "steam://url/CommunityFilePage/$clean" })
+                    if ($clean -and -not $rawIds.Contains($clean)) {
+                        $rawIds.Add($clean)
+                        if (-not $allLookup.Contains($clean)) { $allLookup.Add($clean) }
                     }
                 }
+            }
+            $titles = if ($allLookup.Count -gt 0) { Resolve-ModTitles -ModIds @($allLookup) } else { @{} }
+            $modList = [System.Collections.Generic.List[object]]::new()
+            foreach ($clean in $rawIds) {
+                $name = if ($titles.ContainsKey($clean)) { $titles[$clean] } else { "Workshop Mod $clean" }
+                $modList.Add(@{ id = $clean; name = $name; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean"; steamUrl = "steam://url/CommunityFilePage/$clean" })
             }
             $expected = @()
             if ($mapModId) { $expected += $mapModId }
             foreach ($m in $modList) { $expected += $m.id }
             $expectedStr = ($expected -join ",")
-            $gusActive = Get-IniKeyInSection -Path $GusPath -Section "ServerSettings" -Key "ActiveMods"
+            $gusActive = ([string](Get-IniKeyInSection -Path $GusPath -Section "ServerSettings" -Key "ActiveMods")).Trim()
             $gameModIds = (@(Get-ModInstallerIds) -join ",")
             $inSync = ($gusActive -eq $expectedStr) -and ($gameModIds -eq $expectedStr)
             $mapObj = if ($mapModId) {
-                $mn = if ($KnownMods.ContainsKey($mapModId)) { $KnownMods[$mapModId] } else { "Workshop Map $mapModId" }
+                $mn = if ($titles.ContainsKey($mapModId)) { $titles[$mapModId] } else { "Workshop Map $mapModId" }
                 @{ id = $mapModId; name = $mn; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$mapModId"; steamUrl = "steam://url/CommunityFilePage/$mapModId" }
-            } else { $null }
+            }
+            else { $null }
             $colId = Sanitize-ModId $cfg["MOD_COLLECTION_ID"]
             Send-Json -Response $res -Data @{
                 ok = $true; mapMod = $mapObj; mods = @($modList); inSync = $inSync
                 collectionId = $colId
                 collectionWebUrl = if ($colId) { "https://steamcommunity.com/sharedfiles/filedetails/?id=$colId" } else { "" }
                 collectionSteamUrl = if ($colId) { "steam://url/CommunityFilePage/$colId" } else { "" }
-                knownCatalog = @(
-                    @{ id = "731604991";  name = "Structures Plus (S+)" },
-                    @{ id = "1609138312"; name = "Dino Storage v2" },
-                    @{ id = "1404697612"; name = "Awesome SpyGlass!" },
-                    @{ id = "1967741708"; name = "Lethals Reusables" },
-                    @{ id = "1428596566"; name = "Auto Engrams!" },
-                    @{ id = "2859999627"; name = "Player finder (Tribe Nametags)" },
-                    @{ id = "566885854";  name = "Death Helper (Corpse Beacon)" },
-                    @{ id = "761535755";  name = "Ultra Stacks" },
-                    @{ id = "889745138";  name = "Awesome Teleporters!" },
-                    @{ id = "751991809";  name = "Death Recovery Mod (v1.13)" },
-                    @{ id = "821530042";  name = "Upgrade Station v1.8i" },
-                    @{ id = "1295978823"; name = "Simple Spawners" }
-                )
+                knownCatalog = @()
             }
             continue
         }
@@ -1956,7 +3612,9 @@ while ($Running -and $Listener.IsListening) {
             Write-ConfigBat -Updates @{ MAP_MOD_ID = $mapModId; MOD_IDS = ($cleanMods -join ","); MOD_COLLECTION_ID = $colId }
             Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues @{ ActiveMods = ($allIds -join ",") }
             Set-ModInstallerSection -Ids @($allIds)
-            Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) mod(s) across all 3 configs."; total = $allIds.Count }
+            [void](Sync-UpdateCacheToConfiguredMods)
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) mod(s) across all 3 configs."; total = $allIds.Count; cloudSync = $cloudSync }
             continue
         }
 
@@ -1981,14 +3639,16 @@ while ($Running -and $Listener.IsListening) {
         }
         if ($method -eq "POST" -and $path -eq "/api/backups/create") {
             $cfg = Read-ConfigBat
-            $isRunning = ($null -ne (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue))
+            $curId = $script:CurrentProfileId
+            $isRunning = ($null -ne (Get-CurrentServerProc -ProfileId $curId))
             if ($isRunning) {
                 Send-SafeBroadcast -Cfg $cfg -Message "Creating world backup - brief lag possible..."
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
                         [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "SaveWorld")
                         Start-Sleep -Seconds 2
-                    } catch { }
+                    }
+                    catch { }
                 }
             }
             if (-not (Test-Path $BackupDir)) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null }
@@ -2000,20 +3660,79 @@ while ($Running -and $Listener.IsListening) {
                 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
                 if (Test-Path $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
                 if (Test-Path $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
-                if (Test-Path $ConfigBat) { Copy-Item -Path $ConfigBat -Destination (Join-Path $stageDir "config.bat") -Force }
+                $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $curId
+                foreach ($pair in @(
+                        @{ Src = $pNow.ConfigBat; Dst = "config.bat" },
+                        @{ Src = $pNow.LaunchJson; Dst = "launch-options.json" },
+                        @{ Src = $pNow.ProfileJson; Dst = "profile.json" },
+                        @{ Src = $pNow.BackupSettings; Dst = "backup-settings.json" },
+                        @{ Src = $pNow.AutoSettings; Dst = "automation-settings.json" },
+                        @{ Src = $pNow.PortalSync; Dst = "portal-sync.json" }
+                    )) {
+                    if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
+                }
+                $listsDir = Join-Path $stageDir "PlayerLists"
+                New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
+                foreach ($lf in @(
+                        @{ Src = $pNow.BanListSaved; Dst = "Saved_BanList.txt" },
+                        @{ Src = $pNow.BanListBin; Dst = "Bin_BanList.txt" },
+                        @{ Src = $pNow.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
+                        @{ Src = $pNow.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
+                    )) {
+                    if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
+                }
                 if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
                 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
                 $info = Get-Item $zipPath
+                $sizeMB = [math]::Round($info.Length / 1MB, 2)
+                $cloudUpload = $null
+                $localRemoved = $false
+                $bMode = "local"
+                try {
+                    $cc = Read-CloudStorageConfig -RootDir $RootDir
+                    $metaNow = Read-ProfileMeta -RootDir $RootDir -ProfileId $curId
+                    $bMode = if ($metaNow.backupMode -and @("local", "cloud", "both") -contains ([string]$metaNow.backupMode).ToLowerInvariant()) {
+                        ([string]$metaNow.backupMode).ToLowerInvariant()
+                    }
+                    elseif ($metaNow.cloudAutoSync) { "both" }
+                    else { "local" }
+
+                    if ($bMode -ne "local") {
+                        if ($cc.enabled) {
+                            $cloudUpload = Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $curId -LocalZipPath $zipPath
+                            if ($bMode -eq "cloud" -and $cloudUpload -and $cloudUpload.ok) {
+                                Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+                                $localRemoved = $true
+                            }
+                        }
+                        else {
+                            $cloudUpload = @{ ok = $false; error = "Cloud storage is disabled - local backup preserved." }
+                        }
+                    }
+                }
+                catch {
+                    $cloudUpload = @{ ok = $false; error = $_.Exception.Message }
+                }
                 if ($isRunning) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
-                Send-Json -Response $res -Data @{ ok = $true; name = $zipName; sizeMB = [math]::Round($info.Length / 1MB, 2); message = "Created backup $zipName" }
-            } finally {
+                $msg = if ($localRemoved) {
+                    "Uploaded cloud-only backup $zipName (local copy removed)"
+                }
+                elseif ($bMode -eq "cloud") {
+                    "Created backup $zipName (kept locally because cloud upload did not complete)"
+                }
+                else {
+                    "Created backup $zipName"
+                }
+                Send-Json -Response $res -Data @{ ok = $true; name = $zipName; sizeMB = $sizeMB; backupMode = $bMode; localRemoved = $localRemoved; message = $msg; cloudUpload = $cloudUpload }
+            }
+            finally {
                 if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
             }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/backups/restore") {
-            if (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Stop the server first before restoring a backup." } -StatusCode 409
+            if (Get-CurrentServerProc) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop this profile's server first before restoring a backup." } -StatusCode 409
                 continue
             }
             $body = Read-RequestJson -Request $req
@@ -2048,11 +3767,27 @@ while ($Running -and $Listener.IsListening) {
                         if (-not (Test-Path $ConfigDir)) { New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null }
                         Copy-Item -Path (Join-Path $extCfg "*") -Destination $ConfigDir -Recurse -Force
                     }
+                    if ($restoreConfigs) {
+                        $pCur = Get-ProfilePaths -RootDir $RootDir -ProfileId $script:CurrentProfileId
+                        foreach ($pair in @(
+                                @{ Src = "config.bat"; Dst = $pCur.ConfigBat },
+                                @{ Src = "launch-options.json"; Dst = $pCur.LaunchJson },
+                                @{ Src = "profile.json"; Dst = $pCur.ProfileJson },
+                                @{ Src = "backup-settings.json"; Dst = $pCur.BackupSettings },
+                                @{ Src = "automation-settings.json"; Dst = $pCur.AutoSettings },
+                                @{ Src = "portal-sync.json"; Dst = $pCur.PortalSync }
+                            )) {
+                            $sp = Join-Path $extDir $pair.Src
+                            if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
+                        }
+                    }
                     Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored $name! Safety copy saved as $safety" }
-                } finally {
+                }
+                finally {
                     if (Test-Path $extDir) { Remove-Item -Path $extDir -Recurse -Force -ErrorAction SilentlyContinue }
                 }
-            } else {
+            }
+            else {
                 $snapPath = Join-Path $SavesDir $name
                 if (-not (Test-Path $snapPath)) {
                     Send-Json -Response $res -Data @{ ok = $false; error = "Snapshot file not found in SavedArks." } -StatusCode 404
@@ -2121,12 +3856,12 @@ while ($Running -and $Listener.IsListening) {
             $psNow = Read-PortalSyncSettings
             $det = Get-BestHostConnection -Mode $psNow.connectionMode -CustomIp $psNow.customJoinIp
             Send-Json -Response $res -Data @{
-                ok = $true
-                settings = $psNow
+                ok                 = $true
+                settings           = $psNow
                 detectedConnection = $det
-                lastSyncAt = $script:LastPortalSyncAt
-                lastSyncStatus = $script:LastPortalSyncStatus
-                lastSyncError = $script:LastPortalSyncError
+                lastSyncAt         = $script:LastPortalSyncAtByProfile[$script:CurrentProfileId]
+                lastSyncStatus     = $script:LastPortalSyncStatusByProfile[$script:CurrentProfileId]
+                lastSyncError      = $script:LastPortalSyncErrorByProfile[$script:CurrentProfileId]
             }
             continue
         }
@@ -2139,15 +3874,15 @@ while ($Running -and $Listener.IsListening) {
                 continue
             }
             $cm = if ($body.ContainsKey("connectionMode")) { ([string]$body["connectionMode"]).Trim().ToLower() } else { $cur.connectionMode }
-            if (@("auto","tailscale","public","lan","custom") -notcontains $cm) { $cm = "auto" }
+            if (@("auto", "tailscale", "public", "lan", "custom") -notcontains $cm) { $cm = "auto" }
             $cip = if ($body.ContainsKey("customJoinIp")) { ([string]$body["customJoinIp"]).Trim() -replace '[^a-zA-Z0-9\.\-]', '' } else { $cur.customJoinIp }
             $ns = @{
-                enabled = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $cur.enabled }
-                portalUrl = if ($body.ContainsKey("portalUrl")) { ([string]$body["portalUrl"]).Trim() } else { $cur.portalUrl }
-                syncSecret = if ($body.ContainsKey("syncSecret")) { ([string]$body["syncSecret"]).Trim() } else { $cur.syncSecret }
-                serverId = $sid
+                enabled        = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $cur.enabled }
+                portalUrl      = if ($body.ContainsKey("portalUrl")) { ([string]$body["portalUrl"]).Trim() } else { $cur.portalUrl }
+                syncSecret     = if ($body.ContainsKey("syncSecret")) { ([string]$body["syncSecret"]).Trim() } else { $cur.syncSecret }
+                serverId       = $sid
                 connectionMode = $cm
-                customJoinIp = $cip
+                customJoinIp   = $cip
             }
             Write-PortalSyncSettings -Settings $ns
             $syncRes = $null
@@ -2155,9 +3890,9 @@ while ($Running -and $Listener.IsListening) {
                 $syncRes = Invoke-PortalSync
             }
             Send-Json -Response $res -Data @{
-                ok = $true
-                message = "Saved Cloud Portal sync settings."
-                settings = $ns
+                ok         = $true
+                message    = "Saved Cloud Portal sync settings."
+                settings   = $ns
                 syncResult = $syncRes
             }
             continue
@@ -2172,33 +3907,369 @@ while ($Running -and $Listener.IsListening) {
             $cfg = Read-ConfigBat
             $hm = Get-HeatmapRulesFromGameIni
             Send-Json -Response $res -Data @{
-                ok = $true
-                mapName = $cfg["MAP_NAME"]
+                ok           = $true
+                mapName      = $cfg["MAP_NAME"]
                 customSpawns = @($hm.customSpawns)
-                customDrops = @($hm.customDrops)
+                customDrops  = @($hm.customDrops)
             }
             continue
         }
 
-        # --- Raw INI Editor ---
-        if ($method -eq "GET" -and $path -eq "/api/ini") {
+        # --- BYO Cloud Storage (Global Link) & Flat Server Profiles ---
+        if ($method -eq "GET" -and $path -eq "/api/cloud/config") {
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            Send-Json -Response $res -Data (Build-CloudConfigResponse -Config $cc)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/config") {
+            $body = Read-RequestJson -Request $req
+            $cur = Read-CloudStorageConfig -RootDir $RootDir
+            $parsedFromLink = $null
+            if ($body.ContainsKey("connectionLink") -and -not [string]::IsNullOrWhiteSpace([string]$body["connectionLink"])) {
+                $parsedFromLink = Parse-CloudConnectionLink -Link ([string]$body["connectionLink"])
+            }
+            $next = @{}
+            foreach ($k in @($cur.Keys)) { $next[$k] = $cur[$k] }
+            if ($parsedFromLink) {
+                foreach ($pk in @($parsedFromLink.Keys)) { $next[$pk] = $parsedFromLink[$pk] }
+            }
+            foreach ($k in @("enabled", "provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix")) {
+                if ($body.ContainsKey($k)) {
+                    if ($k -eq "enabled") { $next[$k] = [bool]$body[$k] }
+                    else { $next[$k] = ([string]$body[$k]).Trim() }
+                }
+            }
+            $saved = Write-CloudStorageConfig -RootDir $RootDir -Config $next
+            $resp = Build-CloudConfigResponse -Config $saved
+            $resp["message"] = "Saved global cloud storage settings."
+            Send-Json -Response $res -Data $resp
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/test") {
+            $body = Read-RequestJson -Request $req
+            $testCfg = Read-CloudStorageConfig -RootDir $RootDir
+            if ($body.ContainsKey("connectionLink") -and -not [string]::IsNullOrWhiteSpace([string]$body["connectionLink"])) {
+                $parsed = Parse-CloudConnectionLink -Link ([string]$body["connectionLink"])
+                foreach ($pk in @($parsed.Keys)) { $testCfg[$pk] = $parsed[$pk] }
+            }
+            foreach ($k in @("provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix")) {
+                if ($body.ContainsKey($k) -and $null -ne $body[$k]) {
+                    $testCfg[$k] = ([string]$body[$k]).Trim()
+                }
+            }
+            Send-Json -Response $res -Data (Test-CloudStorageConnection -Config $testCfg)
+            continue
+        }
+        if ($method -eq "GET" -and $path -eq "/api/cloud/profiles") {
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            $locals = @(Get-LocalProfileIds -RootDir $RootDir)
+            $cloudProfiles = @(Get-CloudProfiles -Config $cc)
+            $merged = @($cloudProfiles | ForEach-Object {
+                    $item = $_
+                    $item["isLocal"] = ($locals -contains $item["profileId"])
+                    $item
+                })
+            Send-Json -Response $res -Data @{ ok = $true; profiles = $merged; activeProfileId = (Get-ActiveProfileId -RootDir $RootDir) }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/sync-profile") {
+            $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            Send-Json -Response $res -Data (Sync-CloudProfileBundle -RootDir $RootDir -Config $cc -ProfileId $targetId)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/download-profile") {
+            $body = Read-RequestJson -Request $req
+            $profId = Sanitize-ProfileId -Value ([string]$body["profileId"]) -Fallback ""
+            $targetPid = if ($body.ContainsKey("targetProfileId") -and -not [string]::IsNullOrWhiteSpace([string]$body["targetProfileId"])) {
+                Sanitize-ProfileId -Value ([string]$body["targetProfileId"]) -Fallback $profId
+            }
+            else {
+                $profId
+            }
+            if (-not $profId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile ID is required." } -StatusCode 400
+                continue
+            }
+            if (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $targetPid) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop profile '$targetPid' before overwriting it from cloud." } -StatusCode 409
+                continue
+            }
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            $backupName = if ($body.ContainsKey("backupName") -and $null -ne $body["backupName"]) { ([string]$body["backupName"]).Trim() } else { "__latest__" }
+            $applyConfigs = if ($body.ContainsKey("applyConfigs")) { [bool]$body["applyConfigs"] } else { $true }
+            $autoPorts = if ($body.ContainsKey("autoResolvePorts")) { [bool]$body["autoResolvePorts"] } else { $true }
+            Send-Json -Response $res -Data (Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts)
+            continue
+        }
+        if ($method -eq "GET" -and $path -eq "/api/cloud/backups") {
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            $profId = if ($req.QueryString["profileId"]) { Sanitize-ProfileId ([string]$req.QueryString["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            $cloudList = @()
+            if ($cc.enabled -and $cc.endpoint -and $cc.accessKey) {
+                try { $cloudList = @(Get-CloudProfileBackups -Config $cc -ProfileId $profId) } catch { $cloudList = @() }
+            }
+            $localMap = @{}
+            if (Test-Path -LiteralPath $pNow.BackupsDir) {
+                foreach ($f in @(Get-ChildItem -LiteralPath $pNow.BackupsDir -Filter "*.zip" -File)) {
+                    $localMap[$f.Name] = @{
+                        name    = $f.Name
+                        sizeMB  = [math]::Round($f.Length / 1MB, 2)
+                        created = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    }
+                }
+            }
+            $cloudNames = @{}
+            $merged = [System.Collections.Generic.List[object]]::new()
+            foreach ($cb in $cloudList) {
+                $cloudNames[$cb.name] = $true
+                $hasLocal = $localMap.ContainsKey($cb.name)
+                $merged.Add(@{
+                        name      = $cb.name
+                        sizeMB    = $cb.sizeMB
+                        created   = if ($hasLocal) { $localMap[$cb.name].created } else { $cb.lastModified }
+                        local     = $hasLocal
+                        cloud     = $true
+                        profileId = $profId
+                    })
+            }
+            foreach ($lk in @($localMap.Keys)) {
+                if (-not $cloudNames.ContainsKey($lk)) {
+                    $lf = $localMap[$lk]
+                    $merged.Add(@{
+                            name      = $lf.name
+                            sizeMB    = $lf.sizeMB
+                            created   = $lf.created
+                            local     = $true
+                            cloud     = $false
+                            profileId = $profId
+                        })
+                }
+            }
+            $sorted = @($merged | Sort-Object { $_.created } -Descending)
+            Send-Json -Response $res -Data @{ ok = $true; profileId = $profId; backups = $sorted }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/upload") {
+            $body = Read-RequestJson -Request $req
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $name = ([string]$body["name"]).Trim()
+            if ($name -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $name.Contains("..")) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400
+                continue
+            }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            $localPath = Join-Path $pNow.BackupsDir $name
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            Send-Json -Response $res -Data (Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $profId -LocalZipPath $localPath)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/download") {
+            $body = Read-RequestJson -Request $req
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $name = ([string]$body["name"]).Trim()
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            if (-not (Test-Path -LiteralPath $pNow.BackupsDir)) { New-Item -ItemType Directory -Force -Path $pNow.BackupsDir | Out-Null }
+            $destPath = Join-Path $pNow.BackupsDir $name
+            Send-Json -Response $res -Data (Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name -DestLocalPath $destPath)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/restore") {
+            $body = Read-RequestJson -Request $req
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            [void](Set-ActiveProfileContext -ProfileId $profId)
+            if (Get-CurrentServerProc -ProfileId $profId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop profile '$profId' first before restoring a backup." } -StatusCode 409
+                continue
+            }
+            $name = ([string]$body["name"]).Trim()
+            $restoreConfigs = ($body["restoreConfigs"] -eq $true)
+            if ($name -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $name.Contains("..")) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400
+                continue
+            }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            if (-not (Test-Path -LiteralPath $pNow.BackupsDir)) { New-Item -ItemType Directory -Force -Path $pNow.BackupsDir | Out-Null }
+            $localZip = Join-Path $pNow.BackupsDir $name
+            if (-not (Test-Path -LiteralPath $localZip)) {
+                [void](Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name -DestLocalPath $localZip)
+            }
+            $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
+            $extDir = Join-Path $pNow.BackupsDir ("_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+            try {
+                New-Item -ItemType Directory -Force -Path $extDir | Out-Null
+                [System.IO.Compression.ZipFile]::ExtractToDirectory($localZip, $extDir)
+                $extSaves = Join-Path $extDir "SavedArks"
+                if (-not (Test-Path -LiteralPath $extSaves)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip does not contain a SavedArks folder." } -StatusCode 400
+                    continue
+                }
+                if (-not (Test-Path -LiteralPath $pNow.SavesDir)) { New-Item -ItemType Directory -Force -Path $pNow.SavesDir | Out-Null }
+                Get-ChildItem -LiteralPath $pNow.SavesDir -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+                Copy-Item -Path (Join-Path $extSaves "*") -Destination $pNow.SavesDir -Recurse -Force
+                if ($restoreConfigs) {
+                    $extCfg = Join-Path $extDir "WindowsServerConfig"
+                    if (Test-Path -LiteralPath $extCfg) {
+                        if (-not (Test-Path -LiteralPath $pNow.ConfigDir)) { New-Item -ItemType Directory -Force -Path $pNow.ConfigDir | Out-Null }
+                        Copy-Item -Path (Join-Path $extCfg "*") -Destination $pNow.ConfigDir -Recurse -Force
+                    }
+                    foreach ($pair in @(
+                            @{ Src = "config.bat"; Dst = $pNow.ConfigBat },
+                            @{ Src = "launch-options.json"; Dst = $pNow.LaunchJson },
+                            @{ Src = "profile.json"; Dst = $pNow.ProfileJson },
+                            @{ Src = "backup-settings.json"; Dst = $pNow.BackupSettings },
+                            @{ Src = "automation-settings.json"; Dst = $pNow.AutoSettings },
+                            @{ Src = "portal-sync.json"; Dst = $pNow.PortalSync }
+                        )) {
+                        $sp = Join-Path $extDir $pair.Src
+                        if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
+                    }
+                }
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored cloud backup $name! Safety copy saved as $safety" }
+            }
+            finally {
+                if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/delete") {
+            $body = Read-RequestJson -Request $req
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $name = ([string]$body["name"]).Trim()
+            Send-Json -Response $res -Data (Remove-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name)
+            continue
+        }
+
+        # --- Structured INI Editor (All Keys + Mod Sections) ---
+        if ($method -eq "GET" -and $path -eq "/api/ini/structured") {
             $which = $req.QueryString["file"]
             $target = switch ($which) { "game" { $GamePath } "engine" { $EnginePath } default { $GusPath } }
             $label = switch ($which) { "game" { "game" } "engine" { "engine" } default { "gus" } }
-            $content = if (Test-Path $target) { [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8) } else { "" }
+            $parsed = Get-StructuredIni -Path $target
+            Send-Json -Response $res -Data @{
+                ok                  = $true
+                file                = $label
+                path                = $target
+                sections            = $parsed.sections
+                sectionOrder        = $parsed.sectionOrder
+                preservedMultiCount = $parsed.preservedMultiCount
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/ini/structured") {
+            $body = Read-RequestJson -Request $req
+            $which = [string]$body["file"]
+            if (@("game", "gus", "engine") -notcontains $which) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Invalid file target." } -StatusCode 400; continue
+            }
+            $target = switch ($which) { "game" { $GamePath } "engine" { $EnginePath } default { $GusPath } }
+            $changes = @()
+            if ($body.ContainsKey("changes") -and $body["changes"]) {
+                $changes = @($body["changes"])
+            }
+            Apply-StructuredIniChanges -Path $target -Changes $changes
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{
+                ok        = $true
+                message   = "Saved $($changes.Count) setting change(s) to $(Split-Path -Leaf $target) (backup saved as .bak)."
+                cloudSync = $cloudSync
+            }
+            continue
+        }
+
+        # --- Raw Config & INI Editor (gus, game, engine, config.bat, launch-options.json) ---
+        if ($method -eq "GET" -and $path -eq "/api/ini") {
+            $which = ([string]$req.QueryString["file"]).ToLowerInvariant()
+            $target = switch ($which) {
+                "game" { $GamePath }
+                "engine" { $EnginePath }
+                "config" { $ConfigBat }
+                "launch" { $LaunchJsonPath }
+                default { $GusPath }
+            }
+            $label = switch ($which) {
+                "game" { "game" }
+                "engine" { "engine" }
+                "config" { "config" }
+                "launch" { "launch" }
+                default { "gus" }
+            }
+            $content = if (Test-Path -LiteralPath $target) { [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8) } else { "" }
             Send-Json -Response $res -Data @{ ok = $true; file = $label; path = $target; content = $content }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/ini") {
             $body = Read-RequestJson -Request $req
-            $which = [string]$body["file"]
-            if (@("game","gus","engine") -notcontains $which) {
+            $which = ([string]$body["file"]).ToLowerInvariant()
+            if (@("game", "gus", "engine", "config", "launch") -notcontains $which) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Invalid file target." } -StatusCode 400; continue
             }
-            $target = switch ($which) { "game" { $GamePath } "engine" { $EnginePath } default { $GusPath } }
-            if (Test-Path $target) { Copy-Item -Path $target -Destination ($target + ".bak") -Force }
-            Write-TextNoBom -Path $target -Content ([string]$body["content"])
-            Send-Json -Response $res -Data @{ ok = $true; message = "Saved $(Split-Path -Leaf $target) (backup saved as .bak)." }
+            $rawContent = [string]$body["content"]
+            if ($which -eq "launch") {
+                try { $null = $rawContent | ConvertFrom-Json } catch {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Invalid JSON in launch-options.json: $($_.Exception.Message)" } -StatusCode 400
+                    continue
+                }
+            }
+            $target = switch ($which) {
+                "game" { $GamePath }
+                "engine" { $EnginePath }
+                "config" { $ConfigBat }
+                "launch" { $LaunchJsonPath }
+                default { $GusPath }
+            }
+            if (Test-Path -LiteralPath $target) { Copy-Item -LiteralPath $target -Destination ($target + ".bak") -Force }
+            Write-TextNoBom -Path $target -Content $rawContent
+            if ($which -in @("config", "gus", "game")) {
+                [void](Sync-UpdateCacheToConfiguredMods)
+            }
+            $cloudSync = Invoke-AutoCloudConfigSync
+            Send-Json -Response $res -Data @{ ok = $true; message = "Saved $(Split-Path -Leaf $target) (backup saved as .bak)."; cloudSync = $cloudSync }
+            continue
+        }
+
+        # --- Manager GitHub Auto-Check & Self-Update ---
+        if ($method -eq "GET" -and $path -eq "/api/manager/update-check") {
+            if ($req.QueryString["cached"] -eq "1" -and (Test-Path -LiteralPath $ManagerUpdateCachePath)) {
+                $cached = Read-ManagerUpdateCache
+                if ($cached) {
+                    Send-Json -Response $res -Data $cached
+                    continue
+                }
+            }
+            Send-Json -Response $res -Data (Invoke-ManagerUpdateCheck)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/manager/self-update") {
+            if (-not (Test-Path -LiteralPath $UpdateManagerScript)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "scripts/update-manager.ps1 not found." } -StatusCode 404
+                continue
+            }
+            $info = Get-ManagerRepoInfo
+            $uArgs = @(
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", ('"' + $UpdateManagerScript + '"'),
+                "-Repo", ('"' + $info.repo + '"'),
+                "-Branch", ('"' + $info.branch + '"'),
+                "-WaitPid", "$PID",
+                "-Relaunch"
+            )
+            Start-Process -FilePath "powershell.exe" -ArgumentList $uArgs -WorkingDirectory $RootDir | Out-Null
+            Send-Json -Response $res -Data @{
+                ok         = $true
+                restarting = $true
+                method     = $info.method
+                repo       = $info.repo
+                branch     = $info.branch
+                message    = "Updating ArkManager from GitHub and restarting Manager UI (running ARK servers are untouched)..."
+            }
+            $Running = $false
             continue
         }
 
@@ -2210,7 +4281,8 @@ while ($Running -and $Listener.IsListening) {
         }
 
         Send-Json -Response $res -Data @{ ok = $false; error = "Route not found: $method $path" } -StatusCode 404
-    } catch {
+    }
+    catch {
         try { Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message } -StatusCode 500 } catch { }
     }
 }

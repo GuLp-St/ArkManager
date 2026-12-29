@@ -1,10 +1,7 @@
 @echo off
 setlocal EnableDelayedExpansion
-if not exist "%~dp0config.bat" if exist "%~dp0config.example.bat" (
-    echo [INFO] Creating config.bat from config.example.bat...
-    copy /Y "%~dp0config.example.bat" "%~dp0config.bat" >nul
-)
-call "%~dp0config.bat"
+set "STEAM_BRANCH="
+if exist "%~dp0config.bat" call "%~dp0config.bat"
 
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "STEAMCMD_DIR=%ROOT%\steamcmd"

@@ -94,6 +94,8 @@ export function toPublicSummary(snap) {
     modCount: Array.isArray(snap.mods) ? snap.mods.length : Number(snap.modCount || 0),
     connectionType: snap.connectionType || '',
     connectionLabel: snap.connectionLabel || '',
+    clusterEnabled: !!snap.clusterEnabled,
+    clusterId: snap.clusterId || '',
     hasPassword: !!snap.hasPassword,
     ratesSummary: `${rates.XPMultiplier || 1}x XP / ${rates.HarvestAmountMultiplier || 1}x Harvest / ${rates.TamingSpeedMultiplier || 1}x Tame`,
     pushedAt: snap.pushedAt || null
@@ -119,6 +121,8 @@ export function toUnlockedPayload(snap) {
     connectionType: snap.connectionType || '',
     connectionLabel: snap.connectionLabel || '',
     connectionNote: snap.connectionNote || '',
+    clusterEnabled: !!snap.clusterEnabled,
+    clusterId: snap.clusterId || '',
     hasPassword: !!snap.hasPassword,
     modCollectionId: snap.modCollectionId || '',
     mods: Array.isArray(snap.mods) ? snap.mods : [],

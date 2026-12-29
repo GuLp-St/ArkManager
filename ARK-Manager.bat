@@ -7,27 +7,13 @@ set "SCRIPTS=%ROOT%\scripts"
 set "SERVER_EXE=%ROOT%\server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"
 set "ACTION=%~1"
 
-if not exist "%SCRIPTS%\config.bat" if exist "%SCRIPTS%\config.example.bat" (
-    echo [INFO] Creating scripts\config.bat from config.example.bat...
-    copy /Y "%SCRIPTS%\config.example.bat" "%SCRIPTS%\config.bat" >nul
-)
-
 if /I "%ACTION%"=="install" goto :do_install
 if /I "%ACTION%"=="update" goto :do_install
 if /I "%ACTION%"=="backup" goto :do_backup
 if /I "%ACTION%"=="firewall" goto :do_firewall
 if /I "%ACTION%"=="start" goto :do_start
 
-REM Default: fresh setup (if needed) + open ARK Server Manager Web UI
-if not exist "%SERVER_EXE%" (
-    echo [INFO] First-time setup detected - installing ARK Dedicated Server...
-    call "%SCRIPTS%\install-or-update.bat"
-    if errorlevel 1 (
-        echo [ERROR] Installation failed. Fix the error above and run ARK-Manager.bat again.
-        pause
-        exit /b 1
-    )
-)
+REM Default: open ARK Server Manager Web UI immediately (handles first-time setup checklist & install)
 goto :open_ui
 
 :do_install
