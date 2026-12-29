@@ -1,6 +1,8 @@
 param(
     [string]$ProfileId = "",
     [switch]$OnlyIfRunning,
+    [string]$RetentionPolicy = "smart",
+    [int]$KeepDays = 7,
     [int]$KeepCount = 12,
     [switch]$NoRconSave
 )
@@ -29,6 +31,26 @@ $LogFile   = Join-Path $BackupDir "backup.log"
 
 if (-not (Test-Path -LiteralPath $BackupDir)) {
     New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+}
+
+# Load profile backup-settings.json defaults for any retention parameter not explicitly supplied
+if (Test-Path -LiteralPath $p.BackupSettings) {
+    try {
+        $bsRaw = ([System.IO.File]::ReadAllText($p.BackupSettings, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        $bsObj = $bsRaw | ConvertFrom-Json
+        if (-not $PSBoundParameters.ContainsKey("RetentionPolicy") -and $null -ne $bsObj.PSObject.Properties["retentionPolicy"]) {
+            $rp = ([string]$bsObj.retentionPolicy).Trim().ToLowerInvariant()
+            if (@("smart", "count") -contains $rp) { $RetentionPolicy = $rp }
+        }
+        if (-not $PSBoundParameters.ContainsKey("KeepDays") -and $null -ne $bsObj.PSObject.Properties["keepDays"]) {
+            $kd = [int]$bsObj.keepDays
+            if ($kd -ge 1 -and $kd -le 90) { $KeepDays = $kd }
+        }
+        if (-not $PSBoundParameters.ContainsKey("KeepCount") -and $null -ne $bsObj.PSObject.Properties["keepCount"]) {
+            $kc = [int]$bsObj.keepCount
+            if ($kc -ge 0 -and $kc -le 500) { $KeepCount = $kc }
+        }
+    } catch { }
 }
 
 function Write-BackupLog {
@@ -172,12 +194,11 @@ try {
     $sizeMB = [math]::Round($info.Length / 1MB, 2)
 
     $pruned = 0
-    if ($KeepCount -gt 0) {
-        $old = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File | Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepCount)
-        foreach ($f in $old) {
-            Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
-            $pruned++
-        }
+    $localBackups = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File)
+    $toPrune = @(Select-BackupsToPrune -Items $localBackups -Policy $RetentionPolicy -DailyDays $KeepDays -KeepCount $KeepCount)
+    foreach ($f in $toPrune) {
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+        $pruned++
     }
 
     $pruneNote = if ($pruned -gt 0) { " | pruned $pruned old" } else { "" }

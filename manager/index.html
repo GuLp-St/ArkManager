@@ -1239,12 +1239,23 @@
           </div>
         </div>
 
-        <div class="grid grid-2 mb" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:10px 12px;">
+        <div class="grid grid-3 mb" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:10px 12px; align-items:end;">
           <div class="field" style="margin-bottom:0;">
-            <label>Cloud Keep Latest Backups (0 = unlimited)</label>
+            <label>Cloud Retention Policy</label>
+            <select id="profCloudRetentionPolicy" onchange="onCloudRetentionUiChange()">
+              <option value="smart">Smart: All today + 1/day past week</option>
+              <option value="count">Fixed: Keep latest N backups</option>
+            </select>
+          </div>
+          <div class="field" id="profCloudKeepDaysWrap" style="margin-bottom:0;">
+            <label>Past Days (1 latest / day)</label>
+            <input id="profCloudKeepDays" type="number" min="1" max="90" value="7">
+          </div>
+          <div class="field" id="profCloudKeepCountWrap" style="margin-bottom:0; display:none;">
+            <label>Keep Latest (0 = unlimited)</label>
             <input id="profCloudKeepCount" type="number" min="0" max="500" value="15">
           </div>
-          <div style="display:flex; align-items:flex-end; justify-content:flex-end;">
+          <div style="display:flex; align-items:flex-end; justify-content:flex-end; grid-column: 1 / -1;">
             <button class="btn btn-primary btn-sm" onclick="saveActiveProfileCloudPrefs()">Save Cloud Retention</button>
           </div>
         </div>
@@ -1284,7 +1295,17 @@
         </div>
         <div class="grid grid-3" style="margin-bottom:12px;">
           <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
-          <div class="field" id="schedKeepWrap" style="margin-bottom:0;"><label>Keep Latest Local Backups</label><input id="schedKeep" type="number" min="1" max="100" value="12"></div>
+          <div id="schedKeepWrap" style="display:flex; flex-direction:column; gap:6px;">
+            <div class="field" style="margin-bottom:0;">
+              <label>Local Retention</label>
+              <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
+                <option value="smart">Smart: All today + 1/day</option>
+                <option value="count">Fixed: Keep latest N</option>
+              </select>
+            </div>
+            <div class="field" id="schedKeepDaysWrap" style="margin-bottom:0;"><label>Past Days (1 latest / day)</label><input id="schedKeepDays" type="number" min="1" max="90" value="7"></div>
+            <div class="field" id="schedKeepCountWrap" style="margin-bottom:0; display:none;"><label>Keep Latest (0 = unlimited)</label><input id="schedKeep" type="number" min="0" max="500" value="12"></div>
+          </div>
           <div class="field" style="margin-bottom:0;"><label>Next / Last Run</label><div style="font-size:12px; padding-top:4px; line-height:1.5;"><div>Next: <span class="mono" id="schedNextRun">—</span></div><div>Last: <span class="mono muted" id="schedLastRun">—</span></div></div></div>
         </div>
         <div class="toggle-grid">
@@ -2365,16 +2386,36 @@ async function onBackupModeRadioChange(mode) {
   }
 }
 
+function onCloudRetentionUiChange() {
+  const pol = (document.getElementById('profCloudRetentionPolicy') || {}).value || 'smart';
+  const dw = document.getElementById('profCloudKeepDaysWrap');
+  const cw = document.getElementById('profCloudKeepCountWrap');
+  if (dw) dw.style.display = (pol === 'smart') ? 'flex' : 'none';
+  if (cw) cw.style.display = (pol === 'count') ? 'flex' : 'none';
+}
+function onSchedRetentionUiChange() {
+  const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
+  const dw = document.getElementById('schedKeepDaysWrap');
+  const cw = document.getElementById('schedKeepCountWrap');
+  if (dw) dw.style.display = (pol === 'smart') ? 'flex' : 'none';
+  if (cw) cw.style.display = (pol === 'count') ? 'flex' : 'none';
+}
+
 function populateProfileMetaForm(meta) {
   if (!meta) return;
   const dn = document.getElementById('pmDisplayName');
   const ce = document.getElementById('pmClusterEnabled');
   const ci = document.getElementById('pmClusterId');
+  const cp = document.getElementById('profCloudRetentionPolicy');
+  const cd = document.getElementById('profCloudKeepDays');
   const ck = document.getElementById('profCloudKeepCount');
   if (dn) dn.value = meta.displayName || meta.profileId || '';
   if (ce) ce.checked = !!meta.clusterEnabled;
   if (ci) ci.value = meta.clusterId || 'ArkManagerCluster';
+  if (cp) cp.value = meta.cloudRetentionPolicy || 'smart';
+  if (cd) cd.value = meta.cloudKeepDays ?? 7;
   if (ck) ck.value = meta.cloudKeepCount ?? 15;
+  onCloudRetentionUiChange();
   applyBackupModeUi(getEffectiveBackupMode(meta));
 }
 
@@ -2390,6 +2431,8 @@ async function saveProfileMetaSettings() {
 }
 async function saveActiveProfileCloudPrefs() {
   const payload = {
+    cloudRetentionPolicy: (document.getElementById('profCloudRetentionPolicy') || {}).value || 'smart',
+    cloudKeepDays: parseInt((document.getElementById('profCloudKeepDays') || {}).value, 10) || 7,
     cloudKeepCount: parseInt(document.getElementById('profCloudKeepCount').value, 10) || 0
   };
   const { data } = await api('/api/profiles/update', 'POST', payload);
@@ -4022,7 +4065,12 @@ async function loadBackupSchedule() {
   const s = data.settings || {}, t = data.task || {};
   document.getElementById('schedEnabled').checked = !!s.enabled;
   document.getElementById('schedInterval').value = s.intervalHours ?? 2;
+  const sp = document.getElementById('schedRetentionPolicy');
+  const sd = document.getElementById('schedKeepDays');
+  if (sp) sp.value = s.retentionPolicy || 'smart';
+  if (sd) sd.value = s.keepDays ?? 7;
   document.getElementById('schedKeep').value = s.keepCount ?? 12;
+  onSchedRetentionUiChange();
   document.getElementById('schedOnlyRunning').checked = !!s.onlyIfRunning;
   const badge = document.getElementById('schedBadge');
   badge.className = 'badge ' + (s.enabled && t.exists ? 'online' : 'offline');
@@ -4031,7 +4079,14 @@ async function loadBackupSchedule() {
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
 }
 async function saveBackupSchedule() {
-  const payload = { enabled: document.getElementById('schedEnabled').checked, intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2, keepCount: parseInt(document.getElementById('schedKeep').value, 10) || 12, onlyIfRunning: document.getElementById('schedOnlyRunning').checked };
+  const payload = {
+    enabled: document.getElementById('schedEnabled').checked,
+    intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2,
+    retentionPolicy: (document.getElementById('schedRetentionPolicy') || {}).value || 'smart',
+    keepDays: parseInt((document.getElementById('schedKeepDays') || {}).value, 10) || 7,
+    keepCount: parseInt(document.getElementById('schedKeep').value, 10) || 0,
+    onlyIfRunning: document.getElementById('schedOnlyRunning').checked
+  };
   const { data } = await api('/api/backups/schedule', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   loadBackupSchedule();

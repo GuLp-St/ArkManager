@@ -157,6 +157,95 @@ function Write-ProfileConfigBatMap {
     [System.IO.File]::WriteAllText($ConfigBatPath, $text, $script:ArkProfilesUtf8NoBom)
 }
 
+function Select-BackupsToPrune {
+    param(
+        [object[]]$Items,
+        [string]$Policy = "smart",
+        [int]$DailyDays = 7,
+        [int]$KeepCount = 12,
+        [datetime]$Now = (Get-Date)
+    )
+    if ($null -eq $Items -or $Items.Count -le 1) { return @() }
+
+    $parsed = [System.Collections.Generic.List[object]]::new()
+    foreach ($it in $Items) {
+        if ($null -eq $it) { continue }
+        $name = ""
+        if ($null -ne $it.PSObject.Properties["Name"]) { $name = [string]$it.Name }
+        elseif ($null -ne $it.PSObject.Properties["name"]) { $name = [string]$it.name }
+
+        $ts = $null
+        if ($name -match '^ark-backup-(\d{8})-(\d{6})\.zip$') {
+            try {
+                $ts = [DateTime]::ParseExact(
+                    $Matches[1] + "-" + $Matches[2],
+                    "yyyyMMdd-HHmmss",
+                    [System.Globalization.CultureInfo]::InvariantCulture
+                )
+            } catch { $ts = $null }
+        }
+        if ($null -eq $ts -and $null -ne $it.PSObject.Properties["LastWriteTime"] -and $null -ne $it.LastWriteTime) {
+            try { $ts = [datetime]$it.LastWriteTime } catch { $ts = $null }
+        }
+        if ($null -eq $ts -and $null -ne $it.PSObject.Properties["sortKey"] -and -not [string]::IsNullOrWhiteSpace([string]$it.sortKey)) {
+            try {
+                $ts = [DateTimeOffset]::Parse([string]$it.sortKey, [System.Globalization.CultureInfo]::InvariantCulture).LocalDateTime
+            } catch { $ts = $null }
+        }
+        if ($null -eq $ts -and $null -ne $it.PSObject.Properties["lastModified"] -and -not [string]::IsNullOrWhiteSpace([string]$it.lastModified)) {
+            try {
+                $ts = [DateTime]::Parse([string]$it.lastModified, [System.Globalization.CultureInfo]::InvariantCulture)
+            } catch { $ts = $null }
+        }
+        if ($null -eq $ts) { $ts = [datetime]::MinValue }
+        $parsed.Add([PSCustomObject]@{ Item = $it; Name = $name; Ts = $ts })
+    }
+
+    $sorted = @($parsed | Sort-Object @{ Expression = { $_.Ts }; Descending = $true }, @{ Expression = { $_.Name }; Descending = $true })
+    if ($sorted.Count -le 1) { return @() }
+
+    $pol = if ([string]::IsNullOrWhiteSpace($Policy)) { "smart" } else { $Policy.Trim().ToLowerInvariant() }
+    if ($pol -eq "count") {
+        if ($KeepCount -le 0) { return @() }
+        return @($sorted | Select-Object -Skip $KeepCount | ForEach-Object { $_.Item })
+    }
+
+    $today = $Now.Date
+    $days = if ($DailyDays -lt 1) { 7 } else { $DailyDays }
+    $cutoff = $today.AddDays(-$days)
+    $keptDays = @{}
+    $toPrune = [System.Collections.Generic.List[object]]::new()
+
+    for ($i = 0; $i -lt $sorted.Count; $i++) {
+        $entry = $sorted[$i]
+        # Always retain the single newest backup overall
+        if ($i -eq 0) {
+            $d0 = $entry.Ts.Date
+            if ($d0 -lt $today -and $d0 -ge $cutoff) {
+                $keptDays[$d0.ToString("yyyy-MM-dd")] = $true
+            }
+            continue
+        }
+        $d = $entry.Ts.Date
+        if ($d -ge $today) {
+            continue
+        }
+        elseif ($d -ge $cutoff) {
+            $dayKey = $d.ToString("yyyy-MM-dd")
+            if (-not $keptDays.ContainsKey($dayKey)) {
+                $keptDays[$dayKey] = $true
+            }
+            else {
+                $toPrune.Add($entry.Item)
+            }
+        }
+        else {
+            $toPrune.Add($entry.Item)
+        }
+    }
+    return @($toPrune)
+}
+
 function Read-ProfileMeta {
     param([string]$RootDir, [string]$ProfileId)
     $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
@@ -166,9 +255,11 @@ function Read-ProfileMeta {
         displayName    = $p.ProfileId
         createdAt      = $nowIso
         updatedAt      = $nowIso
-        backupMode     = "local"
-        cloudAutoSync  = $false
-        cloudKeepCount = 15
+        backupMode           = "local"
+        cloudAutoSync        = $false
+        cloudRetentionPolicy = "smart"
+        cloudKeepDays        = 7
+        cloudKeepCount       = 15
         clusterEnabled = $false
         clusterId      = "ArkManagerCluster"
         networkMode    = "auto"
@@ -192,6 +283,15 @@ function Read-ProfileMeta {
             $defaults.backupMode = if ($defaults.cloudAutoSync) { "both" } else { "local" }
         }
         if ($null -ne $obj.cloudKeepCount) { $defaults.cloudKeepCount = [int]$obj.cloudKeepCount }
+        if ($null -ne $obj.PSObject.Properties["cloudRetentionPolicy"] -and @("smart", "count") -contains ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()) {
+            $defaults.cloudRetentionPolicy = ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudKeepDays"]) {
+            $kd = [int]$obj.cloudKeepDays
+            if ($kd -lt 1) { $kd = 1 }
+            if ($kd -gt 90) { $kd = 90 }
+            $defaults.cloudKeepDays = $kd
+        }
         if ($null -ne $obj.clusterEnabled) { $defaults.clusterEnabled = [bool]$obj.clusterEnabled }
         if ($null -ne $obj.clusterId -and -not [string]::IsNullOrWhiteSpace([string]$obj.clusterId)) { $defaults.clusterId = ([string]$obj.clusterId).Trim() }
         if ($null -ne $obj.networkMode -and @("auto","public","vpn","lan") -contains ([string]$obj.networkMode).ToLowerInvariant()) {

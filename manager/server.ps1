@@ -367,8 +367,10 @@ function Get-AllProfilesSummary {
                 ramMB          = $ramMB
                 uptime         = $uptime
                 playersOnline  = $pCount
-                cloudAutoSync  = [bool]$meta.cloudAutoSync
-                cloudKeepCount = [int]$meta.cloudKeepCount
+                cloudAutoSync        = [bool]$meta.cloudAutoSync
+                cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
+                cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+                cloudKeepCount       = [int]$meta.cloudKeepCount
                 clusterEnabled = [bool]$meta.clusterEnabled
                 clusterId      = [string]$meta.clusterId
             })
@@ -646,13 +648,22 @@ function Get-OnlinePlayersViaRcon {
 }
 
 function Read-BackupSettings {
-    $defaults = @{ enabled = $true; intervalHours = 2; keepCount = 12; onlyIfRunning = $true }
+    $defaults = @{ enabled = $true; intervalHours = 2; retentionPolicy = "smart"; keepDays = 7; keepCount = 12; onlyIfRunning = $true }
     if (-not (Test-Path $BackupSettingsPath)) { return $defaults }
     try {
         $raw = ([System.IO.File]::ReadAllText($BackupSettingsPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.enabled) { $defaults.enabled = [bool]$obj.enabled }
         if ($null -ne $obj.intervalHours) { $defaults.intervalHours = [int]$obj.intervalHours }
+        if ($null -ne $obj.PSObject.Properties["retentionPolicy"] -and @("smart", "count") -contains ([string]$obj.retentionPolicy).ToLowerInvariant()) {
+            $defaults.retentionPolicy = ([string]$obj.retentionPolicy).ToLowerInvariant()
+        }
+        if ($null -ne $obj.PSObject.Properties["keepDays"]) {
+            $kd = [int]$obj.keepDays
+            if ($kd -lt 1) { $kd = 1 }
+            if ($kd -gt 90) { $kd = 90 }
+            $defaults.keepDays = $kd
+        }
         if ($null -ne $obj.keepCount) { $defaults.keepCount = [int]$obj.keepCount }
         if ($null -ne $obj.onlyIfRunning) { $defaults.onlyIfRunning = [bool]$obj.onlyIfRunning }
     }
@@ -1405,7 +1416,7 @@ function Get-BackupTaskStatus {
 
 function Sync-BackupScheduledTask {
     param([hashtable]$Settings)
-    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -KeepCount ' + $Settings.keepCount
+    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -RetentionPolicy ' + $Settings.retentionPolicy + ' -KeepDays ' + $Settings.keepDays + ' -KeepCount ' + $Settings.keepCount
     if ($Settings.onlyIfRunning) { $psArgs += ' -OnlyIfRunning' }
     $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory $RootDir
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $Settings.intervalHours)
@@ -3096,6 +3107,15 @@ function Get-OnboardingStatus {
                 if ($kc -lt 0 -or $kc -gt 500) { $kc = 15 }
                 $updates["cloudKeepCount"] = $kc
             }
+            if ($body.ContainsKey("cloudRetentionPolicy")) {
+                $crp = ([string]$body["cloudRetentionPolicy"]).Trim().ToLowerInvariant()
+                if (@("smart", "count") -contains $crp) { $updates["cloudRetentionPolicy"] = $crp }
+            }
+            if ($body.ContainsKey("cloudKeepDays")) {
+                $ckd = [int]$body["cloudKeepDays"]
+                if ($ckd -lt 1 -or $ckd -gt 90) { $ckd = 7 }
+                $updates["cloudKeepDays"] = $ckd
+            }
             if ($body.ContainsKey("clusterEnabled")) { $updates["clusterEnabled"] = [bool]$body["clusterEnabled"] }
             if ($body.ContainsKey("backupMode")) {
                 $bm = ([string]$body["backupMode"]).Trim().ToLowerInvariant()
@@ -3242,7 +3262,7 @@ function Get-OnboardingStatus {
             }
             if ($backupFirst -and (Test-Path $BackupScript)) {
                 $bs = Read-BackupSettings
-                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $targetId -KeepCount $bs.keepCount -NoRconSave | Out-Null
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $targetId -RetentionPolicy $bs.retentionPolicy -KeepDays $bs.keepDays -KeepCount $bs.keepCount -NoRconSave | Out-Null
             }
             $script:IntentionalStopByProfile[$targetId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
@@ -3863,6 +3883,16 @@ function Get-OnboardingStatus {
                 catch {
                     $cloudUpload = @{ ok = $false; error = $_.Exception.Message }
                 }
+                if (-not $localRemoved) {
+                    try {
+                        $bsNow = Read-BackupSettings
+                        $localList = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File)
+                        $localPrune = @(Select-BackupsToPrune -Items $localList -Policy $bsNow.retentionPolicy -DailyDays $bsNow.keepDays -KeepCount $bsNow.keepCount)
+                        foreach ($lfOld in $localPrune) {
+                            Remove-Item -LiteralPath $lfOld.FullName -Force -ErrorAction SilentlyContinue
+                        }
+                    } catch { }
+                }
                 if ($isRunning) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
                 $msg = if ($localRemoved) {
                     "Uploaded cloud-only backup $zipName (local copy removed)"
@@ -3982,20 +4012,27 @@ function Get-OnboardingStatus {
             $current = Read-BackupSettings
             $enabled = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $current.enabled }
             $intervalHours = if ($body.ContainsKey("intervalHours")) { [int]$body["intervalHours"] } else { $current.intervalHours }
+            $retentionPolicy = if ($body.ContainsKey("retentionPolicy")) { ([string]$body["retentionPolicy"]).Trim().ToLowerInvariant() } else { $current.retentionPolicy }
+            if (@("smart", "count") -notcontains $retentionPolicy) { $retentionPolicy = "smart" }
+            $keepDays = if ($body.ContainsKey("keepDays")) { [int]$body["keepDays"] } else { $current.keepDays }
             $keepCount = if ($body.ContainsKey("keepCount")) { [int]$body["keepCount"] } else { $current.keepCount }
             $onlyIfRunning = if ($body.ContainsKey("onlyIfRunning")) { [bool]$body["onlyIfRunning"] } else { $current.onlyIfRunning }
             if ($intervalHours -lt 1 -or $intervalHours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Interval must be between 1 and 168 hours." } -StatusCode 400; continue
             }
-            if ($keepCount -lt 1 -or $keepCount -gt 100) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Keep count must be between 1 and 100." } -StatusCode 400; continue
+            if ($keepDays -lt 1 -or $keepDays -gt 90) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Past days must be between 1 and 90." } -StatusCode 400; continue
             }
-            $newSettings = @{ enabled = $enabled; intervalHours = $intervalHours; keepCount = $keepCount; onlyIfRunning = $onlyIfRunning }
+            if ($keepCount -lt 0 -or $keepCount -gt 500) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Keep count must be between 0 and 500." } -StatusCode 400; continue
+            }
+            $newSettings = @{ enabled = $enabled; intervalHours = $intervalHours; retentionPolicy = $retentionPolicy; keepDays = $keepDays; keepCount = $keepCount; onlyIfRunning = $onlyIfRunning }
             Write-BackupSettings -Settings $newSettings
             Sync-BackupScheduledTask -Settings $newSettings
+            $retDesc = if ($retentionPolicy -eq "smart") { "all today + 1/day for past ${keepDays}d" } elseif ($keepCount -eq 0) { "unlimited" } else { "keeping latest $keepCount" }
             Send-Json -Response $res -Data @{
                 ok = $true
-                message = if ($enabled) { "Auto-backup enabled (every ${intervalHours}h, keeping latest $keepCount)." } else { "Auto-backup disabled." }
+                message = if ($enabled) { "Auto-backup enabled (every ${intervalHours}h; $retDesc)." } else { "Auto-backup disabled." }
                 settings = $newSettings; task = (Get-BackupTaskStatus)
             }
             continue

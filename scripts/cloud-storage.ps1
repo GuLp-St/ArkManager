@@ -1459,8 +1459,10 @@ function Sync-CloudProfileBundle {
             rconPort       = if ($cfgMap.ContainsKey("RCON_PORT")) { $cfgMap["RCON_PORT"] } else { "27020" }
             clusterEnabled = [bool]$meta.clusterEnabled
             clusterId      = [string]$meta.clusterId
-            cloudAutoSync  = [bool]$meta.cloudAutoSync
-            cloudKeepCount = [int]$meta.cloudKeepCount
+            cloudAutoSync        = [bool]$meta.cloudAutoSync
+            cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
+            cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+            cloudKeepCount       = [int]$meta.cloudKeepCount
             hasBundle      = $true
             latestBackup   = $latestBackup
             updatedAt      = (Get-Date).ToUniversalTime().ToString("o")
@@ -1492,17 +1494,16 @@ function Upload-CloudProfileBackupZip {
     [void](Invoke-CloudUploadFileRaw -Config $Config -SubKey $subKey -LocalPath $LocalZipPath -ContentType "application/zip")
 
     $pruned = 0
+    $policy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
+    $keepDays = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
     $keepCount = [int]$meta.cloudKeepCount
-    if ($keepCount -gt 0) {
-        $cloudList = @(Get-CloudProfileBackups -Config $Config -ProfileId $pidClean)
-        if ($cloudList.Count -gt $keepCount) {
-            foreach ($old in @($cloudList | Select-Object -Skip $keepCount)) {
-                try {
-                    Invoke-CloudDeleteRaw -Config $Config -SubKey ("profiles/$pidClean/backups/" + $old.name)
-                    $pruned++
-                } catch { }
-            }
-        }
+    $cloudList = @(Get-CloudProfileBackups -Config $Config -ProfileId $pidClean)
+    $toPrune = @(Select-BackupsToPrune -Items $cloudList -Policy $policy -DailyDays $keepDays -KeepCount $keepCount)
+    foreach ($old in $toPrune) {
+        try {
+            Invoke-CloudDeleteRaw -Config $Config -SubKey ("profiles/$pidClean/backups/" + $old.name)
+            $pruned++
+        } catch { }
     }
 
     try {
