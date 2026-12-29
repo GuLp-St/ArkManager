@@ -1,6 +1,6 @@
 # Long-path (\\?\) multi-threaded ARK: Survival Evolved Workshop mod extractor.
 # Bypasses the legacy 260-char MAX_PATH limit in ShooterGameServer.exe's built-in
-# -automanagedmods extractor on Windows.
+# -automanagedmods extractor on Windows, with live progress and smart resume.
 
 if (-not ("ArkLongPathModExtractor" -as [type])) {
     Add-Type -TypeDefinition @'
@@ -8,6 +8,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -21,6 +22,7 @@ public sealed class ArkModExtractResult
     public bool Ok { get; set; }
     public int ExtractedFiles { get; set; }
     public int CopiedFiles { get; set; }
+    public int SkippedFiles { get; set; }
     public long TotalBytes { get; set; }
     public string ModFilePath { get; set; }
     public string Error { get; set; }
@@ -38,6 +40,8 @@ public static class ArkLongPathModExtractor
     private const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010;
     private const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
     private const int ERROR_ALREADY_EXISTS = 183;
+    private const int GET_FILE_EX_INFO_STANDARD = 0;
+    private const int STREAM_BUFFER_SIZE = 262144;
     private const ulong UE4_PACKAGE_CHUNK_MAGIC = 0x000000009E2A83C1UL;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -64,6 +68,17 @@ public static class ArkLongPathModExtractor
         public string cAlternateFileName;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WIN32_FILE_ATTRIBUTE_DATA
+    {
+        public uint dwFileAttributes;
+        public FILETIME ftCreationTime;
+        public FILETIME ftLastAccessTime;
+        public FILETIME ftLastWriteTime;
+        public uint nFileSizeHigh;
+        public uint nFileSizeLow;
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr FindFirstFileW(string lpFileName, out WIN32_FIND_DATAW lpFindFileData);
 
@@ -78,6 +93,9 @@ public static class ArkLongPathModExtractor
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFileAttributesW(string lpFileName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetFileAttributesExW(string lpFileName, int fInfoLevelId, out WIN32_FILE_ATTRIBUTE_DATA lpFileInformation);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(
@@ -133,6 +151,21 @@ public static class ArkLongPathModExtractor
     {
         bool isDir;
         return PathExistsLong(path, out isDir) && !isDir;
+    }
+
+    private static bool GetFileInfoLong(string path, out long fileSize, out ulong lastWriteTicks)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (!GetFileAttributesExW(ToLongPath(path), GET_FILE_EX_INFO_STANDARD, out data) ||
+            (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        {
+            fileSize = -1;
+            lastWriteTicks = 0;
+            return false;
+        }
+        fileSize = (((long)data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+        lastWriteTicks = (((ulong)data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
+        return true;
     }
 
     private static string CombinePath(string a, string b)
@@ -195,7 +228,7 @@ public static class ArkLongPathModExtractor
             h.Dispose();
             throw new Win32Exception(err, "OpenReadLong failed for: " + path);
         }
-        return new FileStream(h, FileAccess.Read, 65536, false);
+        return new FileStream(h, FileAccess.Read, STREAM_BUFFER_SIZE, false);
     }
 
     private static FileStream OpenWriteLong(string path)
@@ -208,7 +241,7 @@ public static class ArkLongPathModExtractor
             h.Dispose();
             throw new Win32Exception(err, "OpenWriteLong failed for: " + path);
         }
-        return new FileStream(h, FileAccess.Write, 65536, false);
+        return new FileStream(h, FileAccess.Write, STREAM_BUFFER_SIZE, false);
     }
 
     private static List<string> EnumerateFilesLong(string rootDir)
@@ -246,6 +279,18 @@ public static class ArkLongPathModExtractor
         return results;
     }
 
+    private static void ReadExact(Stream stream, byte[] buffer, int count, string path)
+    {
+        int offset = 0;
+        while (offset < count)
+        {
+            int read = stream.Read(buffer, offset, count - offset);
+            if (read <= 0)
+                throw new InvalidDataException("Unexpected EOF reading: " + path);
+            offset += read;
+        }
+    }
+
     private static byte[] ReadAllBytesLong(string path)
     {
         using (FileStream fs = OpenReadLong(path))
@@ -256,17 +301,49 @@ public static class ArkLongPathModExtractor
         }
     }
 
-    private static long CopyFileLong(string srcPath, string dstPath)
+    private static bool TryGetExpectedUncompressedSize(string srcPath, out long expectedSize)
+    {
+        expectedSize = -1;
+        try
+        {
+            using (FileStream fs = OpenReadLong(srcPath))
+            {
+                if (fs.Length < 32) return false;
+                byte[] hdr = new byte[32];
+                ReadExact(fs, hdr, 32, srcPath);
+                ulong magic = BitConverter.ToUInt64(hdr, 0);
+                if (magic != UE4_PACKAGE_CHUNK_MAGIC) return false;
+                ulong totalUncomp = BitConverter.ToUInt64(hdr, 24);
+                if (totalUncomp > long.MaxValue) return false;
+                expectedSize = (long)totalUncomp;
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static long CopyFileLong(string srcPath, string dstPath, ref long liveBytes)
     {
         using (FileStream src = OpenReadLong(srcPath))
         using (FileStream dst = OpenWriteLong(dstPath))
         {
-            src.CopyTo(dst, 65536);
-            return dst.Length;
+            byte[] buf = new byte[131072];
+            long total = 0;
+            int read;
+            while ((read = src.Read(buf, 0, buf.Length)) > 0)
+            {
+                dst.Write(buf, 0, read);
+                total += read;
+                Interlocked.Add(ref liveBytes, read);
+            }
+            return total;
         }
     }
 
-    private static long DecompressArkZFile(string srcPath, string dstPath)
+    private static long DecompressArkZFile(string srcPath, string dstPath, ref long liveBytes)
     {
         using (FileStream src = OpenReadLong(srcPath))
         using (BinaryReader br = new BinaryReader(src))
@@ -274,21 +351,36 @@ public static class ArkLongPathModExtractor
         {
             if (src.Length < 32)
             {
-                src.Position = 0;
-                src.CopyTo(dst, 65536);
-                return dst.Length;
+                byte[] rawSmall = new byte[131072];
+                long smallTotal = 0;
+                int sRead;
+                while ((sRead = src.Read(rawSmall, 0, rawSmall.Length)) > 0)
+                {
+                    dst.Write(rawSmall, 0, sRead);
+                    smallTotal += sRead;
+                    Interlocked.Add(ref liveBytes, sRead);
+                }
+                return smallTotal;
             }
 
             ulong magic = br.ReadUInt64();
             if (magic != UE4_PACKAGE_CHUNK_MAGIC)
             {
                 src.Position = 0;
-                src.CopyTo(dst, 65536);
-                return dst.Length;
+                byte[] rawBuf = new byte[131072];
+                long rawTotal = 0;
+                int rRead;
+                while ((rRead = src.Read(rawBuf, 0, rawBuf.Length)) > 0)
+                {
+                    dst.Write(rawBuf, 0, rRead);
+                    rawTotal += rRead;
+                    Interlocked.Add(ref liveBytes, rRead);
+                }
+                return rawTotal;
             }
 
-            ulong chunkSize = br.ReadUInt64();
-            ulong totalComp = br.ReadUInt64();
+            br.ReadUInt64(); // chunkSize
+            br.ReadUInt64(); // totalComp
             ulong totalUncomp = br.ReadUInt64();
 
             List<ulong> compSizes = new List<ulong>();
@@ -305,35 +397,43 @@ public static class ArkLongPathModExtractor
                 sumUncomp += uLen;
             }
 
-            byte[] outBuf = new byte[65536];
+            byte[] compBuf = new byte[140000];
+            byte[] outBuf = new byte[131072];
+            long totalWritten = 0;
+
             for (int i = 0; i < compSizes.Count; i++)
             {
                 ulong cLenU = compSizes[i];
                 if (cLenU > int.MaxValue)
                     throw new InvalidDataException("Chunk too large in: " + srcPath);
                 int cLen = (int)cLenU;
-                byte[] compData = br.ReadBytes(cLen);
-                if (compData.Length != cLen)
-                    throw new InvalidDataException("Unexpected EOF reading chunk in: " + srcPath);
+                if (cLen > compBuf.Length)
+                    compBuf = new byte[cLen];
 
-                if (cLen > 2 && compData[0] == 0x78)
+                ReadExact(src, compBuf, cLen, srcPath);
+
+                if (cLen > 2 && compBuf[0] == 0x78)
                 {
-                    using (MemoryStream cms = new MemoryStream(compData, 2, cLen - 2, false))
+                    using (MemoryStream cms = new MemoryStream(compBuf, 2, cLen - 2, false))
                     using (DeflateStream ds = new DeflateStream(cms, CompressionMode.Decompress))
                     {
                         int read;
                         while ((read = ds.Read(outBuf, 0, outBuf.Length)) > 0)
                         {
                             dst.Write(outBuf, 0, read);
+                            totalWritten += read;
+                            Interlocked.Add(ref liveBytes, read);
                         }
                     }
                 }
                 else
                 {
-                    dst.Write(compData, 0, cLen);
+                    dst.Write(compBuf, 0, cLen);
+                    totalWritten += cLen;
+                    Interlocked.Add(ref liveBytes, cLen);
                 }
             }
-            return dst.Length;
+            return totalWritten;
         }
     }
 
@@ -480,6 +580,11 @@ public static class ArkLongPathModExtractor
 
     public static ArkModExtractResult ExtractMod(string workshopModDir, string modsOutputDir, ulong modId)
     {
+        return ExtractMod(workshopModDir, modsOutputDir, modId, true);
+    }
+
+    public static ArkModExtractResult ExtractMod(string workshopModDir, string modsOutputDir, ulong modId, bool showProgress)
+    {
         ArkModExtractResult res = new ArkModExtractResult();
         try
         {
@@ -520,48 +625,117 @@ public static class ArkLongPathModExtractor
 
             int extracted = 0;
             int copied = 0;
+            int skipped = 0;
+            int completed = 0;
+            int totalFiles = workItems.Count;
             long totalBytes = 0;
+            long liveBytes = 0;
+            int timerDone = 0;
             Exception firstError = null;
             object errLock = new object();
-            int dop = Math.Min(Math.Max(Environment.ProcessorCount, 2), 8);
+            int dop = Math.Min(Math.Max(Environment.ProcessorCount, 2), 6);
+            Stopwatch sw = Stopwatch.StartNew();
+            Timer progressTimer = null;
 
-            Parallel.ForEach(
-                workItems,
-                new ParallelOptions { MaxDegreeOfParallelism = dop },
-                (srcFile, loopState) =>
+            if (showProgress)
+            {
+                progressTimer = new Timer(_ =>
                 {
-                    if (loopState.ShouldExitCurrentIteration) return;
+                    if (Volatile.Read(ref timerDone) != 0) return;
                     try
                     {
-                        string rel = srcFile.Substring(srcRoot.Length).TrimStart('\\', '/');
-                        bool isZ = rel.EndsWith(".z", StringComparison.OrdinalIgnoreCase);
-                        string dstRel = isZ ? rel.Substring(0, rel.Length - 2) : rel;
-                        string dstFile = CombinePath(targetDir, dstRel);
-                        string dstParent = GetParentDir(dstFile);
-                        EnsureDirectoryLong(dstParent, knownDirs);
+                        int done = Volatile.Read(ref completed);
+                        if (done >= totalFiles) return;
+                        double pct = totalFiles > 0 ? (done * 100.0) / totalFiles : 0.0;
+                        long written = Volatile.Read(ref liveBytes);
+                        double mb = written / 1048576.0;
+                        double sec = sw.Elapsed.TotalSeconds;
+                        double mbps = sec > 0.1 ? mb / sec : 0.0;
+                        Console.WriteLine(string.Format(
+                            "[PROGRESS] Extracting mod {0}: {1}/{2} files ({3:F0}%) - {4:F1} MB ({5:F1} MB/s)...",
+                            modId, done, totalFiles, pct, mb, mbps));
+                    }
+                    catch { }
+                }, null, 2500, 2500);
+            }
 
-                        long written;
-                        if (isZ)
-                        {
-                            written = DecompressArkZFile(srcFile, dstFile);
-                            Interlocked.Increment(ref extracted);
-                        }
-                        else
-                        {
-                            written = CopyFileLong(srcFile, dstFile);
-                            Interlocked.Increment(ref copied);
-                        }
-                        Interlocked.Add(ref totalBytes, written);
-                    }
-                    catch (Exception ex)
+            try
+            {
+                Parallel.ForEach(
+                    workItems,
+                    new ParallelOptions { MaxDegreeOfParallelism = dop },
+                    (srcFile, loopState) =>
                     {
-                        lock (errLock)
+                        if (loopState.ShouldExitCurrentIteration) return;
+                        try
                         {
-                            if (firstError == null) firstError = ex;
+                            string rel = srcFile.Substring(srcRoot.Length).TrimStart('\\', '/');
+                            bool isZ = rel.EndsWith(".z", StringComparison.OrdinalIgnoreCase);
+                            string dstRel = isZ ? rel.Substring(0, rel.Length - 2) : rel;
+                            string dstFile = CombinePath(targetDir, dstRel);
+
+                            long srcSize;
+                            ulong srcWrite;
+                            long dstSize;
+                            ulong dstWrite;
+                            if (GetFileInfoLong(srcFile, out srcSize, out srcWrite) &&
+                                GetFileInfoLong(dstFile, out dstSize, out dstWrite) &&
+                                dstWrite >= srcWrite)
+                            {
+                                bool canSkip = false;
+                                if (isZ)
+                                {
+                                    long expectedUncomp;
+                                    if (TryGetExpectedUncompressedSize(srcFile, out expectedUncomp) && dstSize == expectedUncomp)
+                                        canSkip = true;
+                                }
+                                else if (dstSize == srcSize)
+                                {
+                                    canSkip = true;
+                                }
+
+                                if (canSkip)
+                                {
+                                    Interlocked.Increment(ref skipped);
+                                    Interlocked.Add(ref totalBytes, dstSize);
+                                    Interlocked.Increment(ref completed);
+                                    return;
+                                }
+                            }
+
+                            string dstParent = GetParentDir(dstFile);
+                            EnsureDirectoryLong(dstParent, knownDirs);
+
+                            long written;
+                            if (isZ)
+                            {
+                                written = DecompressArkZFile(srcFile, dstFile, ref liveBytes);
+                                Interlocked.Increment(ref extracted);
+                            }
+                            else
+                            {
+                                written = CopyFileLong(srcFile, dstFile, ref liveBytes);
+                                Interlocked.Increment(ref copied);
+                            }
+                            Interlocked.Add(ref totalBytes, written);
+                            Interlocked.Increment(ref completed);
                         }
-                        loopState.Stop();
-                    }
-                });
+                        catch (Exception ex)
+                        {
+                            lock (errLock)
+                            {
+                                if (firstError == null) firstError = ex;
+                            }
+                            loopState.Stop();
+                        }
+                    });
+            }
+            finally
+            {
+                Interlocked.Exchange(ref timerDone, 1);
+                if (progressTimer != null) progressTimer.Dispose();
+                sw.Stop();
+            }
 
             if (firstError != null)
             {
@@ -575,6 +749,7 @@ public static class ArkLongPathModExtractor
             res.Ok = true;
             res.ExtractedFiles = extracted;
             res.CopiedFiles = copied;
+            res.SkippedFiles = skipped;
             res.TotalBytes = totalBytes;
             res.ModFilePath = modFilePath;
             return res;
@@ -594,7 +769,8 @@ function Invoke-ExtractArkMod {
     param(
         [Parameter(Mandatory = $true)][string]$WorkshopModDir,
         [Parameter(Mandatory = $true)][string]$ModsOutputDir,
-        [Parameter(Mandatory = $true)][string]$ModId
+        [Parameter(Mandatory = $true)][string]$ModId,
+        [bool]$ShowProgress = $true
     )
-    return [ArkLongPathModExtractor]::ExtractMod($WorkshopModDir, $ModsOutputDir, [uint64]$ModId)
+    return [ArkLongPathModExtractor]::ExtractMod($WorkshopModDir, $ModsOutputDir, [uint64]$ModId, $ShowProgress)
 }

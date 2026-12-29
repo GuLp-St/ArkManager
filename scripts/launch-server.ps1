@@ -416,6 +416,7 @@ if ($allModsList.Count -gt 0) {
                 Write-Host "       Log: $modLog"
                 try {
                     $scProc = Start-Process -FilePath $tpSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $tpSteamCmdDir -NoNewWindow -PassThru
+                    $null = $scProc.Handle
                     $lastMb = -1.0
                     $lastMod = ""
                     $lastBeat = Get-Date
@@ -488,7 +489,7 @@ if ($allModsList.Count -gt 0) {
                         [System.IO.File]::WriteAllText($modLog, $finalText, $utf8NoBom)
                     }
                     $scExit = $scProc.ExitCode
-                    if ($scExit -ne 0) {
+                    if ($null -ne $scExit -and $scExit -ne 0) {
                         Write-Host "[WARNING] SteamCMD exited with code $scExit. Check $modLog for details." -ForegroundColor Yellow
                     } else {
                         Write-Host "[OK] SteamCMD download finished." -ForegroundColor Green
@@ -512,10 +513,14 @@ if ($allModsList.Count -gt 0) {
                         $extRes = Invoke-ExtractArkMod -WorkshopModDir $wsModDir -ModsOutputDir $sharedModsDir -ModId $mid
                         $sw.Stop()
                         if ($extRes -and $extRes.Ok) {
-                            $totalFiles = $extRes.ExtractedFiles + $extRes.CopiedFiles
+                            $totalFiles = $extRes.ExtractedFiles + $extRes.CopiedFiles + $extRes.SkippedFiles
                             $extMb = [math]::Round($extRes.TotalBytes / 1MB, 1)
                             $sec = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-                            Write-Host ("[OK] Extracted mod {0} ({1} files, {2} MB in {3}s) -> {0}.mod" -f $mid, $totalFiles, $extMb, $sec) -ForegroundColor Green
+                            if ($extRes.SkippedFiles -gt 0) {
+                                Write-Host ("[OK] Extracted mod {0} ({1} files, {2} reused, {3} MB in {4}s) -> {0}.mod" -f $mid, $totalFiles, $extRes.SkippedFiles, $extMb, $sec) -ForegroundColor Green
+                            } else {
+                                Write-Host ("[OK] Extracted mod {0} ({1} files, {2} MB in {3}s) -> {0}.mod" -f $mid, $totalFiles, $extMb, $sec) -ForegroundColor Green
+                            }
                         } else {
                             $errMsg = if ($extRes) { $extRes.Error } else { "Unknown error" }
                             Write-Host ("[WARNING] Failed to extract mod {0}: {1}" -f $mid, $errMsg) -ForegroundColor Yellow
