@@ -195,6 +195,7 @@
   .srv-pill:hover { border-color: var(--accent); color: var(--text); }
   .srv-pill.active { border-color: var(--accent); background: rgba(56,189,248,0.14); color: var(--text); }
   .srv-pill.running .sdot { background: var(--green); box-shadow: 0 0 7px var(--green); }
+  .srv-pill.starting .sdot { background: var(--amber); box-shadow: 0 0 7px var(--amber); }
   .srv-pill .sdot { width: 7px; height: 7px; border-radius: 50%; background: #475569; flex-shrink: 0; }
   .srv-pill .scluster { font-size: 9.5px; padding: 1px 5px; border-radius: 999px; background: rgba(168,85,247,0.22); color: #e9d5ff; }
   .host-gist { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
@@ -1031,15 +1032,17 @@
     <!-- MODS MANAGER -->
     <section class="page" id="tab-mods">
       <div class="page-header">
-        <div><h2>Mods Manager</h2><p>Syncs <code>config.bat</code>, <code>GameUserSettings.ini</code>, and <code>Game.ini</code> together.</p></div>
-        <button class="btn btn-primary" onclick="saveMods()">Save &amp; Sync All 3 Configs</button>
+        <div><h2>Mods Manager</h2><p>Manages load order across <code>config.bat</code>, <code>GameUserSettings.ini</code>, and <code>Game.ini</code>.</p></div>
+        <div class="btn-row">
+          <span id="modSyncPill" class="badge online" style="font-size:11.5px;">&#10003; Synced</span>
+          <button class="btn btn-primary" onclick="saveMods()">Save Config</button>
+        </div>
       </div>
-      <div id="modSyncBanner" class="alert ok" style="display:none;"></div>
-      <div class="card mb">
+      <div class="card mb" id="modPresetsCard">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div>
             <h3 style="margin:0;">Quick Mod Presets</h3>
-            <p class="muted" style="margin:2px 0 0; font-size:12px;">Fresh installs start empty (vanilla). Apply a preset below to populate the load order, then click <strong>Save &amp; Sync All 3 Configs</strong>.</p>
+            <p class="muted" style="margin:2px 0 0; font-size:12px;">Fresh installs start empty (vanilla). Apply a preset below to populate the load order, then click <strong>Save Config</strong>.</p>
           </div>
         </div>
         <div class="btn-row">
@@ -1078,56 +1081,167 @@
     <!-- BACKUPS -->
     <section class="page" id="tab-backups">
       <div class="page-header">
-        <div><h2>Backups</h2><p>Choose Local Only, Both (Local + Cloud), or Cloud Only storage for this profile.</p></div>
+        <div><h2>Backups</h2><p>Local backups always work. Turn on Cloud Storage to add off-site sync and cross-PC restores.</p></div>
         <div class="btn-row"><button class="btn" id="btnOpenLocalBackups" onclick="openBackupsFolder()">Open Local Folder</button><button class="btn btn-primary" onclick="createBackup()">Create Backup Now</button></div>
       </div>
 
-      <!-- STORAGE MODE SELECTOR (PER-PROFILE) -->
-      <div class="card mb">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-          <h3 style="margin:0;">Backup Storage Mode</h3>
-          <span class="muted" style="font-size:11.5px;">Saved per profile &bull; switching back to Local pauses cloud without deleting credentials.</span>
+      <!-- CARD 1: CLOUD STORAGE (SINGLE ON/OFF TOGGLE) -->
+      <div class="card mb" id="backupCloudConnCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Cloud Storage</h3>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;" id="cloudConnSummaryText">Backups stay local on this PC. Turn on to connect S3 / R2 / WebDAV.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="cloudBadge" class="badge offline"><span class="dot"></span>OFF</span>
+            <label class="switch-toggle" title="Enable or pause Cloud Storage">
+              <input type="checkbox" id="clEnabled" onchange="toggleCloudStorageQuick(this.checked)">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
         </div>
-        <div class="bmode-grid">
-          <label class="bmode-card active" id="bmodeCard-local">
-            <input type="radio" name="backupModeRadio" value="local" checked onchange="onBackupModeRadioChange('local')">
-            <div>
-              <div class="bmode-title">Local Only</div>
-              <div class="bmode-desc">Fast <code>.zip</code> archives on this PC. Hides cloud settings &amp; skips cloud sync.</div>
+
+        <div id="cloudConnBody" style="display:none; margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
+          <details id="cloudConnDetails" open>
+            <summary style="cursor:pointer; color:var(--accent); font-size:12.5px; font-weight:600; margin-bottom:10px;">Edit Connection</summary>
+            <div class="provider-note">
+              <strong>Supported Storage Providers:</strong><br>
+              &bull; <strong>S3-Compatible:</strong> Cloudflare R2 <em>(Recommended &mdash; 10 GB free, $0 egress)</em>, Backblaze B2, AWS S3, Wasabi, DigitalOcean Spaces, MinIO.<br>
+              &bull; <strong>WebDAV:</strong> Nextcloud, ownCloud, Synology / QNAP NAS, Hetzner Storage Box, Koofr, pCloud.
             </div>
-          </label>
-          <label class="bmode-card" id="bmodeCard-both">
-            <input type="radio" name="backupModeRadio" value="both" onchange="onBackupModeRadioChange('both')">
-            <div>
-              <div class="bmode-title">Both (Local + Cloud)</div>
-              <div class="bmode-desc">Recommended: instant local rollback + off-site cloud backup &amp; profile sync.</div>
+
+            <div class="field">
+              <label>1-Line Connection Link (<code>s3://KEY:SECRET@ENDPOINT/BUCKET?region=auto</code> or <code>webdavs://USER:PASS@HOST/PATH</code>)</label>
+              <div class="pw-wrap">
+                <input id="cloudConnLink" type="password" class="mono" placeholder="Paste your s3:// or webdavs:// connection link...">
+                <button class="btn btn-sm" type="button" onclick="togglePw('cloudConnLink')">Show</button>
+                <button class="btn btn-sm" type="button" onclick="applyCloudLink()">Apply Link</button>
+                <button class="btn btn-sm" type="button" onclick="copyCloudLink()">Copy Link</button>
+              </div>
             </div>
-          </label>
-          <label class="bmode-card" id="bmodeCard-cloud">
-            <input type="radio" name="backupModeRadio" value="cloud" onchange="onBackupModeRadioChange('cloud')">
-            <div>
-              <div class="bmode-title">Cloud Only</div>
-              <div class="bmode-desc">Uploads <code>.zip</code> to cloud and deletes local copy after verified upload (saves disk space).</div>
+
+            <details style="margin-bottom:12px;" id="cloudFieldsDetails">
+              <summary style="cursor:pointer; color:var(--accent); font-size:12.5px; font-weight:600; margin-bottom:10px;">Show / Edit Provider Fields Manually</summary>
+              <div class="grid grid-3">
+                <div class="field"><label>Provider Preset</label>
+                  <select id="clProvider" onchange="onCloudProviderChange()">
+                    <option value="r2">Cloudflare R2 (S3)</option>
+                    <option value="b2">Backblaze B2 (S3)</option>
+                    <option value="aws">AWS S3</option>
+                    <option value="wasabi">Wasabi (S3)</option>
+                    <option value="do">DigitalOcean Spaces (S3)</option>
+                    <option value="minio">MinIO / Self-Hosted S3</option>
+                    <option value="s3">Custom S3-Compatible</option>
+                    <option value="nextcloud">Nextcloud / ownCloud (WebDAV)</option>
+                    <option value="nas">Synology / QNAP NAS (WebDAV)</option>
+                    <option value="hetzner">Hetzner Storage Box (WebDAV)</option>
+                    <option value="webdav">Koofr / pCloud / Generic WebDAV</option>
+                  </select>
+                </div>
+                <div class="field"><label>Protocol</label>
+                  <select id="clProtocol" onchange="toggleCloudBucketFields()">
+                    <option value="s3">S3-Compatible (AWS SigV4)</option>
+                    <option value="webdav">WebDAV (Basic Auth)</option>
+                  </select>
+                </div>
+                <div class="field"><label>Base Prefix / Folder</label><input id="clPrefix" class="mono" value="arkmanager" placeholder="arkmanager"></div>
+                <div class="field" style="grid-column: span 2;"><label id="clEndpointLabel">Endpoint Host / URL</label><input id="clEndpoint" class="mono" placeholder="<ACCOUNT_ID>.r2.cloudflarestorage.com"></div>
+                <div class="field" id="clBucketWrap"><label>Bucket Name</label><input id="clBucket" class="mono" placeholder="my-ark-backups"></div>
+                <div class="field" id="clRegionWrap"><label>Region</label><input id="clRegion" class="mono" value="auto" placeholder="auto"></div>
+                <div class="field"><label id="clAccessLabel">Access Key ID / Username</label><input id="clAccessKey" class="mono"></div>
+                <div class="field"><label id="clSecretLabel">Secret Access Key / Password</label>
+                  <div class="pw-wrap"><input id="clSecretKey" type="password" class="mono"><button class="btn btn-sm" type="button" onclick="togglePw('clSecretKey')">Show</button></div>
+                </div>
+              </div>
+            </details>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div class="muted" style="font-size:12px; flex:1;" id="cloudStatusText">Paste your storage link above and click Test &amp; Save.</div>
+              <div class="btn-row">
+                <button class="btn btn-sm" onclick="saveCloudConfig()">Save Only</button>
+                <button class="btn btn-primary btn-sm" onclick="testAndSaveCloudConfig()">Test &amp; Save</button>
+              </div>
             </div>
-          </label>
+          </details>
         </div>
       </div>
 
-      <!-- PORTABLE PROFILE EXPORT / IMPORT / SYNC INTO CURRENT PROFILE -->
+      <!-- CARD 2: AUTO-BACKUP SCHEDULE (SINGLE ON/OFF TOGGLE + UNIFIED RETENTION + CLOUD SYNC) -->
+      <div class="card mb" id="backupScheduleCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Auto-Backup Schedule</h3>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;" id="schedSummaryText">Automatic backups are off. Click Create Backup Now anytime.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="schedBadge" class="badge offline"><span class="dot"></span>OFF</span>
+            <label class="switch-toggle" title="Enable or disable automatic scheduled backups">
+              <input type="checkbox" id="schedEnabled" onchange="toggleAutoBackupQuick(this.checked)">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="schedSettingsBody" style="display:none; margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
+          <div class="grid grid-3" style="margin-bottom:12px;">
+            <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="field" style="margin-bottom:0;">
+                <label>Retention Policy (Local &amp; Cloud)</label>
+                <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
+                  <option value="smart">Smart: All today + 1/day past week</option>
+                  <option value="count">Fixed: Keep latest N</option>
+                </select>
+              </div>
+              <div class="field" id="schedKeepDaysWrap" style="margin-bottom:0;"><label>Past Days (1 latest / day)</label><input id="schedKeepDays" type="number" min="1" max="90" value="7"></div>
+              <div class="field" id="schedKeepCountWrap" style="margin-bottom:0; display:none;"><label>Keep Latest (0 = unlimited)</label><input id="schedKeep" type="number" min="0" max="500" value="12"></div>
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Next / Last Run</label>
+              <div style="font-size:12px; padding-top:4px; line-height:1.6;">
+                <div>Next: <span class="mono" id="schedNextRun">&mdash;</span></div>
+                <div>Last: <span class="mono muted" id="schedLastRun">&mdash;</span></div>
+              </div>
+            </div>
+          </div>
+
+          <label class="toggle-item mb" style="max-width:340px;"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
+
+          <div id="schedCloudOptionsBox" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <strong style="font-size:12.5px;">Cloud Sync Options</strong>
+              <span class="muted" id="schedCloudHint" style="font-size:11.5px;">Turn on &amp; verify Cloud Storage above to unlock.</span>
+            </div>
+            <div class="toggle-grid" style="margin-bottom:8px;">
+              <label class="toggle-item" id="lblSchedCloudSync"><span>Sync backups to Cloud</span><input type="checkbox" id="schedCloudSync" onchange="onSchedCloudSyncUiChange()"></label>
+              <label class="toggle-item" id="lblSchedCloudDel"><span>Auto-delete local copy after verified cloud upload</span><input type="checkbox" id="schedCloudDeleteLocal"></label>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm" id="btnSyncAllLocal" onclick="syncAllLocalBackupsToCloud()">Sync All Local &rarr; Cloud</button>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end;">
+            <button class="btn btn-primary btn-sm" onclick="saveBackupSchedule()">Save Schedule</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 3: EXPORT & IMPORT -->
       <div class="card mb" id="backupPortableCard">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
           <div>
-            <h3 style="margin:0;">Export, Import &amp; Sync into Current Profile</h3>
-            <p class="muted" style="margin:2px 0 0; font-size:12px;">Every export/backup includes the ARK world save (<code>SavedArks</code>), all game INIs, <code>config.bat</code>, launch options, player lists, and manager settings.</p>
+            <h3 style="margin:0;">Export &amp; Import</h3>
+            <p class="muted" style="margin:2px 0 0; font-size:12px;">Includes world save (<code>SavedArks</code>), INIs, <code>config.bat</code>, launch options, player lists, and manager settings.</p>
           </div>
           <div class="btn-row">
             <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="expIncludeSave" checked> Include World Save</label>
             <button class="btn btn-primary btn-sm" onclick="exportCurrentProfileZip()">Export Profile (.zip)</button>
           </div>
         </div>
-        <div class="grid grid-2">
+        <div id="backupImportGrid" class="grid" style="grid-template-columns: 1fr;">
           <div style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px;">
-            <div class="stat-label" style="margin-bottom:6px;">Import Local .zip into Current Profile</div>
+            <div class="stat-label" style="margin-bottom:6px;">Import from Local .zip into Current Profile</div>
             <input type="file" id="bkpLocalImportFile" accept=".zip" style="width:100%; font-size:12px; margin-bottom:8px; color:var(--muted);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="bkpLocalImportConfigs" checked> Overwrite configs &amp; manager settings</label>
@@ -1135,7 +1249,7 @@
             </div>
           </div>
           <div id="bkpCloudPullIntoCurrentBox" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; display:none;">
-            <div class="stat-label" style="margin-bottom:6px;">Pull / Sync from Cloud into Current Profile</div>
+            <div class="stat-label" style="margin-bottom:6px;">Import / Pull from Cloud into Current Profile</div>
             <div class="grid grid-2" style="gap:8px; margin-bottom:8px;">
               <select id="bkpCloudSrcProfile" onchange="loadCloudSnapshotsForSelect('bkpCloudSrcProfile','bkpCloudSrcBackup')" style="background:#0a0d12; color:var(--text); border:1px solid var(--border); border-radius:7px; padding:6px 8px; font-size:12px;">
                 <option value="">Select cloud profile...</option>
@@ -1151,174 +1265,11 @@
         </div>
       </div>
 
-      <!-- CARD 1: GLOBAL CLOUD STORAGE CONNECTION (BOTH & CLOUD MODES) -->
-      <div class="card mb" id="backupCloudConnCard" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-          <div>
-            <h3 style="margin:0;">Global Cloud Storage Connection (Plug-and-Play BYO Storage)</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;" id="cloudConnSummaryText">Shared connection for all profiles on this PC. Plug in your own S3 bucket or WebDAV URL + secret.</p>
-          </div>
-          <span id="cloudBadge" class="badge offline"><span class="dot"></span>OFF</span>
-        </div>
-
-        <details id="cloudConnDetails" open style="margin-top:12px;">
-          <summary style="cursor:pointer; color:var(--accent); font-size:12.5px; font-weight:600; margin-bottom:10px;">Configure / Edit Cloud Connection</summary>
-          <div class="provider-note">
-            <strong>Supported Storage Providers in this version of ArkManager:</strong><br>
-            &bull; <strong>S3-Compatible:</strong> Cloudflare R2 <em>(Recommended &mdash; 10 GB free, $0 egress)</em>, Backblaze B2 <em>(10 GB free)</em>, AWS S3, Wasabi, DigitalOcean Spaces, MinIO / self-hosted S3, any custom S3 endpoint.<br>
-            &bull; <strong>WebDAV:</strong> Nextcloud, ownCloud, Synology / QNAP NAS, Hetzner Storage Box, Koofr, pCloud, any WebDAV URL.<br>
-            <span style="color:#fcd34d;"><strong>What is inside each Profile?</strong> World save + backups, <code>config.bat</code>, <code>launch-options.json</code>, all INIs, mods, player lists, backup schedule, crash watchdog, and Vercel Portal sync &mdash; <strong>excluding</strong> ARK's 15-min autosaves.</span>
-          </div>
-
-          <div class="field">
-            <label>1-Line Plug-and-Play Connection Link (<code>s3://KEY:SECRET@ENDPOINT/BUCKET?region=auto</code> or <code>webdavs://USER:PASS@HOST/PATH</code>)</label>
-            <div class="pw-wrap">
-              <input id="cloudConnLink" type="password" class="mono" placeholder="Paste your s3:// or webdavs:// connection link here and click Apply Link...">
-              <button class="btn btn-sm" type="button" onclick="togglePw('cloudConnLink')">Show</button>
-              <button class="btn btn-sm" type="button" onclick="applyCloudLink()">Apply Link</button>
-              <button class="btn btn-sm" type="button" onclick="copyCloudLink()">Copy Link</button>
-            </div>
-          </div>
-
-          <details style="margin-bottom:12px;" id="cloudFieldsDetails">
-            <summary style="cursor:pointer; color:var(--accent); font-size:12.5px; font-weight:600; margin-bottom:10px;">Show / Edit Provider Fields Manually</summary>
-            <div class="grid grid-3">
-              <div class="field"><label>Provider Preset</label>
-                <select id="clProvider" onchange="onCloudProviderChange()">
-                  <option value="r2">Cloudflare R2 (S3)</option>
-                  <option value="b2">Backblaze B2 (S3)</option>
-                  <option value="aws">AWS S3</option>
-                  <option value="wasabi">Wasabi (S3)</option>
-                  <option value="do">DigitalOcean Spaces (S3)</option>
-                  <option value="minio">MinIO / Self-Hosted S3</option>
-                  <option value="s3">Custom S3-Compatible</option>
-                  <option value="nextcloud">Nextcloud / ownCloud (WebDAV)</option>
-                  <option value="nas">Synology / QNAP NAS (WebDAV)</option>
-                  <option value="hetzner">Hetzner Storage Box (WebDAV)</option>
-                  <option value="webdav">Koofr / pCloud / Generic WebDAV</option>
-                </select>
-              </div>
-              <div class="field"><label>Protocol</label>
-                <select id="clProtocol" onchange="toggleCloudBucketFields()">
-                  <option value="s3">S3-Compatible (AWS SigV4)</option>
-                  <option value="webdav">WebDAV (Basic Auth)</option>
-                </select>
-              </div>
-              <div class="field"><label>Base Prefix / Folder</label><input id="clPrefix" class="mono" value="arkmanager" placeholder="arkmanager"></div>
-              <div class="field" style="grid-column: span 2;"><label id="clEndpointLabel">Endpoint Host / URL</label><input id="clEndpoint" class="mono" placeholder="<ACCOUNT_ID>.r2.cloudflarestorage.com"></div>
-              <div class="field" id="clBucketWrap"><label>Bucket Name</label><input id="clBucket" class="mono" placeholder="my-ark-backups"></div>
-              <div class="field" id="clRegionWrap"><label>Region</label><input id="clRegion" class="mono" value="auto" placeholder="auto"></div>
-              <div class="field"><label id="clAccessLabel">Access Key ID / Username</label><input id="clAccessKey" class="mono"></div>
-              <div class="field"><label id="clSecretLabel">Secret Access Key / Password</label>
-                <div class="pw-wrap"><input id="clSecretKey" type="password" class="mono"><button class="btn btn-sm" type="button" onclick="togglePw('clSecretKey')">Show</button></div>
-              </div>
-            </div>
-          </details>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <label class="toggle-item" style="min-width:230px;"><span>Enable Cloud Storage</span><input type="checkbox" id="clEnabled"></label>
-            <div class="muted" style="font-size:12px; flex:1;" id="cloudStatusText">Configure your storage link above and click Test Connection.</div>
-            <div class="btn-row">
-              <button class="btn" onclick="testCloudConnection()">Test Connection</button>
-              <button class="btn btn-primary" onclick="saveCloudConfig()">Save Cloud Settings</button>
-            </div>
-          </div>
-        </details>
-      </div>
-
-      <!-- CARD 2: CLOUD PROFILES & ACTIVE PROFILE SYNC (BOTH & CLOUD MODES) -->
-      <div class="card mb" id="backupCloudProfilesCard" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-          <div>
-            <h3 style="margin:0;">Cloud Server Profiles (Fresh PC Download &amp; Active Profile Sync)</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;">Each profile is a self-contained server package. Download any cloud profile once to switch to it instantly from the top bar.</p>
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-sm" onclick="refreshCloudProfilesList()">Refresh Cloud</button>
-            <button class="btn btn-sm btn-primary" onclick="syncActiveProfileToCloud()">Upload Active Profile Configs</button>
-          </div>
-        </div>
-
-        <div class="grid grid-3 mb" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:10px 12px; align-items:end;">
-          <div class="field" style="margin-bottom:0;">
-            <label>Cloud Retention Policy</label>
-            <select id="profCloudRetentionPolicy" onchange="onCloudRetentionUiChange()">
-              <option value="smart">Smart: All today + 1/day past week</option>
-              <option value="count">Fixed: Keep latest N backups</option>
-            </select>
-          </div>
-          <div class="field" id="profCloudKeepDaysWrap" style="margin-bottom:0;">
-            <label>Past Days (1 latest / day)</label>
-            <input id="profCloudKeepDays" type="number" min="1" max="90" value="7">
-          </div>
-          <div class="field" id="profCloudKeepCountWrap" style="margin-bottom:0; display:none;">
-            <label>Keep Latest (0 = unlimited)</label>
-            <input id="profCloudKeepCount" type="number" min="0" max="500" value="15">
-          </div>
-          <div style="display:flex; align-items:flex-end; justify-content:flex-end; grid-column: 1 / -1;">
-            <button class="btn btn-primary btn-sm" onclick="saveActiveProfileCloudPrefs()">Save Cloud Retention</button>
-          </div>
-        </div>
-
-        <table>
-          <thead><tr><th>Profile ID</th><th>Session / Map</th><th>Status</th><th>Backups</th><th>Last Synced</th><th style="width:190px;">Actions</th></tr></thead>
-          <tbody id="cloudProfilesBody"><tr><td colspan="6" class="muted">Connect cloud storage to browse your server profiles.</td></tr></tbody>
-        </table>
-
-        <div id="clonePanel" class="clone-box" style="display:none;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-            <strong style="color:var(--accent);">Download Cloud Profile to This PC: <span class="mono" id="cloneTargetLabel"></span></strong>
-            <button class="btn btn-sm" onclick="document.getElementById('clonePanel').style.display='none'">Close</button>
-          </div>
-          <p class="muted" style="margin:0 0 10px; font-size:12px;">If this profile already exists locally, stop its server first — a safety copy is saved automatically. Once downloaded, it appears in the top bar for instant switching.</p>
-          <div class="grid grid-2" style="margin-bottom:10px;">
-            <div class="field" style="margin-bottom:0;">
-              <label>Backup Snapshot to Restore</label>
-              <select id="cloneBackupSelect"></select>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:6px; justify-content:flex-end;">
-              <label class="toggle-item" style="padding:7px 10px;"><span>Apply configs, INIs, mods &amp; manager settings</span><input type="checkbox" id="cloneApplyConfigs" checked></label>
-              <label class="toggle-item" style="padding:7px 10px;"><span>Auto-reassign ports if another local profile uses them</span><input type="checkbox" id="cloneAutoPorts" checked></label>
-            </div>
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-amber" onclick="executeCloudClone()">Download &amp; Load Profile</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 3: AUTO-BACKUP SCHEDULE -->
-      <div class="card mb" id="backupScheduleCard">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; flex-wrap:wrap;">
-          <div style="display:flex; align-items:center; gap:10px;"><h3 style="margin:0;" id="backupSchedTitle">Local Auto-Backup Schedule</h3><span id="schedBadge" class="badge offline"><span class="dot"></span>DISABLED</span></div>
-          <button class="btn btn-primary btn-sm" onclick="saveBackupSchedule()">Save Schedule</button>
-        </div>
-        <div class="grid grid-3" style="margin-bottom:12px;">
-          <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
-          <div id="schedKeepWrap" style="display:flex; flex-direction:column; gap:6px;">
-            <div class="field" style="margin-bottom:0;">
-              <label>Local Retention</label>
-              <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
-                <option value="smart">Smart: All today + 1/day</option>
-                <option value="count">Fixed: Keep latest N</option>
-              </select>
-            </div>
-            <div class="field" id="schedKeepDaysWrap" style="margin-bottom:0;"><label>Past Days (1 latest / day)</label><input id="schedKeepDays" type="number" min="1" max="90" value="7"></div>
-            <div class="field" id="schedKeepCountWrap" style="margin-bottom:0; display:none;"><label>Keep Latest (0 = unlimited)</label><input id="schedKeep" type="number" min="0" max="500" value="12"></div>
-          </div>
-          <div class="field" style="margin-bottom:0;"><label>Next / Last Run</label><div style="font-size:12px; padding-top:4px; line-height:1.5;"><div>Next: <span class="mono" id="schedNextRun">—</span></div><div>Last: <span class="mono muted" id="schedLastRun">—</span></div></div></div>
-        </div>
-        <div class="toggle-grid">
-          <label class="toggle-item"><span>Enable Auto-Backup (Windows Scheduled Task)</span><input type="checkbox" id="schedEnabled"></label>
-          <label class="toggle-item"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
-        </div>
-      </div>
-
-      <!-- CARD 4: BACKUPS LIST -->
+      <!-- CARD 4: BACKUPS (UNIFIED LIST) -->
       <div class="card" id="backupListCard">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-          <h3 style="margin:0;" id="backupsListTitle">Local Backups</h3>
-          <span class="muted" style="font-size:12px;" id="backupsContextLabel">Showing local backups</span>
+          <h3 style="margin:0;" id="backupsListTitle">Backups</h3>
+          <span class="muted" style="font-size:12px;" id="backupsContextLabel">Showing backups</span>
         </div>
         <table><thead><tr><th>Backup File</th><th style="width:125px;">Location</th><th style="width:95px;">Size</th><th style="width:165px;">Created / Updated</th><th style="width:270px;">Actions</th></tr></thead><tbody id="backupsTableBody"></tbody></table>
       </div>
@@ -2169,7 +2120,8 @@ function renderTopServerBar(data) {
   const sel = document.getElementById('topProfileSelect');
   if (sel) {
     const localOpts = localProfilesCache.map(p => {
-      const icon = p.running ? '🟢 ' : '⚪ ';
+      const pst = p.state || (p.running ? 'online' : 'offline');
+      const icon = pst === 'online' ? '🟢 ' : (pst === 'starting' ? '🟡 ' : '⚪ ');
       return `<option value="local:${escAttr(p.profileId)}" ${p.profileId === activeProfileIdState ? 'selected' : ''}>${icon}${escHtml(p.displayName)} (${escHtml(p.mapName)})</option>`;
     }).join('');
     const cloudOnly = cloudOnlyProfilesCache.filter(cp => !localProfilesCache.some(lp => lp.profileId === cp.profileId));
@@ -2183,10 +2135,12 @@ function renderTopServerBar(data) {
   if (pills) {
     pills.innerHTML = localProfilesCache.map(p => {
       const isAct = p.profileId === activeProfileIdState;
+      const pst = p.state || (p.running ? 'online' : 'offline');
+      const pillCls = pst === 'online' ? 'running' : (pst === 'starting' ? 'starting' : '');
       const ramTxt = p.running ? ` · ${(p.ramMB / 1024).toFixed(1)}G` : '';
-      const plyTxt = p.running ? ` · ${p.playersOnline}/${p.maxPlayers}` : '';
+      const plyTxt = pst === 'online' ? ` · ${p.playersOnline}/${p.maxPlayers}` : (pst === 'starting' ? ' · starting' : '');
       const clBadge = p.clusterEnabled ? `<span class="scluster">C</span>` : '';
-      return `<span class="srv-pill ${p.running ? 'running' : ''} ${isAct ? 'active' : ''}" onclick="switchLocalProfile('${escAttr(p.profileId)}')" title="${escAttr(p.displayName)} (${escAttr(p.mapName)}) — Ports ${escAttr(p.gamePort)}/${escAttr(p.queryPort)}">
+      return `<span class="srv-pill ${pillCls} ${isAct ? 'active' : ''}" onclick="switchLocalProfile('${escAttr(p.profileId)}')" title="${escAttr(p.displayName)} (${escAttr(p.mapName)}) — Ports ${escAttr(p.gamePort)}/${escAttr(p.queryPort)}">
         <span class="sdot"></span><span>${escHtml(p.displayName)}</span><span class="muted">${escHtml(plyTxt)}${escHtml(ramTxt)}</span>${clBadge}
       </span>`;
     }).join('');
@@ -2206,15 +2160,9 @@ async function onTopProfileChange(val) {
   if (!val) return;
   if (val.startsWith('cloud:')) {
     const cid = val.slice(6);
-    switchTab('backups');
-    setTimeout(() => {
-      document.getElementById('backupCloudProfilesCard').style.display = 'block';
-      document.getElementById('backupCloudConnCard').style.display = 'block';
-      openClonePanel(cid);
-    }, 250);
-    // Reset dropdown back to current active
     const sel = document.getElementById('topProfileSelect');
     if (sel) sel.value = 'local:' + activeProfileIdState;
+    openNewProfileModal('cloud', cid);
     return;
   }
   if (val.startsWith('local:')) {
@@ -2239,13 +2187,13 @@ async function switchLocalProfile(profileId) {
   else if (tab === 'updates') { loadAutomation(); checkUpdates(true); }
 }
 
-async function openNewProfileModal() {
+async function openNewProfileModal(initialTab = 'scratch', preselectCloudId = '') {
   document.getElementById('npmDisplayName').value = '';
   document.getElementById('npmId').value = '';
   document.getElementById('npmAdminPw').value = '';
   document.getElementById('npmStartTour').checked = false;
   syncMapSelectFromValue('npm', 'Fjordur', '');
-  switchNewModalTab('scratch');
+  switchNewModalTab(initialTab || 'scratch');
   const cloneSel = document.getElementById('npmCloneFrom');
   cloneSel.innerHTML = '<option value="">Fresh starter template</option>' +
     localProfilesCache.map(p => `<option value="${escAttr(p.profileId)}">Duplicate configs from: ${escHtml(p.displayName)}</option>`).join('');
@@ -2258,6 +2206,10 @@ async function openNewProfileModal() {
     if (cData.config && cData.config.enabled && cData.config.endpoint) {
       const pr = await api('/api/cloud/profiles');
       if (pr.data.ok) {
+        if (preselectCloudId) {
+          const ps = document.getElementById('npmCloudProfileSelect');
+          if (ps) setTimeout(() => { ps.value = preselectCloudId; }, 50);
+        }
         const list = asArr(pr.data.profiles);
         cloudProfilesCache = list;
         const ps = document.getElementById('npmCloudProfileSelect');
@@ -2343,56 +2295,11 @@ function getEffectiveBackupMode(meta) {
   return (meta && meta.cloudAutoSync) ? 'both' : 'local';
 }
 
-function applyBackupModeUi(mode) {
-  backupModeState = (mode === 'cloud' || mode === 'both') ? mode : 'local';
-  ['local', 'both', 'cloud'].forEach(m => {
-    const card = document.getElementById('bmodeCard-' + m);
-    const radio = document.querySelector(`input[name="backupModeRadio"][value="${m}"]`);
-    if (card) card.classList.toggle('active', m === backupModeState);
-    if (radio) radio.checked = (m === backupModeState);
-  });
-  const showCloud = (backupModeState === 'both' || backupModeState === 'cloud');
-  const ccCard = document.getElementById('backupCloudConnCard');
-  const cpCard = document.getElementById('backupCloudProfilesCard');
-  const pullBox = document.getElementById('bkpCloudPullIntoCurrentBox');
-  const schedTitle = document.getElementById('backupSchedTitle');
-  const schedKeepWrap = document.getElementById('schedKeepWrap');
-  const listTitle = document.getElementById('backupsListTitle');
-  const openLocalBtn = document.getElementById('btnOpenLocalBackups');
-  if (ccCard) ccCard.style.display = showCloud ? 'block' : 'none';
-  if (cpCard) cpCard.style.display = showCloud ? 'block' : 'none';
-  if (pullBox) pullBox.style.display = showCloud ? 'block' : 'none';
-  if (schedTitle) schedTitle.textContent = backupModeState === 'cloud' ? 'Auto-Backup Schedule (Cloud)' : 'Local Auto-Backup Schedule';
-  if (schedKeepWrap) schedKeepWrap.style.display = backupModeState === 'cloud' ? 'none' : 'flex';
-  if (listTitle) listTitle.textContent = backupModeState === 'local' ? 'Local Backups' : (backupModeState === 'cloud' ? 'Cloud Backups' : 'Unified Backups (Local & Cloud)');
-  if (openLocalBtn) openLocalBtn.style.display = backupModeState === 'cloud' ? 'none' : 'inline-block';
+function isCloudReady() {
+  const cfg = (cloudConfigState && cloudConfigState.config) || {};
+  return !!(cfg.enabled && cfg.verified && cfg.endpoint && cfg.accessKey);
 }
 
-async function onBackupModeRadioChange(mode) {
-  applyBackupModeUi(mode);
-  const { data } = await api('/api/profiles/update', 'POST', { backupMode: mode });
-  if (data.ok) {
-    activeProfileMetaState = data.profile || activeProfileMetaState;
-    const label = mode === 'local' ? 'Local Only' : (mode === 'cloud' ? 'Cloud Only' : 'Both (Local + Cloud)');
-    toast(`Backup mode set to ${label}.`, 'ok');
-    const cc = (cloudConfigState && cloudConfigState.config) || {};
-    if (mode !== 'local' && cc.enabled && cc.endpoint && cc.accessKey) {
-      await refreshCloudProfilesList();
-    }
-    populateCloudForm(cc, cloudConfigState.connectionLink || '');
-    loadUnifiedBackups();
-  } else {
-    toast(data.error || 'Failed to update backup mode.', 'err');
-  }
-}
-
-function onCloudRetentionUiChange() {
-  const pol = (document.getElementById('profCloudRetentionPolicy') || {}).value || 'smart';
-  const dw = document.getElementById('profCloudKeepDaysWrap');
-  const cw = document.getElementById('profCloudKeepCountWrap');
-  if (dw) dw.style.display = (pol === 'smart') ? 'flex' : 'none';
-  if (cw) cw.style.display = (pol === 'count') ? 'flex' : 'none';
-}
 function onSchedRetentionUiChange() {
   const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
   const dw = document.getElementById('schedKeepDaysWrap');
@@ -2401,22 +2308,55 @@ function onSchedRetentionUiChange() {
   if (cw) cw.style.display = (pol === 'count') ? 'flex' : 'none';
 }
 
+function onSchedCloudSyncUiChange() {
+  const ready = isCloudReady();
+  const cs = document.getElementById('schedCloudSync');
+  const dl = document.getElementById('schedCloudDeleteLocal');
+  const btnAll = document.getElementById('btnSyncAllLocal');
+  const box = document.getElementById('schedCloudOptionsBox');
+  const hint = document.getElementById('schedCloudHint');
+  const lblCs = document.getElementById('lblSchedCloudSync');
+  const lblDl = document.getElementById('lblSchedCloudDel');
+  if (cs) cs.disabled = !ready;
+  if (btnAll) btnAll.disabled = !ready;
+  const syncOn = ready && !!(cs && cs.checked);
+  if (dl) {
+    dl.disabled = !syncOn;
+    if (!syncOn) dl.checked = false;
+  }
+  if (box) box.style.opacity = ready ? '1' : '0.58';
+  if (lblCs) lblCs.style.opacity = ready ? '1' : '0.6';
+  if (lblDl) lblDl.style.opacity = syncOn ? '1' : '0.6';
+  if (hint) {
+    hint.textContent = ready
+      ? 'Cloud Storage is verified and ready.'
+      : 'Turn on & verify Cloud Storage above to unlock.';
+  }
+}
+
+function updateBackupPortableVisibility() {
+  const pullBox = document.getElementById('bkpCloudPullIntoCurrentBox');
+  const grid = document.getElementById('backupImportGrid');
+  const showPull = isCloudReady() && asArr(cloudProfilesCache).length > 0;
+  if (pullBox) pullBox.style.display = showPull ? 'block' : 'none';
+  if (grid) grid.style.gridTemplateColumns = showPull ? 'repeat(auto-fit, minmax(300px, 1fr))' : '1fr';
+}
+
 function populateProfileMetaForm(meta) {
   if (!meta) return;
   const dn = document.getElementById('pmDisplayName');
   const ce = document.getElementById('pmClusterEnabled');
   const ci = document.getElementById('pmClusterId');
-  const cp = document.getElementById('profCloudRetentionPolicy');
-  const cd = document.getElementById('profCloudKeepDays');
-  const ck = document.getElementById('profCloudKeepCount');
   if (dn) dn.value = meta.displayName || meta.profileId || '';
   if (ce) ce.checked = !!meta.clusterEnabled;
   if (ci) ci.value = meta.clusterId || 'ArkManagerCluster';
-  if (cp) cp.value = meta.cloudRetentionPolicy || 'smart';
-  if (cd) cd.value = meta.cloudKeepDays ?? 7;
-  if (ck) ck.value = meta.cloudKeepCount ?? 15;
-  onCloudRetentionUiChange();
-  applyBackupModeUi(getEffectiveBackupMode(meta));
+  backupModeState = getEffectiveBackupMode(meta);
+  const cs = document.getElementById('schedCloudSync');
+  const dl = document.getElementById('schedCloudDeleteLocal');
+  if (cs) cs.checked = (backupModeState !== 'local');
+  if (dl) dl.checked = (backupModeState === 'cloud');
+  onSchedCloudSyncUiChange();
+  updateBackupPortableVisibility();
 }
 
 async function saveProfileMetaSettings() {
@@ -2428,16 +2368,6 @@ async function saveProfileMetaSettings() {
   const { data } = await api('/api/profiles/update', 'POST', payload);
   toast(data.ok ? data.message : (data.error || 'Failed to save profile.'), data.ok ? 'ok' : 'err');
   if (data.ok) { await refreshStatus(); loadLaunchOptions(); }
-}
-async function saveActiveProfileCloudPrefs() {
-  const payload = {
-    cloudRetentionPolicy: (document.getElementById('profCloudRetentionPolicy') || {}).value || 'smart',
-    cloudKeepDays: parseInt((document.getElementById('profCloudKeepDays') || {}).value, 10) || 7,
-    cloudKeepCount: parseInt(document.getElementById('profCloudKeepCount').value, 10) || 0
-  };
-  const { data } = await api('/api/profiles/update', 'POST', payload);
-  toast(data.ok ? data.message : (data.error || 'Failed to save cloud retention.'), data.ok ? 'ok' : 'err');
-  if (data.ok) await refreshStatus();
 }
 async function syncActiveProfileInstance() {
   const { data } = await api('/api/profiles/sync-instance', 'POST', {});
@@ -2470,10 +2400,11 @@ async function refreshStatus() {
     document.getElementById('sideMap').textContent = (data.activeProfileMeta?.displayName || c.sessionName) + ' · ' + (c.mapName || '—');
     document.getElementById('dashSession').textContent = c.sessionName || 'ARK Server';
     document.getElementById('dashSubtitle').textContent = `Map: ${c.mapName} • ${c.modCount} Mod(s) • Max ${c.maxPlayers} Players • RCON ${c.rconEnabled ? 'On' : 'Off'}`;
+    const srvState = s.state || (s.running ? 'online' : 'offline');
     const setBadge = (id) => {
       const el = document.getElementById(id);
-      el.className = 'badge ' + (s.running ? 'online' : 'offline');
-      el.innerHTML = `<span class="dot"></span>${s.running ? 'ONLINE' : 'OFFLINE'}`;
+      el.className = 'badge ' + (srvState === 'online' ? 'online' : (srvState === 'starting' ? 'warn' : 'offline'));
+      el.innerHTML = `<span class="dot"></span>${srvState === 'online' ? 'ONLINE' : (srvState === 'starting' ? 'STARTING...' : 'OFFLINE')}`;
     };
     setBadge('sideStatus'); setBadge('dashBadge');
     document.getElementById('defaultPwBanner').style.display = c.usingDefaultAdminPassword ? 'flex' : 'none';
@@ -2498,7 +2429,7 @@ async function refreshStatus() {
     document.getElementById('btnUpdate').disabled = s.running;
     document.getElementById('btnStop').disabled = !s.running;
     document.getElementById('btnRestart').disabled = !s.running;
-    document.getElementById('btnSaveWorld').disabled = !s.running;
+    document.getElementById('btnSaveWorld').disabled = (srvState !== 'online');
     if (!s.running) document.getElementById('btnForceStop').style.display = 'none';
 
     const qPort = c.queryPort || '27015';
@@ -3575,6 +3506,29 @@ function applySuggestedCollection(id) {
   toast(`Set suggested collection ${colId} — click Save & Sync All 3 Configs.`, 'warn');
 }
 
+let modsInSyncState = true;
+let modsDirtyState = false;
+
+function updateModSyncUi() {
+  const pill = document.getElementById('modSyncPill');
+  if (pill) {
+    if (modsDirtyState) {
+      pill.className = 'badge warn';
+      pill.innerHTML = '<span class="dot"></span>Unsaved Changes';
+    } else if (!modsInSyncState) {
+      pill.className = 'badge warn';
+      pill.innerHTML = '<span class="dot"></span>Out of Sync';
+    } else {
+      pill.className = 'badge online';
+      pill.innerHTML = '&#10003; Synced';
+    }
+  }
+  const mapVal = document.getElementById('modMapInput') ? extractModId(document.getElementById('modMapInput').value) : '';
+  const totalMods = currentMods.length + (mapVal ? 1 : 0);
+  const presetsCard = document.getElementById('modPresetsCard');
+  if (presetsCard) presetsCard.style.display = totalMods > 1 ? 'none' : 'block';
+}
+
 function applyModPreset(preset) {
   if (preset === 'caballus_qol') {
     document.getElementById('modMapInput').value = '1679826889';
@@ -3582,21 +3536,22 @@ function applyModPreset(preset) {
     document.getElementById('modCollectionInput').value = SUGGESTED_COLLECTION_ID;
     updateModCollectionButtons(SUGGESTED_COLLECTION_ID);
     currentMods = ORIGINAL_QOL_MODS.map(m => ({ ...m }));
-    toast('Loaded Original Caballus + 8 QoL mods + collection 3865157426 — click Save & Sync All 3 Configs.', 'warn');
+    toast('Loaded Original Caballus + 8 QoL mods — click Save Config.', 'warn');
   } else if (preset === 'qol_only') {
     currentMods = ORIGINAL_QOL_MODS.map(m => ({ ...m }));
-    toast('Loaded 8 Original QoL mods (map unchanged) — click Save & Sync All 3 Configs.', 'warn');
+    toast('Loaded 8 Original QoL mods (map unchanged) — click Save Config.', 'warn');
   } else if (preset === 'qol_lite') {
     currentMods = QOL_LITE_MODS.map(m => ({ ...m }));
-    toast('Loaded 4 QoL Lite mods — click Save & Sync All 3 Configs.', 'warn');
+    toast('Loaded 4 QoL Lite mods — click Save Config.', 'warn');
   } else if (preset === 'clear') {
     document.getElementById('modMapInput').value = '';
     document.getElementById('modMapLabel').textContent = '(Official map)';
     document.getElementById('modCollectionInput').value = '';
     updateModCollectionButtons('');
     currentMods = [];
-    toast('Cleared all mods & collection — click Save & Sync All 3 Configs.', 'warn');
+    toast('Cleared all mods & collection — click Save Config.', 'warn');
   }
+  modsDirtyState = true;
   renderModsTable();
 }
 
@@ -3617,22 +3572,21 @@ async function loadMods() {
     csb.href = data.collectionSteamUrl; csb.style.display = 'inline-block';
     cwb.href = data.collectionWebUrl; cwb.style.display = 'inline-block';
   } else { csb.style.display = 'none'; cwb.style.display = 'none'; }
-  const banner = document.getElementById('modSyncBanner');
-  banner.style.display = 'flex';
-  banner.className = 'alert ' + (data.inSync ? 'ok' : 'warn');
-  banner.innerHTML = data.inSync ? '<span>All 3 config files are in sync.</span>' : '<span>Mod lists differ across config files — click <strong>Save &amp; Sync All 3 Configs</strong>.</span>';
+  modsInSyncState = !!data.inSync;
+  modsDirtyState = false;
   document.getElementById('quickAddMods').innerHTML = catalog.filter(c => !currentMods.some(m => m.id === c.id)).map(c => `<span class="chip" onclick="quickAddMod('${c.id}','${c.name.replace(/'/g,"\\'")}')">+ ${c.name}</span>`).join('');
   renderModsTable();
 }
 function renderModsTable() {
   const tbody = document.getElementById('modsTableBody');
+  updateModSyncUi();
   if (currentMods.length === 0) { tbody.innerHTML = '<tr><td colspan="4" class="muted">No extra mods.</td></tr>'; return; }
   tbody.innerHTML = currentMods.map((m, i) => `<tr><td class="muted">${i+1}</td><td><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.id}" target="_blank" rel="noopener">${m.name}</a></td><td class="mono">${m.id}</td><td><div class="btn-row"><a class="btn btn-sm btn-green" href="steam://url/CommunityFilePage/${m.id}" title="Open in Steam client" style="text-decoration:none;">Steam</a><button class="btn btn-sm" onclick="moveMod(${i},-1)" ${i===0?'disabled':''}>&uarr;</button><button class="btn btn-sm" onclick="moveMod(${i},1)" ${i===currentMods.length-1?'disabled':''}>&darr;</button><button class="btn btn-sm btn-red" onclick="removeMod(${i})">Remove</button></div></td></tr>`).join('');
 }
-function addModFromInput() { const inp = document.getElementById('newModInput'); const id = extractModId(inp.value); if (!id) return toast('Enter valid ID/URL', 'err'); if (currentMods.some(m => m.id === id)) return toast('Already added', 'warn'); currentMods.push({ id, name: knownMap[id] || ('Workshop Mod ' + id) }); inp.value = ''; renderModsTable(); toast('Added ' + id + ' (click Save & Sync)', 'warn'); }
-function quickAddMod(id, name) { if (currentMods.some(m => m.id === id)) return; currentMods.push({ id, name }); renderModsTable(); toast('Added ' + name + ' (click Save & Sync)', 'warn'); }
-function moveMod(i, d) { const j = i + d; if (j < 0 || j >= currentMods.length) return; [currentMods[i], currentMods[j]] = [currentMods[j], currentMods[i]]; renderModsTable(); }
-function removeMod(i) { currentMods.splice(i, 1); renderModsTable(); }
+function addModFromInput() { const inp = document.getElementById('newModInput'); const id = extractModId(inp.value); if (!id) return toast('Enter valid ID/URL', 'err'); if (currentMods.some(m => m.id === id)) return toast('Already added', 'warn'); currentMods.push({ id, name: knownMap[id] || ('Workshop Mod ' + id) }); inp.value = ''; modsDirtyState = true; renderModsTable(); toast('Added ' + id + ' (click Save Config)', 'warn'); }
+function quickAddMod(id, name) { if (currentMods.some(m => m.id === id)) return; currentMods.push({ id, name }); modsDirtyState = true; renderModsTable(); toast('Added ' + name + ' (click Save Config)', 'warn'); }
+function moveMod(i, d) { const j = i + d; if (j < 0 || j >= currentMods.length) return; [currentMods[i], currentMods[j]] = [currentMods[j], currentMods[i]]; modsDirtyState = true; renderModsTable(); }
+function removeMod(i) { currentMods.splice(i, 1); modsDirtyState = true; renderModsTable(); }
 async function saveMods() { const { data } = await api('/api/mods', 'POST', { mapModId: extractModId(document.getElementById('modMapInput').value), collectionId: extractModId(document.getElementById('modCollectionInput').value), mods: currentMods.map(m => m.id) }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadMods(); refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat(); }
 
 // --- LAUNCH OPTIONS (ALL CLI FLAGS & URL PARAMS) ---
@@ -3829,10 +3783,9 @@ function copyLaunchPreview() {
   if (txt) navigator.clipboard.writeText(txt).then(() => toast('Copied launch command!', 'ok'));
 }
 
-// --- BACKUPS & BYO CLOUD STORAGE (FLAT SELF-CONTAINED PROFILES) ---
+// --- BACKUPS & BYO CLOUD STORAGE (SIMPLIFIED UNIFIED UI) ---
 let cloudConfigState = {};
 let cloudProfilesCache = [];
-let cloneTargetProfileId = null;
 let unifiedBackupsCache = [];
 
 function onCloudProviderChange() {
@@ -3867,24 +3820,48 @@ function populateCloudForm(cfg, link) {
   document.getElementById('cloudConnLink').value = link || '';
   toggleCloudBucketFields();
 
-  const isConfigured = !!(cfg.enabled && cfg.endpoint && cfg.accessKey);
+  const enabled = !!cfg.enabled;
+  const hasCreds = !!(cfg.endpoint && cfg.accessKey);
+  const verified = !!(enabled && cfg.verified && hasCreds);
+  const bodyEl = document.getElementById('cloudConnBody');
+  if (bodyEl) bodyEl.style.display = enabled ? 'block' : 'none';
+
   const b = document.getElementById('cloudBadge');
-  if (cfg.enabled && backupModeState !== 'local' && isConfigured) {
-    b.className = 'badge online'; b.innerHTML = '<span class="dot"></span>AUTO-SYNC ON';
-  } else if (cfg.enabled && isConfigured) {
-    b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>CONNECTED';
-  } else {
-    b.className = 'badge offline'; b.innerHTML = '<span class="dot"></span>OFF';
+  if (b) {
+    if (verified) { b.className = 'badge online'; b.innerHTML = '<span class="dot"></span>CONNECTED'; }
+    else if (enabled) { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>NOT VERIFIED'; }
+    else { b.className = 'badge offline'; b.innerHTML = '<span class="dot"></span>OFF'; }
   }
   const sumEl = document.getElementById('cloudConnSummaryText');
   if (sumEl) {
-    sumEl.textContent = isConfigured
-      ? `Connected via ${(cfg.protocol || 's3').toUpperCase()} (${cfg.endpoint}${cfg.bucket ? ' / ' + cfg.bucket : ''}).`
-      : 'Shared connection for all profiles on this PC. Plug in your own S3 bucket or WebDAV URL + secret.';
+    if (verified) sumEl.textContent = `${(cfg.provider || cfg.protocol || 'S3').toUpperCase()} • ${cfg.endpoint}${cfg.bucket ? ' / ' + cfg.bucket : ''} (verified)`;
+    else if (enabled) sumEl.textContent = 'Paste your connection link below and click Test & Save to verify.';
+    else sumEl.textContent = 'Backups stay local on this PC. Turn on to connect S3 / R2 / WebDAV.';
   }
   const detEl = document.getElementById('cloudConnDetails');
-  if (detEl && isConfigured) detEl.open = false;
-  else if (detEl && !isConfigured) detEl.open = true;
+  if (detEl) detEl.open = (enabled && !verified);
+  onSchedCloudSyncUiChange();
+  updateBackupPortableVisibility();
+}
+
+async function toggleCloudStorageQuick(enabled) {
+  const el = document.getElementById('clEnabled');
+  if (el) el.disabled = true;
+  try {
+    const { data } = await api('/api/cloud/config', 'POST', { enabled: !!enabled });
+    if (data.ok) {
+      cloudConfigState = data;
+      populateCloudForm(data.config || {}, data.connectionLink || '');
+      toast(enabled ? 'Cloud Storage ON.' : 'Cloud Storage OFF (backups stay local).', 'ok');
+      if (enabled && isCloudReady()) await refreshCloudProfilesList();
+      else { cloudProfilesCache = []; cloudOnlyProfilesCache = []; updateBackupPortableVisibility(); }
+      await loadUnifiedBackups();
+    } else {
+      toast(data.error || 'Failed to update Cloud Storage.', 'err');
+    }
+  } finally {
+    if (el) el.disabled = false;
+  }
 }
 
 function gatherCloudPayload(includeLink) {
@@ -3912,8 +3889,12 @@ async function loadCloudConfig() {
   cloudConfigState = data;
   populateCloudForm(data.config || {}, data.connectionLink || '');
   populateProfileMetaForm(activeProfileMetaState);
-  if (data.config && data.config.enabled && data.config.endpoint && data.config.accessKey) {
+  if (isCloudReady()) {
     await refreshCloudProfilesList();
+  } else {
+    cloudProfilesCache = [];
+    cloudOnlyProfilesCache = [];
+    updateBackupPortableVisibility();
   }
   await loadUnifiedBackups();
 }
@@ -3925,8 +3906,8 @@ async function applyCloudLink() {
   if (data.ok) {
     cloudConfigState = data;
     populateCloudForm(data.config, data.connectionLink);
-    document.getElementById('cloudStatusText').textContent = 'Applied connection link! Click Test Connection to verify.';
-    toast('Applied connection link!', 'ok');
+    document.getElementById('cloudStatusText').textContent = 'Applied link — click Test & Save to verify.';
+    toast('Applied connection link! Click Test & Save to verify.', 'ok');
   } else toast(data.error || 'Invalid connection link.', 'err');
 }
 function copyCloudLink() {
@@ -3934,16 +3915,24 @@ function copyCloudLink() {
   if (!lnk) return toast('No connection link yet — save settings first.', 'warn');
   navigator.clipboard.writeText(lnk).then(() => toast('Copied connection link!', 'ok'));
 }
-async function testCloudConnection() {
+async function testAndSaveCloudConfig() {
   const st = document.getElementById('cloudStatusText');
-  st.textContent = 'Testing connection...';
-  const payload = gatherCloudPayload(false);
+  if (st) st.textContent = 'Testing connection...';
+  const payload = gatherCloudPayload(true);
+  payload.saveOnSuccess = true;
   const { data } = await api('/api/cloud/test', 'POST', payload);
   if (data.ok) {
-    st.textContent = data.message;
+    if (data.config) {
+      cloudConfigState.config = data.config;
+      if (data.connectionLink) cloudConfigState.connectionLink = data.connectionLink;
+      populateCloudForm(data.config, data.connectionLink || '');
+    }
+    if (st) st.textContent = data.message;
     toast(data.message, 'ok');
+    await refreshCloudProfilesList();
+    await loadUnifiedBackups();
   } else {
-    st.textContent = 'Connection error: ' + (data.error || 'failed');
+    if (st) st.textContent = 'Connection error: ' + (data.error || 'failed');
     toast(data.error || 'Connection failed.', 'err');
   }
 }
@@ -3953,163 +3942,125 @@ async function saveCloudConfig() {
   if (data.ok) {
     cloudConfigState = data;
     populateCloudForm(data.config, data.connectionLink);
-    document.getElementById('cloudStatusText').textContent = 'Saved global cloud connection!';
+    document.getElementById('cloudStatusText').textContent = 'Saved cloud settings (click Test & Save to verify).';
     toast(data.message, 'ok');
-    if (data.config.enabled && data.config.endpoint) await refreshCloudProfilesList();
+    if (isCloudReady()) await refreshCloudProfilesList();
     loadUnifiedBackups();
   } else toast(data.error || 'Failed to save cloud settings.', 'err');
 }
 
 async function refreshCloudProfilesList() {
-  const tbody = document.getElementById('cloudProfilesBody');
   const { data } = await api('/api/cloud/profiles');
   if (!data.ok) {
-    tbody.innerHTML = `<tr><td colspan="6" class="muted">Cloud error: ${escHtml(data.error || 'unable to list profiles')}</td></tr>`;
+    cloudProfilesCache = [];
+    cloudOnlyProfilesCache = [];
+    updateBackupPortableVisibility();
     return;
   }
   cloudProfilesCache = asArr(data.profiles);
   cloudOnlyProfilesCache = cloudProfilesCache.filter(p => !p.isLocal);
   populatePortableCloudDropdown();
-  if (cloudProfilesCache.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted">No profiles in cloud yet. Click <strong>Upload Active Profile Configs</strong> to push your first profile.</td></tr>';
-    return;
-  }
-  tbody.innerHTML = cloudProfilesCache.map(p => {
-    const pill = p.isLocal ? '<span class="pill-sync pill-both">Local + Cloud</span>' : '<span class="pill-sync pill-cloud">Cloud Only</span>';
-    const upd = p.updatedAt ? new Date(p.updatedAt).toLocaleString() : '—';
-    const clBadge = p.clusterEnabled ? ' <span class="nav-pill" style="font-size:10px;">Cluster</span>' : '';
-    return `<tr>
-      <td class="mono">${escHtml(p.profileId)}${clBadge}</td>
-      <td>${escHtml(p.sessionName)}<div class="muted" style="font-size:11.5px;">${escHtml(p.mapName)}</div></td>
-      <td>${pill}</td>
-      <td>${p.backupCount || 0} zip(s)</td>
-      <td class="muted" style="font-size:12px;">${escHtml(upd)}</td>
-      <td><div class="btn-row">
-        <button class="btn btn-sm ${p.isLocal ? '' : 'btn-primary'}" onclick="openClonePanel('${escAttr(p.profileId)}')">${p.isLocal ? 'Pull / Restore' : 'Download to PC'}</button>
-        <button class="btn btn-sm btn-red" onclick="deleteCloudProfile('${escAttr(p.profileId)}')">Delete</button>
-      </div></td>
-    </tr>`;
-  }).join('');
+  updateBackupPortableVisibility();
 }
 
-async function deleteCloudProfile(profileId) {
-  if (!profileId) return;
-  if (!confirm(`Permanently delete cloud profile '${profileId}' and ALL its cloud backups from cloud storage?\n\nLocal profile files on this PC will NOT be deleted.`)) return;
-  showTransferLoading('Deleting Cloud Profile...', `Removing '${profileId}' and its cloud backups...`);
+function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepDays, keepCount) {
+  const sum = document.getElementById('schedSummaryText');
+  const body = document.getElementById('schedSettingsBody');
+  if (body) body.style.display = enabled ? 'block' : 'none';
+  if (!sum) return;
+  if (!enabled) {
+    sum.textContent = 'Automatic backups are off. Click Create Backup Now anytime.';
+  } else {
+    const ret = (retentionPolicy === 'smart')
+      ? `all today + 1/day past ${keepDays}d`
+      : (keepCount === 0 ? 'unlimited' : `keep latest ${keepCount}`);
+    sum.textContent = `Every ${intervalHours}h • ${ret}`;
+  }
+}
+
+async function toggleAutoBackupQuick(enabled) {
+  const el = document.getElementById('schedEnabled');
+  if (el) el.disabled = true;
   try {
-    const { data } = await api('/api/cloud/profiles/delete', 'POST', { profileId });
-    if (data.ok) {
-      if (cloneTargetProfileId === profileId) {
-        cloneTargetProfileId = null;
-        document.getElementById('clonePanel').style.display = 'none';
-      }
-      toast(data.message, 'ok');
-      await refreshCloudProfilesList();
-      loadUnifiedBackups();
-      refreshStatus();
-    } else {
-      toast(data.error || 'Failed to delete cloud profile.', 'err');
-    }
+    const payload = { enabled: !!enabled };
+    const { data } = await api('/api/backups/schedule', 'POST', payload);
+    toast(data.ok ? data.message : (data.error || 'Failed to toggle auto-backup.'), data.ok ? 'ok' : 'err');
+    await loadBackupSchedule();
   } finally {
-    hideTransferLoading();
+    if (el) el.disabled = false;
   }
-}
-
-async function syncActiveProfileToCloud() {
-  toast('Uploading active profile bundle (configs, INIs, mods, manager settings)...', 'warn');
-  const { data } = await api('/api/cloud/sync-profile', 'POST', { profileId: activeProfileIdState });
-  toast(data.ok ? data.message : (data.error || 'Upload failed.'), data.ok ? 'ok' : 'err');
-  if (data.ok) refreshCloudProfilesList();
-}
-
-async function openClonePanel(profileId) {
-  cloneTargetProfileId = profileId;
-  document.getElementById('cloneTargetLabel').textContent = profileId;
-  const sel = document.getElementById('cloneBackupSelect');
-  sel.innerHTML = '<option value="__latest__">Latest Backup (loading...)</option>';
-  document.getElementById('clonePanel').style.display = 'block';
-  const { data } = await api(`/api/cloud/backups?profileId=${encodeURIComponent(profileId)}`);
-  const cloudBackups = asArr(data.backups).filter(b => b.cloud);
-  const opts = ['<option value="__latest__">Latest Cloud Backup (auto-pick newest)</option>', '<option value="">Configs / INIs / Mods Only (no world save)</option>'];
-  cloudBackups.forEach(b => opts.push(`<option value="${escAttr(b.name)}">${escHtml(b.name)} (${b.sizeMB} MB &bull; ${escHtml(b.created)})</option>`));
-  sel.innerHTML = opts.join('');
-}
-async function executeCloudClone() {
-  if (!cloneTargetProfileId) return;
-  const backupName = document.getElementById('cloneBackupSelect').value;
-  const applyConfigs = document.getElementById('cloneApplyConfigs').checked;
-  const autoResolvePorts = document.getElementById('cloneAutoPorts').checked;
-  if (!confirm(`Download profile '${cloneTargetProfileId}' to this PC and switch to it?`)) return;
-  showTransferLoading('Downloading Cloud Profile...', `Pulling '${cloneTargetProfileId}' configs & save...`);
-  try {
-    const { data } = await api('/api/cloud/download-profile', 'POST', {
-      profileId: cloneTargetProfileId,
-      backupName,
-      applyConfigs,
-      autoResolvePorts
-    });
-    if (data.ok) {
-      toast(data.message, 'ok');
-      document.getElementById('clonePanel').style.display = 'none';
-      activeProfileIdState = data.profileId;
-      await refreshStatus();
-      await loadCloudConfig();
-      loadSaveHistory();
-    } else toast(data.error || 'Download failed.', 'err');
-  } finally { hideTransferLoading(); }
 }
 
 async function loadBackupSchedule() {
   const { data } = await api('/api/backups/schedule');
   if (!data.ok) return;
   const s = data.settings || {}, t = data.task || {};
-  document.getElementById('schedEnabled').checked = !!s.enabled;
-  document.getElementById('schedInterval').value = s.intervalHours ?? 2;
+  const enabled = !!s.enabled;
+  const interval = s.intervalHours ?? 2;
+  const pol = s.retentionPolicy || 'smart';
+  const days = s.keepDays ?? 7;
+  const cnt = s.keepCount ?? 12;
+  document.getElementById('schedEnabled').checked = enabled;
+  document.getElementById('schedInterval').value = interval;
   const sp = document.getElementById('schedRetentionPolicy');
   const sd = document.getElementById('schedKeepDays');
-  if (sp) sp.value = s.retentionPolicy || 'smart';
-  if (sd) sd.value = s.keepDays ?? 7;
-  document.getElementById('schedKeep').value = s.keepCount ?? 12;
+  if (sp) sp.value = pol;
+  if (sd) sd.value = days;
+  document.getElementById('schedKeep').value = cnt;
   onSchedRetentionUiChange();
+  onSchedCloudSyncUiChange();
   document.getElementById('schedOnlyRunning').checked = !!s.onlyIfRunning;
   const badge = document.getElementById('schedBadge');
-  badge.className = 'badge ' + (s.enabled && t.exists ? 'online' : 'offline');
-  badge.innerHTML = `<span class="dot"></span>${s.enabled && t.exists ? 'ENABLED' : 'DISABLED'}`;
-  document.getElementById('schedNextRun').textContent = (s.enabled && t.nextRunTime) ? t.nextRunTime : '—';
+  badge.className = 'badge ' + (enabled && t.exists ? 'online' : (enabled ? 'warn' : 'offline'));
+  badge.innerHTML = `<span class="dot"></span>${enabled && t.exists ? 'ENABLED' : (enabled ? 'ON' : 'OFF')}`;
+  document.getElementById('schedNextRun').textContent = (enabled && t.nextRunTime) ? t.nextRunTime : '—';
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
+  updateSchedSummary(enabled, interval, pol, days, cnt);
 }
 async function saveBackupSchedule() {
+  const cs = document.getElementById('schedCloudSync');
+  const dl = document.getElementById('schedCloudDeleteLocal');
+  let backupMode = 'local';
+  if (isCloudReady() && cs && cs.checked) {
+    backupMode = (dl && dl.checked) ? 'cloud' : 'both';
+  }
   const payload = {
     enabled: document.getElementById('schedEnabled').checked,
     intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2,
     retentionPolicy: (document.getElementById('schedRetentionPolicy') || {}).value || 'smart',
     keepDays: parseInt((document.getElementById('schedKeepDays') || {}).value, 10) || 7,
     keepCount: parseInt(document.getElementById('schedKeep').value, 10) || 0,
-    onlyIfRunning: document.getElementById('schedOnlyRunning').checked
+    onlyIfRunning: document.getElementById('schedOnlyRunning').checked,
+    backupMode
   };
   const { data } = await api('/api/backups/schedule', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
-  loadBackupSchedule();
+  if (data.ok) {
+    backupModeState = backupMode;
+    await loadBackupSchedule();
+    await loadUnifiedBackups();
+  }
 }
+
+async function syncAllLocalBackupsToCloud() {
+  if (!isCloudReady()) return toast('Turn on and verify Cloud Storage first.', 'warn');
+  showTransferLoading('Syncing Local Backups to Cloud...', 'Uploading any local backups not yet in cloud...');
+  try {
+    const { data } = await api('/api/cloud/backups/sync-all-local', 'POST', { profileId: activeProfileIdState });
+    toast(data.message || (data.ok ? 'Synced!' : 'Sync had errors'), data.ok ? 'ok' : 'warn');
+    await loadUnifiedBackups();
+    await refreshCloudProfilesList();
+  } finally {
+    hideTransferLoading();
+  }
+}
+
 async function loadUnifiedBackups() {
   const cc = (cloudConfigState && cloudConfigState.config) || {};
-  const hasCloud = !!(cc.enabled && cc.endpoint && activeProfileIdState);
-  const mode = backupModeState || 'local';
+  const cloudReady = isCloudReady();
 
-  if (mode === 'local') {
-    document.getElementById('backupsContextLabel').textContent = `Profile '${activeProfileIdState || 'default'}' — Local Only`;
-    const { data } = await api('/api/backups');
-    if (!data.ok) return;
-    unifiedBackupsCache = asArr(data.backups).map(b => ({ name: b.name, sizeMB: b.sizeMB, created: b.created, local: true, cloud: false }));
-    renderUnifiedBackups(unifiedBackupsCache, cc);
-    return;
-  }
-
-  document.getElementById('backupsContextLabel').textContent = hasCloud
-    ? (mode === 'cloud' ? `Profile '${activeProfileIdState}' — Cloud Only` : `Profile '${activeProfileIdState}' — Local + Cloud`)
-    : `Profile '${activeProfileIdState || 'default'}' — Cloud not configured yet (showing local fallback)`;
-
-  if (hasCloud) {
+  if (cloudReady && activeProfileIdState) {
+    document.getElementById('backupsContextLabel').textContent = `Profile '${activeProfileIdState}' • Local & Cloud`;
     const { data } = await api(`/api/cloud/backups?profileId=${encodeURIComponent(activeProfileIdState)}`);
     if (data.ok) {
       unifiedBackupsCache = asArr(data.backups);
@@ -4117,6 +4068,7 @@ async function loadUnifiedBackups() {
       return;
     }
   }
+  document.getElementById('backupsContextLabel').textContent = `Profile '${activeProfileIdState || 'default'}' • Local`;
   const { data } = await api('/api/backups');
   if (!data.ok) return;
   unifiedBackupsCache = asArr(data.backups).map(b => ({ name: b.name, sizeMB: b.sizeMB, created: b.created, local: true, cloud: false }));
@@ -4124,14 +4076,12 @@ async function loadUnifiedBackups() {
 }
 function renderUnifiedBackups(list, cc) {
   const tbody = document.getElementById('backupsTableBody');
-  const mode = backupModeState || 'local';
-  const filtered = (mode === 'local') ? list.filter(b => b.local) : list;
-  if (filtered.length === 0) {
+  if (!list || list.length === 0) {
     tbody.innerHTML = '<tr><td colspan="5" class="muted">No backups yet.</td></tr>';
     return;
   }
-  const canCloud = (mode !== 'local') && !!(cc && cc.enabled && cc.endpoint && activeProfileIdState);
-  tbody.innerHTML = filtered.map(b => {
+  const canCloud = isCloudReady();
+  tbody.innerHTML = list.map(b => {
     const pill = (b.local && b.cloud)
       ? '<span class="pill-sync pill-both">Local + Cloud</span>'
       : (b.cloud ? '<span class="pill-sync pill-cloud">Cloud Only</span>' : '<span class="pill-sync pill-local">Local Only</span>');
@@ -4143,10 +4093,10 @@ function renderUnifiedBackups(list, cc) {
       btns.push(`<button class="btn btn-sm btn-amber" onclick="restoreBackup('zip','${escAttr(b.name)}')">Restore</button>`);
     }
     if (b.local && !b.cloud && canCloud) {
-      btns.push(`<button class="btn btn-sm btn-green" onclick="uploadLocalBackup('${escAttr(b.name)}')">Upload</button>`);
+      btns.push(`<button class="btn btn-sm btn-green" onclick="uploadLocalBackup('${escAttr(b.name)}')">Sync to Cloud</button>`);
     }
-    if (b.local) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackup('${escAttr(b.name)}')">${mode === 'local' ? 'Delete' : 'Del Local'}</button>`);
-    if (b.cloud && mode !== 'local') btns.push(`<button class="btn btn-sm btn-red" onclick="deleteCloudBackup('${escAttr(b.name)}')">Del Cloud</button>`);
+    if (b.local) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackup('${escAttr(b.name)}')">Del Local</button>`);
+    if (b.cloud && canCloud) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteCloudBackup('${escAttr(b.name)}')">Del Cloud</button>`);
     return `<tr>
       <td class="mono" style="font-size:12px;">${escHtml(b.name)}</td>
       <td>${pill}</td>

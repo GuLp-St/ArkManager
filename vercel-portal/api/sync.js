@@ -34,6 +34,10 @@ export default async function handler(req, res) {
       });
     }
 
+    const rawState = String(body.gameState || '').trim().toLowerCase();
+    const gameState = (rawState === 'online' || rawState === 'starting' || rawState === 'offline')
+      ? rawState
+      : (body.gameOnline ? 'online' : 'offline');
     const pushedAt = new Date().toISOString();
     const snapshot = {
       serverId,
@@ -41,7 +45,8 @@ export default async function handler(req, res) {
       sessionName: String(body.sessionName || serverId).slice(0, 80),
       mapName: String(body.mapName || 'Unknown').slice(0, 64),
       mapModId: String(body.mapModId || '').replace(/[^\d]/g, ''),
-      gameOnline: !!body.gameOnline,
+      gameOnline: gameState === 'online',
+      gameState,
       uptime: body.uptime ? String(body.uptime) : null,
       playersOnline: Number(body.playersOnline || 0),
       maxPlayers: Number(body.maxPlayers || 20),

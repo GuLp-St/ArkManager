@@ -532,11 +532,15 @@ async function loadDirectory() {
       grid.innerHTML = '<div class="card"><p class="muted">No server managers are synced yet. Ask the host to enable Cloud Sync in their Server Manager UI.</p></div>';
       return;
     }
-    grid.innerHTML = list.map(s => `
+    grid.innerHTML = list.map(s => {
+      const gs = s.gameState || (s.gameOnline ? 'online' : 'offline');
+      const gCls = gs === 'online' ? 'online' : (gs === 'starting' ? 'warn' : 'offline');
+      const gTxt = gs === 'online' ? 'SERVER ONLINE' : (gs === 'starting' ? 'STARTING...' : 'OFFLINE');
+      return `
       <div class="srv-card" onclick="selectDirectoryServer('${s.serverId}', ${s.hasPassword}, '${s.sessionName.replace(/'/g,"\\'")}')">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <strong style="font-size:18px;">${s.sessionName}</strong>
-          <span class="badge ${s.gameOnline ? 'online' : 'offline'}"><span class="dot"></span>${s.gameOnline ? 'SERVER ONLINE' : 'OFFLINE'}</span>
+          <span class="badge ${gCls}"><span class="dot"></span>${gTxt}</span>
         </div>
         <div class="muted" style="font-size:13px;">Map: <strong>${s.mapName}</strong> &bull; ${s.modCount} mods &bull; ${s.hasPassword ? 'Password Required' : 'Public'}</div>
         <div class="chip-list">
@@ -546,7 +550,8 @@ async function loadDirectory() {
           <span class="pill">${s.ratesSummary}</span>
           <span class="pill ${s.managerOnline ? 'ok' : 'warn'}">${s.managerOnline ? 'Manager Live' : 'Last sync ' + timeAgo(s.pushedAt)}</span>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   } catch (e) {
     document.getElementById('lobbyCount').textContent = 'Failed to load directory';
   }
@@ -682,10 +687,11 @@ function populatePortal() {
   const clusterTxt = (s.clusterEnabled && s.clusterId) ? ` • Cluster: ${s.clusterId}` : '';
   document.getElementById('ovSub').textContent = `Map: ${s.mapName}${clusterTxt} • Last sync ${timeAgo(s.pushedAt)}`;
 
+  const gs = s.gameState || (s.gameOnline ? 'online' : 'offline');
   const setB = id => {
     const el = document.getElementById(id);
-    el.className = 'badge ' + (s.gameOnline ? 'online' : 'offline');
-    el.innerHTML = `<span class="dot"></span>${s.gameOnline ? 'ONLINE' : 'OFFLINE'}`;
+    el.className = 'badge ' + (gs === 'online' ? 'online' : (gs === 'starting' ? 'warn' : 'offline'));
+    el.innerHTML = `<span class="dot"></span>${gs === 'online' ? 'ONLINE' : (gs === 'starting' ? 'STARTING...' : 'OFFLINE')}`;
   };
   setB('sideBadge'); setB('ovBadge');
 

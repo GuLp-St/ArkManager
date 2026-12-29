@@ -917,6 +917,7 @@ function Get-CloudStorageConfigPath {
 function Get-DefaultCloudStorageConfig {
     return @{
         enabled    = $false
+        verified   = $false
         provider   = "r2"
         protocol   = "s3"
         endpoint   = ""
@@ -933,11 +934,16 @@ function Read-CloudStorageConfig {
     $defaults = Get-DefaultCloudStorageConfig
     $path = Get-CloudStorageConfigPath -RootDir $RootDir
     if (-not (Test-Path $path)) { return $defaults }
+    $hasVerified = $false
     try {
         $raw = ([System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
         if ([string]::IsNullOrWhiteSpace($raw)) { return $defaults }
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.enabled) { $defaults.enabled = [bool]$obj.enabled }
+        if ($null -ne $obj.PSObject.Properties["verified"]) {
+            $defaults.verified = [bool]$obj.verified
+            $hasVerified = $true
+        }
         if ($null -ne $obj.provider) { $defaults.provider = ([string]$obj.provider).Trim().ToLowerInvariant() }
         if ($null -ne $obj.protocol) {
             $proto = ([string]$obj.protocol).Trim().ToLowerInvariant()
@@ -950,6 +956,9 @@ function Read-CloudStorageConfig {
         if ($null -ne $obj.secretKey) { $defaults.secretKey = ([string]$obj.secretKey).Trim() }
         if ($null -ne $obj.basePrefix) { $defaults.basePrefix = ([string]$obj.basePrefix).Trim().Trim('/') }
     } catch { }
+    if (-not $hasVerified -and $defaults.enabled -and $defaults.endpoint -and $defaults.accessKey -and $defaults.secretKey) {
+        $defaults.verified = $true
+    }
     if ([string]::IsNullOrWhiteSpace($defaults.basePrefix)) { $defaults.basePrefix = "arkmanager" }
     if ($defaults.protocol -eq "s3" -and [string]::IsNullOrWhiteSpace($defaults.region)) { $defaults.region = "auto" }
     return $defaults

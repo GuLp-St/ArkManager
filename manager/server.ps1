@@ -328,6 +328,38 @@ function Get-ProfileChatList {
     return $script:ChatHistoryByProfile[$target]
 }
 
+$script:ServerReadyCache = @{}
+
+function Get-ServerReadinessState {
+    param(
+        [string]$ProfileId,
+        $Proc,
+        [int]$QueryPort = 27015
+    )
+    if ($null -eq $Proc) {
+        if ($ProfileId -and $script:ServerReadyCache.ContainsKey($ProfileId)) {
+            $script:ServerReadyCache.Remove($ProfileId)
+        }
+        return "offline"
+    }
+    $now = Get-Date
+    if ($ProfileId -and $script:ServerReadyCache.ContainsKey($ProfileId)) {
+        $entry = $script:ServerReadyCache[$ProfileId]
+        if (($now - $entry.at).TotalSeconds -lt 4) {
+            return [string]$entry.state
+        }
+    }
+    $state = "starting"
+    if ($QueryPort -gt 0 -and (Get-Command Test-A2SInfoQuery -ErrorAction SilentlyContinue)) {
+        $a2s = Test-A2SInfoQuery -Ip "127.0.0.1" -Port $QueryPort -TimeoutMs 500
+        if ($a2s -and $a2s.ok) { $state = "online" }
+    }
+    if ($ProfileId) {
+        $script:ServerReadyCache[$ProfileId] = @{ at = $now; state = $state }
+    }
+    return $state
+}
+
 function Get-AllProfilesSummary {
     $savedCtx = $script:CurrentProfileId
     $list = [System.Collections.Generic.List[object]]::new()
@@ -339,6 +371,8 @@ function Get-AllProfilesSummary {
         $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
         $proc = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $profId
         $running = ($null -ne $proc)
+        $qPortInt = if ($cfg["QUERY_PORT"] -match '^\d+$') { [int]$cfg["QUERY_PORT"] } else { 27015 }
+        $srvState = Get-ServerReadinessState -ProfileId $profId -Proc $proc -QueryPort $qPortInt
         $ramMB = 0; $srvPid = $null; $uptime = $null
         if ($running) {
             $totalRunning++
@@ -353,26 +387,28 @@ function Get-AllProfilesSummary {
         }
         $pCount = if ($running -and $script:CachedPlayerCountByProfile.ContainsKey($profId)) { [int]$script:CachedPlayerCountByProfile[$profId] } else { 0 }
         $list.Add(@{
-                profileId      = $profId
-                displayName    = $meta.displayName
-                sessionName    = if ($cfg["SESSION_NAME"]) { $cfg["SESSION_NAME"] } else { $meta.displayName }
-                mapName        = if ($cfg["MAP_NAME"]) { $cfg["MAP_NAME"] } else { "Unknown" }
-                mapModId       = (Sanitize-ModId $cfg["MAP_MOD_ID"])
-                maxPlayers     = if ($cfg["MAX_PLAYERS"] -match '^\d+$') { [int]$cfg["MAX_PLAYERS"] } else { 20 }
-                gamePort       = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
-                queryPort      = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
-                rconPort       = if ($cfg["RCON_PORT"]) { $cfg["RCON_PORT"] } else { "27020" }
-                running        = $running
-                pid            = $srvPid
-                ramMB          = $ramMB
-                uptime         = $uptime
-                playersOnline  = $pCount
+                profileId            = $profId
+                displayName          = $meta.displayName
+                sessionName          = if ($cfg["SESSION_NAME"]) { $cfg["SESSION_NAME"] } else { $meta.displayName }
+                mapName              = if ($cfg["MAP_NAME"]) { $cfg["MAP_NAME"] } else { "Unknown" }
+                mapModId             = (Sanitize-ModId $cfg["MAP_MOD_ID"])
+                maxPlayers           = if ($cfg["MAX_PLAYERS"] -match '^\d+$') { [int]$cfg["MAX_PLAYERS"] } else { 20 }
+                gamePort             = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
+                queryPort            = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
+                rconPort             = if ($cfg["RCON_PORT"]) { $cfg["RCON_PORT"] } else { "27020" }
+                running              = $running
+                state                = $srvState
+                ready                = ($srvState -eq "online")
+                pid                  = $srvPid
+                ramMB                = $ramMB
+                uptime               = $uptime
+                playersOnline        = $pCount
                 cloudAutoSync        = [bool]$meta.cloudAutoSync
                 cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
                 cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
                 cloudKeepCount       = [int]$meta.cloudKeepCount
-                clusterEnabled = [bool]$meta.clusterEnabled
-                clusterId      = [string]$meta.clusterId
+                clusterEnabled       = [bool]$meta.clusterEnabled
+                clusterId            = [string]$meta.clusterId
             })
     }
     if ($savedCtx) { [void](Set-ActiveProfileContext -ProfileId $savedCtx) }
@@ -811,7 +847,9 @@ function Build-PortalSnapshot {
     param([string]$ServerId)
     $cfg = Read-ConfigBat
     $proc = Get-CurrentServerProc
-    $gameOnline = ($null -ne $proc)
+    $qPortInt = if ($cfg["QUERY_PORT"] -match '^\d+$') { [int]$cfg["QUERY_PORT"] } else { 27015 }
+    $gameState = Get-ServerReadinessState -ProfileId $script:CurrentProfileId -Proc $proc -QueryPort $qPortInt
+    $gameOnline = ($gameState -eq "online")
     $uptimeStr = $null
     $playerNames = @()
     if ($proc) {
@@ -873,6 +911,7 @@ function Build-PortalSnapshot {
         mapName         = $cfg["MAP_NAME"]
         mapModId        = (Sanitize-ModId $cfg["MAP_MOD_ID"])
         gameOnline      = $gameOnline
+        gameState       = $gameState
         uptime          = $uptimeStr
         playersOnline   = $playerNames.Count
         maxPlayers      = [int]($(if ($cfg["MAX_PLAYERS"] -match '^\d+$') { $cfg["MAX_PLAYERS"] } else { 20 }))
@@ -2803,6 +2842,8 @@ function Get-OnboardingStatus {
                     }
                     server            = @{
                         running       = $false
+                        state         = "offline"
+                        ready         = $false
                         pid           = $null
                         ramMB         = 0
                         uptime        = $null
@@ -2867,6 +2908,9 @@ function Get-OnboardingStatus {
                 $script:CachedPlayerCountByProfile[$activeId] = 0
             }
 
+            $qPortInt = if ($cfg["QUERY_PORT"] -match '^\d+$') { [int]$cfg["QUERY_PORT"] } else { 27015 }
+            $srvState = Get-ServerReadinessState -ProfileId $activeId -Proc $proc -QueryPort $qPortInt
+
             $netDiag = Get-NetworkDiagnostics -ProfileId $activeId
             $tsPeersOnline = 0
             if ($netDiag.tailscale -and $netDiag.tailscale.peers) {
@@ -2898,6 +2942,8 @@ function Get-OnboardingStatus {
                 }
                 server            = @{
                     running       = $isRunning
+                    state         = $srvState
+                    ready         = ($srvState -eq "online")
                     pid           = $srvPid
                     ramMB         = $ramMB
                     uptime        = $uptimeStr
@@ -3984,7 +4030,7 @@ function Get-OnboardingStatus {
         if ($method -eq "POST" -and $path -eq "/api/backups/delete") {
             $body = Read-RequestJson -Request $req
             $name = [string]$body["name"]
-            if ($name -notmatch '^ark-backup-[0-9A-Za-z_-]+\.zip$') {
+            if ($name -notmatch '^ark-(backup|pre-restore|profile)-[0-9A-Za-z_-]+\.zip$' -or $name.Contains("..")) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400
                 continue
             }
@@ -4029,6 +4075,20 @@ function Get-OnboardingStatus {
             $newSettings = @{ enabled = $enabled; intervalHours = $intervalHours; retentionPolicy = $retentionPolicy; keepDays = $keepDays; keepCount = $keepCount; onlyIfRunning = $onlyIfRunning }
             Write-BackupSettings -Settings $newSettings
             Sync-BackupScheduledTask -Settings $newSettings
+            # Mirror unified retention policy to cloud profile metadata so Local & Cloud stay in sync
+            $metaUpd = @{
+                cloudRetentionPolicy = $retentionPolicy
+                cloudKeepDays        = $keepDays
+                cloudKeepCount       = $keepCount
+            }
+            if ($body.ContainsKey("backupMode")) {
+                $bm = ([string]$body["backupMode"]).Trim().ToLowerInvariant()
+                if (@("local", "cloud", "both") -contains $bm) {
+                    $metaUpd["backupMode"] = $bm
+                    $metaUpd["cloudAutoSync"] = ($bm -ne "local")
+                }
+            }
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Updates $metaUpd)
             $retDesc = if ($retentionPolicy -eq "smart") { "all today + 1/day for past ${keepDays}d" } elseif ($keepCount -eq 0) { "unlimited" } else { "keeping latest $keepCount" }
             Send-Json -Response $res -Data @{
                 ok = $true
@@ -4120,15 +4180,27 @@ function Get-OnboardingStatus {
             }
             $next = @{}
             foreach ($k in @($cur.Keys)) { $next[$k] = $cur[$k] }
+            $credsChanged = $false
             if ($parsedFromLink) {
-                foreach ($pk in @($parsedFromLink.Keys)) { $next[$pk] = $parsedFromLink[$pk] }
+                foreach ($pk in @($parsedFromLink.Keys)) {
+                    if ([string]$next[$pk] -ne [string]$parsedFromLink[$pk]) { $credsChanged = $true }
+                    $next[$pk] = $parsedFromLink[$pk]
+                }
             }
             foreach ($k in @("enabled", "provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix")) {
                 if ($body.ContainsKey($k)) {
                     if ($k -eq "enabled") { $next[$k] = [bool]$body[$k] }
-                    else { $next[$k] = ([string]$body[$k]).Trim() }
+                    else {
+                        $nv = ([string]$body[$k]).Trim()
+                        if (@("protocol", "endpoint", "bucket", "region", "accessKey", "secretKey") -contains $k -and [string]$next[$k] -ne $nv) {
+                            $credsChanged = $true
+                        }
+                        $next[$k] = $nv
+                    }
                 }
             }
+            if ($credsChanged) { $next["verified"] = $false }
+            elseif ($body.ContainsKey("verified")) { $next["verified"] = [bool]$body["verified"] }
             $saved = Write-CloudStorageConfig -RootDir $RootDir -Config $next
             $resp = Build-CloudConfigResponse -Config $saved
             $resp["message"] = "Saved global cloud storage settings."
@@ -4137,7 +4209,9 @@ function Get-OnboardingStatus {
         }
         if ($method -eq "POST" -and $path -eq "/api/cloud/test") {
             $body = Read-RequestJson -Request $req
-            $testCfg = Read-CloudStorageConfig -RootDir $RootDir
+            $curCfg = Read-CloudStorageConfig -RootDir $RootDir
+            $testCfg = @{}
+            foreach ($k in @($curCfg.Keys)) { $testCfg[$k] = $curCfg[$k] }
             if ($body.ContainsKey("connectionLink") -and -not [string]::IsNullOrWhiteSpace([string]$body["connectionLink"])) {
                 $parsed = Parse-CloudConnectionLink -Link ([string]$body["connectionLink"])
                 foreach ($pk in @($parsed.Keys)) { $testCfg[$pk] = $parsed[$pk] }
@@ -4147,7 +4221,24 @@ function Get-OnboardingStatus {
                     $testCfg[$k] = ([string]$body[$k]).Trim()
                 }
             }
-            Send-Json -Response $res -Data (Test-CloudStorageConnection -Config $testCfg)
+            $testRes = Test-CloudStorageConnection -Config $testCfg
+            if ($testRes -and $testRes.ok) {
+                $saveOnSuccess = ($body.ContainsKey("saveOnSuccess") -and [bool]$body["saveOnSuccess"])
+                if ($saveOnSuccess) {
+                    $testCfg["enabled"] = $true
+                    $testCfg["verified"] = $true
+                    $saved = Write-CloudStorageConfig -RootDir $RootDir -Config $testCfg
+                    $extra = Build-CloudConfigResponse -Config $saved
+                    $testRes["config"] = $extra["config"]
+                    $testRes["connectionLink"] = $extra["connectionLink"]
+                    $testRes["message"] = "Verified & saved cloud storage connection!"
+                }
+                elseif ($testCfg.endpoint -eq $curCfg.endpoint -and $testCfg.bucket -eq $curCfg.bucket -and $testCfg.accessKey -eq $curCfg.accessKey) {
+                    $curCfg["verified"] = $true
+                    [void](Write-CloudStorageConfig -RootDir $RootDir -Config $curCfg)
+                }
+            }
+            Send-Json -Response $res -Data $testRes
             continue
         }
         if ($method -eq "GET" -and $path -eq "/api/cloud/profiles") {
@@ -4265,6 +4356,42 @@ function Get-OnboardingStatus {
             $localPath = Join-Path $pNow.BackupsDir $name
             $cc = Read-CloudStorageConfig -RootDir $RootDir
             Send-Json -Response $res -Data (Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $profId -LocalZipPath $localPath)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/sync-all-local") {
+            $body = Read-RequestJson -Request $req
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            if (-not $cc.enabled -or -not $cc.endpoint -or -not $cc.accessKey) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Enable and verify Cloud Storage first." } -StatusCode 400
+                continue
+            }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            $cloudNames = @{}
+            foreach ($cb in @(Get-CloudProfileBackups -Config $cc -ProfileId $profId)) {
+                $cloudNames[[string]$cb.name] = $true
+            }
+            $localZips = if (Test-Path -LiteralPath $pNow.BackupsDir) {
+                @(Get-ChildItem -LiteralPath $pNow.BackupsDir -Filter "ark-backup-*.zip" -File | Sort-Object LastWriteTime -Descending)
+            } else { @() }
+            $uploaded = 0; $skipped = 0
+            $errs = [System.Collections.Generic.List[string]]::new()
+            foreach ($lz in $localZips) {
+                if ($cloudNames.ContainsKey($lz.Name)) { $skipped++; continue }
+                try {
+                    $ur = Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $profId -LocalZipPath $lz.FullName
+                    if ($ur -and $ur.ok) { $uploaded++ } else { $errs.Add("$($lz.Name): $($ur.error)") }
+                }
+                catch {
+                    $errs.Add("$($lz.Name): $($_.Exception.Message)")
+                }
+            }
+            $msg = if ($uploaded -eq 0 -and $errs.Count -eq 0) {
+                "All local backups are already synced to cloud."
+            } else {
+                "Synced $uploaded local backup(s) to cloud" + $(if ($skipped -gt 0) { " ($skipped already uploaded)" } else { "" }) + $(if ($errs.Count -gt 0) { " | $($errs.Count) error(s)" } else { "." })
+            }
+            Send-Json -Response $res -Data @{ ok = ($errs.Count -eq 0); uploaded = $uploaded; skipped = $skipped; errors = @($errs); message = $msg }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/cloud/backups/download") {
