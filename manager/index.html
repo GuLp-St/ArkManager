@@ -155,6 +155,14 @@
   .param-row { display: flex; flex-direction: column; gap: 6px; background: #12151e; border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; transition: border-color .15s, background .15s; }
   .param-row.enabled { border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.05); }
   .param-row.dirty { border-color: rgba(245,158,11,0.65); }
+  .param-row.deferred { border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.06); }
+  .switch-toggle { position: relative; display: inline-flex; align-items: center; width: 42px; height: 22px; flex-shrink: 0; cursor: pointer; }
+  .switch-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch-slider { position: absolute; inset: 0; background: #262d3f; border: 1px solid var(--border); border-radius: 999px; transition: background 0.18s, border-color 0.18s; }
+  .switch-slider::before { content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; background: #cbd5e1; border-radius: 50%; transition: transform 0.18s, background 0.18s; }
+  .switch-toggle input:checked + .switch-slider { background: rgba(34,197,94,0.28); border-color: var(--green); }
+  .switch-toggle input:checked + .switch-slider::before { transform: translateX(20px); background: var(--green); }
+  .switch-toggle input:disabled + .switch-slider { opacity: 0.5; cursor: not-allowed; }
   .param-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   .param-head label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text); flex: 1; min-width: 0; }
   .param-head input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
@@ -368,13 +376,17 @@
       </div>
 
       <div class="card mb" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 18px;">
-        <div style="font-size:13px;">
-          <strong>Cloud Player Portal (Vercel):</strong>
-          <span class="muted" id="dashPortalText">Not configured yet</span>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:13px;">
+          <strong>Cloud Player Portal</strong>
+          <span id="dashPortalBadge" class="badge warn"><span class="dot"></span>OFF</span>
+          <span class="muted" id="dashPortalText" style="font-size:12px;">Auto-sync off</span>
         </div>
         <div class="btn-row">
-          <a class="btn btn-sm" id="dashPortalLink" href="#" target="_blank" rel="noopener" style="display:none;">Open Portal</a>
-          <button class="btn btn-sm" onclick="switchTab('network')">Configure Sync</button>
+          <a class="btn btn-sm" id="dashPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open Portal</a>
+          <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync (every 30s)">
+            <input type="checkbox" id="dashPortalToggle" onchange="togglePortalSyncQuick(this.checked)">
+            <span class="switch-slider"></span>
+          </label>
         </div>
       </div>
 
@@ -754,36 +766,26 @@
       </div>
 
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
           <div>
-            <h3 style="margin:0;">Cloud Player Portal (Vercel Sync)</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;">Pushes safe player-facing status, mods, rates, spawns &amp; password hash every 30s (never RCON or admin password).</p>
+            <h3 style="margin:0;">Cloud Player Portal</h3>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;">Auto-syncs player status, mods, rates, spawns &amp; connection info every 30s (never RCON or admin password).</p>
           </div>
-          <span id="portalSyncBadge" class="badge warn"><span class="dot"></span>OFF</span>
-        </div>
-        <div class="grid grid-2">
-          <div class="field"><label>Vercel Portal URL</label><input id="psUrl" placeholder="https://arkmanager-vercel-portal.vercel.app"></div>
-          <div class="field"><label>Unique Server ID</label><input id="psServerId" class="mono" placeholder="myworld-caballus"></div>
-          <div class="muted" style="grid-column: span 2; font-size:12px; background:#12151e; border:1px solid var(--border); border-radius:8px; padding:8px 11px;">
-            Join address &amp; connection instructions automatically mirror your active <strong>Player Connection Mode</strong> above.
-          </div>
-          <div class="field" style="grid-column: span 2;">
-            <label>Manager Owner Token (auto-generated &mdash; claims your Unique Server ID; no Vercel env var needed)</label>
-            <div class="pw-wrap">
-              <input id="psSecret" type="password" class="mono">
-              <button class="btn btn-sm" type="button" onclick="togglePw('psSecret')">Show</button>
-              <button class="btn btn-sm" type="button" onclick="navigator.clipboard.writeText(document.getElementById('psSecret').value).then(()=>toast('Copied Owner Token','ok'))">Copy</button>
-            </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="portalSyncBadge" class="badge warn"><span class="dot"></span>OFF</span>
+            <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync">
+              <input type="checkbox" id="psEnabled" onchange="togglePortalSyncQuick(this.checked)">
+              <span class="switch-slider"></span>
+            </label>
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <label class="toggle-item" style="min-width:250px;"><span>Enable Auto-Sync (every 30s)</span><input type="checkbox" id="psEnabled"></label>
+          <div class="muted" style="font-size:12px; flex:1;" id="psStatusLine">Everything is pre-configured. Flip the toggle above to publish live server info.</div>
           <div class="btn-row">
-            <button class="btn" onclick="syncPortalNow()">Sync Now</button>
-            <button class="btn btn-primary" onclick="savePortalSync()">Save &amp; Sync</button>
+            <a class="btn btn-sm" id="psOpenPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open Portal</a>
+            <button class="btn btn-sm" onclick="syncPortalNow()">Sync Now</button>
           </div>
         </div>
-        <div class="muted" style="font-size:12px; margin-top:8px;" id="psStatusLine">Ready to sync to the default portal (https://arkmanager-vercel-portal.vercel.app). Just check Enable Auto-Sync and click Save &amp; Sync.</div>
       </div>
     </section>
 
@@ -2607,54 +2609,62 @@ async function directListRemove(action, sid) {
 }
 
 // --- CLOUD PLAYER PORTAL SYNC ---
-function toggleCustomJoinIp() {
-  const mode = document.getElementById('psConnMode').value;
-  const inp = document.getElementById('psCustomIp');
-  if (inp) inp.disabled = (mode !== 'custom');
-}
 async function loadPortalSync() {
   try {
     const { data } = await api('/api/portal/sync');
     if (!data.ok) return;
     const s = data.settings || {};
     const det = data.detectedConnection || null;
-    document.getElementById('psEnabled').checked = !!s.enabled;
-    document.getElementById('psUrl').value = s.portalUrl || '';
-    document.getElementById('psServerId').value = s.serverId || 'myworld-caballus';
-    document.getElementById('psSecret').value = s.syncSecret || '';
-    const cmEl = document.getElementById('psConnMode');
-    if (cmEl) cmEl.value = s.connectionMode || 'auto';
-    const cipEl = document.getElementById('psCustomIp');
-    if (cipEl) cipEl.value = s.customJoinIp || '';
-    toggleCustomJoinIp();
-    const b = document.getElementById('portalSyncBadge');
+    const portalUrl = s.portalUrl || 'https://arkmanager-vercel-portal.vercel.app';
+    const isOn = !!s.enabled;
+    const psEl = document.getElementById('psEnabled');
+    const dpEl = document.getElementById('dashPortalToggle');
+    if (psEl) psEl.checked = isOn;
+    if (dpEl) dpEl.checked = isOn;
     const st = data.lastSyncStatus;
-    if (s.enabled && st === 'ok') { b.className = 'badge online'; b.innerHTML = '<span class="dot"></span>SYNCING'; }
-    else if (s.enabled && st === 'error') { b.className = 'badge offline'; b.innerHTML = '<span class="dot"></span>ERROR'; }
-    else if (s.enabled) { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>ENABLED'; }
-    else { b.className = 'badge warn'; b.innerHTML = '<span class="dot"></span>OFF'; }
-    const line = document.getElementById('psStatusLine');
-    const detStr = det && det.ip ? `Detected: ${det.label} (${det.ip})` : (det ? `Detected: ${det.label}` : '');
-    if (data.lastSyncAt) line.textContent = `Last sync: ${data.lastSyncAt} (${st}${data.lastSyncError ? ' - ' + data.lastSyncError : ''})${detStr ? ' • ' + detStr : ''}`;
-    else if (detStr) line.textContent = detStr;
-    const dt = document.getElementById('dashPortalText');
+    let badgeCls = 'badge warn', badgeHtml = '<span class="dot"></span>OFF';
+    if (isOn && st === 'ok') { badgeCls = 'badge online'; badgeHtml = '<span class="dot"></span>SYNCING'; }
+    else if (isOn && st === 'error') { badgeCls = 'badge offline'; badgeHtml = '<span class="dot"></span>ERROR'; }
+    else if (isOn) { badgeCls = 'badge warn'; badgeHtml = '<span class="dot"></span>ENABLED'; }
+    const b = document.getElementById('portalSyncBadge');
+    const db = document.getElementById('dashPortalBadge');
+    if (b) { b.className = badgeCls; b.innerHTML = badgeHtml; }
+    if (db) { db.className = badgeCls; db.innerHTML = badgeHtml; }
     const dl = document.getElementById('dashPortalLink');
-    if (dt) dt.textContent = s.portalUrl ? (s.enabled ? `Syncing to ${s.portalUrl}` : `Configured (${s.portalUrl}, paused)`) : 'Not deployed yet — see vercel-portal/README.md';
-    if (dl) { if (s.portalUrl) { dl.style.display = 'inline-block'; dl.href = s.portalUrl; } else { dl.style.display = 'none'; } }
+    const pl = document.getElementById('psOpenPortalLink');
+    if (dl) dl.href = portalUrl;
+    if (pl) pl.href = portalUrl;
+    const dt = document.getElementById('dashPortalText');
+    if (dt) {
+      dt.textContent = isOn
+        ? `Live sync every 30s • ID: ${s.serverId || 'auto'}`
+        : 'Turn on to publish live server status & heatmap';
+    }
+    const line = document.getElementById('psStatusLine');
+    if (line) {
+      const parts = [];
+      if (s.serverId) parts.push(`ID: ${s.serverId}`);
+      if (det && det.label) parts.push(det.ip ? `${det.label} (${det.ip})` : det.label);
+      if (data.lastSyncAt) parts.push(`Last sync: ${data.lastSyncAt} (${st}${data.lastSyncError ? ' - ' + data.lastSyncError : ''})`);
+      line.textContent = parts.length ? parts.join(' • ') : 'Everything is pre-configured. Flip the toggle above to publish live server info.';
+    }
   } catch (e) { }
 }
-async function savePortalSync() {
-  const payload = {
-    enabled: document.getElementById('psEnabled').checked,
-    portalUrl: document.getElementById('psUrl').value.trim(),
-    serverId: document.getElementById('psServerId').value.trim(),
-    syncSecret: document.getElementById('psSecret').value.trim(),
-    connectionMode: 'auto',
-    customJoinIp: ''
-  };
-  const { data } = await api('/api/portal/sync', 'POST', payload);
-  toast(data.ok ? (data.syncResult && !data.syncResult.ok ? 'Saved, but sync failed: ' + data.syncResult.error : data.message) : data.error, data.ok ? 'ok' : 'err');
-  loadPortalSync();
+async function togglePortalSyncQuick(enabled) {
+  const psEl = document.getElementById('psEnabled');
+  const dpEl = document.getElementById('dashPortalToggle');
+  if (psEl) { psEl.checked = !!enabled; psEl.disabled = true; }
+  if (dpEl) { dpEl.checked = !!enabled; dpEl.disabled = true; }
+  try {
+    const { data } = await api('/api/portal/sync', 'POST', { enabled: !!enabled });
+    toast(data.ok ? (data.syncResult && !data.syncResult.ok ? 'Sync enabled, but first push failed: ' + data.syncResult.error : data.message) : (data.error || 'Failed to toggle portal sync.'), data.ok ? 'ok' : 'err');
+  } catch (e) {
+    toast('Failed to toggle portal sync.', 'err');
+  } finally {
+    if (psEl) psEl.disabled = false;
+    if (dpEl) dpEl.disabled = false;
+    loadPortalSync();
+  }
 }
 async function syncPortalNow() {
   const { data } = await api('/api/portal/sync-now', 'POST');
@@ -3404,6 +3414,7 @@ async function saveAllSettings() {
     results.push({ label: 'launch-options.json', ok: !!data.ok, err: data.error });
     if (data.ok) {
       ssDirtyFlags.launch = false;
+      if (data.useCacheDeferred) launchUseCacheInfo = data.useCacheDeferred;
       document.getElementById('launchPreviewBox').textContent = data.preview || '';
     }
   }
@@ -3543,6 +3554,7 @@ async function saveMods() { const { data } = await api('/api/mods', 'POST', { ma
 
 // --- LAUNCH OPTIONS (ALL CLI FLAGS & URL PARAMS) ---
 let launchState = { flags: {}, urlParams: {}, customFlags: [], customUrlParams: [] };
+let launchUseCacheInfo = { deferred: false, missingCount: 0, missingMods: [], reason: '' };
 
 function escHtml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -3559,6 +3571,7 @@ async function loadLaunchOptions() {
     customFlags: asArr(o.customFlags),
     customUrlParams: asArr(o.customUrlParams)
   };
+  if (data.useCacheDeferred) launchUseCacheInfo = data.useCacheDeferred;
   document.getElementById('launchPreviewBox').textContent = data.preview || '(Preview unavailable)';
   renderLaunchOptions();
 }
@@ -3631,13 +3644,23 @@ function renderLaunchOptions() {
     } else if (def.type === 'number' || def.type === 'text') {
       ctrl = `<div class="param-ctrl"><input type="${def.type === 'number' ? 'number' : 'text'}" step="any" value="${escAttr(st.value ?? def.defaultVal ?? '')}" placeholder="${escAttr(def.defaultVal || 'value')}" ${st.enabled ? '' : 'disabled'} oninput="setLaunchVal('${kind}','${keyEsc}',this.value)"></div>`;
     }
-    return `<div class="param-row ${st.enabled ? 'enabled' : ''}">
+    const isDeferredUseCache = (kind === 'flag' && def.key.toLowerCase() === '-usecache' && !!(launchUseCacheInfo && launchUseCacheInfo.deferred));
+    const rowCls = isDeferredUseCache ? 'deferred' : (st.enabled ? 'enabled' : '');
+    const chkAttr = isDeferredUseCache ? 'disabled' : (st.enabled ? 'checked' : '');
+    const pillHtml = isDeferredUseCache
+      ? `<span class="nav-pill" style="font-size:10px; background:var(--amber-bg); color:var(--amber);">AUTO NEXT LAUNCH</span>`
+      : `<span class="nav-pill" style="font-size:10px;">${kind === 'url' ? 'URL' : 'FLAG'}</span>`;
+    const deferredNote = isDeferredUseCache
+      ? `<div style="font-size:11.5px; color:#fcd34d; margin-top:2px;">Fresh install (${launchUseCacheInfo.missingCount} mod(s) missing locally) &mdash; locked off for first launch; will automatically enable on your next launch.</div>`
+      : '';
+    return `<div class="param-row ${rowCls}">
       <div class="param-head">
-        <label><input type="checkbox" ${st.enabled ? 'checked' : ''} onchange="toggleLaunchOpt('${kind}','${keyEsc}',this.checked)"><span>${escHtml(def.label)}</span></label>
-        <span class="nav-pill" style="font-size:10px;">${kind === 'url' ? 'URL' : 'FLAG'}</span>
+        <label><input type="checkbox" ${chkAttr} onchange="toggleLaunchOpt('${kind}','${keyEsc}',this.checked)"><span>${escHtml(def.label)}</span></label>
+        ${pillHtml}
       </div>
       <div class="param-key">${kind === 'url' ? '?' : ''}${escHtml(def.key)}</div>
       <div class="param-desc">${escHtml(def.desc || '')}</div>
+      ${deferredNote}
       ${ctrl}
     </div>`;
   };
@@ -3651,6 +3674,11 @@ function renderLaunchOptions() {
 }
 
 function toggleLaunchOpt(kind, key, checked) {
+  if (kind === 'flag' && key.toLowerCase() === '-usecache' && launchUseCacheInfo && launchUseCacheInfo.deferred) {
+    toast('Fresh install: -usecache cannot be enabled on first launch and will auto-enable on next launch.', 'warn');
+    renderLaunchOptions();
+    return;
+  }
   const bucket = kind === 'url' ? launchState.urlParams : launchState.flags;
   const schemaList = kind === 'url' ? SCHEMA.launchUrlParams : SCHEMA.launchFlags;
   const def = schemaList.find(d => d.key === key);
@@ -3703,10 +3731,12 @@ function addCustomLaunchOpt() {
 async function saveLaunchOptions() {
   const { data } = await api('/api/launch-options', 'POST', launchState);
   if (data.ok) {
+    if (data.useCacheDeferred) launchUseCacheInfo = data.useCacheDeferred;
     document.getElementById('launchPreviewBox').textContent = data.preview || '';
     const extra = data.cloudSync && data.cloudSync.ok ? ' + synced to cloud' : '';
     toast(data.message + extra, 'ok');
     loadConfig();
+    renderLaunchOptions();
   } else {
     toast(data.error || 'Failed to save launch options.', 'err');
   }

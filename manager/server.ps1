@@ -1190,6 +1190,28 @@ function Write-LaunchOptions {
     Write-TextNoBom -Path $LaunchJsonPath -Content (($Options | ConvertTo-Json -Depth 6) + "`r`n")
 }
 
+function Get-UseCacheDeferredInfo {
+    $cfg = Read-ConfigBat
+    $allMods = Get-AllConfiguredModIds -Cfg $cfg
+    $missing = [System.Collections.Generic.List[string]]::new()
+    foreach ($id in $allMods) {
+        $modFile = Join-Path $ModsDir ($id + ".mod")
+        if (-not (Test-Path -LiteralPath $modFile)) {
+            $missing.Add($id)
+        }
+    }
+    $isDeferred = ($missing.Count -gt 0)
+    $reason = if ($isDeferred) {
+        "Fresh install detected ($($missing.Count) mod(s) not downloaded yet). -usecache cannot be enabled on first launch and will automatically enable on your next launch."
+    } else { "" }
+    return @{
+        deferred     = $isDeferred
+        missingCount = $missing.Count
+        missingMods  = @($missing)
+        reason       = $reason
+    }
+}
+
 function Get-LaunchCommandPreview {
     if (-not (Test-Path $LaunchScript)) { return "" }
     try {
@@ -3461,7 +3483,8 @@ function Get-OnboardingStatus {
         if ($method -eq "GET" -and $path -eq "/api/launch-options") {
             $opts = Read-LaunchOptions
             $preview = Get-LaunchCommandPreview
-            Send-Json -Response $res -Data @{ ok = $true; options = $opts; preview = $preview }
+            $ucDef = Get-UseCacheDeferredInfo
+            Send-Json -Response $res -Data @{ ok = $true; options = $opts; preview = $preview; useCacheDeferred = $ucDef }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/launch-options") {
@@ -3520,13 +3543,15 @@ function Get-OnboardingStatus {
                 Write-ConfigBat -Updates @{ USE_BATTLEYE = $beVal }
             }
             $preview = Get-LaunchCommandPreview
+            $ucDef = Get-UseCacheDeferredInfo
             $cloudSync = Invoke-AutoCloudConfigSync
             Send-Json -Response $res -Data @{
-                ok        = $true
-                message   = "Saved launch options (restart server to apply)."
-                options   = $optsToSave
-                preview   = $preview
-                cloudSync = $cloudSync
+                ok               = $true
+                message          = "Saved launch options (restart server to apply)."
+                options          = $optsToSave
+                preview          = $preview
+                useCacheDeferred = $ucDef
+                cloudSync        = $cloudSync
             }
             continue
         }
@@ -3891,9 +3916,11 @@ function Get-OnboardingStatus {
             $cm = if ($body.ContainsKey("connectionMode")) { ([string]$body["connectionMode"]).Trim().ToLower() } else { $cur.connectionMode }
             if (@("auto", "tailscale", "public", "lan", "custom") -notcontains $cm) { $cm = "auto" }
             $cip = if ($body.ContainsKey("customJoinIp")) { ([string]$body["customJoinIp"]).Trim() -replace '[^a-zA-Z0-9\.\-]', '' } else { $cur.customJoinIp }
+            $pUrl = if ($body.ContainsKey("portalUrl")) { ([string]$body["portalUrl"]).Trim() } else { $cur.portalUrl }
+            if ([string]::IsNullOrWhiteSpace($pUrl)) { $pUrl = "https://arkmanager-vercel-portal.vercel.app" }
             $ns = @{
                 enabled        = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $cur.enabled }
-                portalUrl      = if ($body.ContainsKey("portalUrl")) { ([string]$body["portalUrl"]).Trim() } else { $cur.portalUrl }
+                portalUrl      = $pUrl
                 syncSecret     = if ($body.ContainsKey("syncSecret")) { ([string]$body["syncSecret"]).Trim() } else { $cur.syncSecret }
                 serverId       = $sid
                 connectionMode = $cm
@@ -3904,9 +3931,10 @@ function Get-OnboardingStatus {
             if ($ns.enabled -and -not [string]::IsNullOrWhiteSpace($ns.portalUrl)) {
                 $syncRes = Invoke-PortalSync
             }
+            $toggleMsg = if ($ns.enabled) { "Cloud Player Portal sync ON." } else { "Cloud Player Portal sync OFF." }
             Send-Json -Response $res -Data @{
                 ok         = $true
-                message    = "Saved Cloud Portal sync settings."
+                message    = $toggleMsg
                 settings   = $ns
                 syncResult = $syncRes
             }

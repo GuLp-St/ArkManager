@@ -225,17 +225,36 @@ if ($meta.clusterEnabled) {
 # Always tag process with profile ID for reliable multi-server PID tracking
 Add-CliFlag -FlagName "-ArkProfile" -Value $p.ProfileId
 
+# Detect missing local .mod files so -usecache is automatically deferred on fresh installs
+$sharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
+$missingMods = @()
+if ($allModsList.Count -gt 0) {
+    $missingMods = @($allModsList | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sharedModsDir ("$_" + ".mod"))) })
+}
+$useCacheDeferred = $false
+if ($missingMods.Count -gt 0 -and $seenFlags.ContainsKey("-automanagedmods") -and $seenFlags.ContainsKey("-usecache")) {
+    $filteredFlags = [System.Collections.Generic.List[string]]::new()
+    foreach ($fl in $cliFlagsList) {
+        if ($fl -notmatch '^-usecache(=|$)') { $filteredFlags.Add($fl) }
+    }
+    $cliFlagsList = $filteredFlags
+    [void]$seenFlags.Remove("-usecache")
+    $useCacheDeferred = $true
+}
+
 $fullArgList = @("`"$urlArgs`"") + @($cliFlagsList)
 $commandLine = "ShooterGameServer.exe " + ($fullArgList -join " ")
 
 if ($DryRun) {
     $result = @{
-        ok          = $true
-        profileId   = $p.ProfileId
-        exe         = $ServerExe
-        urlArgs     = $urlArgs
-        flags       = @($cliFlagsList)
-        commandLine = $commandLine
+        ok               = $true
+        profileId        = $p.ProfileId
+        exe              = $ServerExe
+        urlArgs          = $urlArgs
+        flags            = @($cliFlagsList)
+        commandLine      = $commandLine
+        useCacheDeferred = $useCacheDeferred
+        missingModCount  = $missingMods.Count
     }
     Write-Output ($result | ConvertTo-Json -Depth 4)
     exit 0
@@ -343,26 +362,22 @@ if ($allModsList.Count -gt 0) {
             & $tpSteamCmdExe +quit
         }
 
-        # c) Detect missing local .mod files: omit -usecache and visibly pre-download via SteamCMD
-        $sharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
-        $missingMods = @($allModsList | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sharedModsDir ("$_" + ".mod"))) })
+        # c) Defer -usecache on fresh installs and visibly pre-download missing mods via SteamCMD
         if ($missingMods.Count -gt 0) {
-            if ($seenFlags.ContainsKey("-usecache")) {
-                $filteredFlags = [System.Collections.Generic.List[string]]::new()
-                foreach ($fl in $cliFlagsList) {
-                    if ($fl -notmatch '^-usecache(=|$)') { $filteredFlags.Add($fl) }
-                }
-                $cliFlagsList = $filteredFlags
-                [void]$seenFlags.Remove("-usecache")
-                $fullArgList = @("`"$urlArgs`"") + @($cliFlagsList)
-                $commandLine = "ShooterGameServer.exe " + ($fullArgList -join " ")
-                Write-Host "[INFO] Missing $($missingMods.Count) mod(s) locally - omitting -usecache for this launch so ARK extracts all mods cleanly." -ForegroundColor Yellow
+            if ($useCacheDeferred) {
+                Write-Host "[INFO] Fresh install ($($missingMods.Count) mod(s) missing locally) - -usecache is disabled for first launch and will auto-enable on your next launch." -ForegroundColor Yellow
             }
             if (Test-Path -LiteralPath $tpSteamCmdExe) {
                 if (-not (Test-Path -LiteralPath $p.LogsDir)) {
                     New-Item -ItemType Directory -Force -Path $p.LogsDir | Out-Null
                 }
                 $modLog = Join-Path $p.LogsDir "mod-download.log"
+                $consoleLogPath = Join-Path $tpSteamCmdDir "logs\console_log.txt"
+                $workshopDir = Join-Path $tpSteamCmdDir "steamapps\workshop"
+                $startOffset = 0L
+                if (Test-Path -LiteralPath $consoleLogPath) {
+                    try { $startOffset = (Get-Item -LiteralPath $consoleLogPath).Length } catch { $startOffset = 0L }
+                }
                 $scArgs = [System.Collections.Generic.List[string]]::new()
                 $scArgs.Add("+login")
                 $scArgs.Add("anonymous")
@@ -375,8 +390,79 @@ if ($allModsList.Count -gt 0) {
                 Write-Host "[INFO] Pre-downloading $($missingMods.Count) missing Workshop mod(s): $($missingMods -join ', ')..." -ForegroundColor Cyan
                 Write-Host "       Log: $modLog"
                 try {
-                    & $tpSteamCmdExe @scArgs 2>&1 | Tee-Object -FilePath $modLog
-                    $scExit = $LASTEXITCODE
+                    $scProc = Start-Process -FilePath $tpSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $tpSteamCmdDir -NoNewWindow -PassThru
+                    $lastMb = -1.0
+                    $lastMod = ""
+                    $lastBeat = Get-Date
+                    $doneIds = @{}
+                    $curId = $missingMods[0]
+                    while (-not $scProc.HasExited) {
+                        Start-Sleep -Seconds 5
+                        if ($scProc.HasExited) { break }
+                        $newText = ""
+                        if (Test-Path -LiteralPath $consoleLogPath) {
+                            try {
+                                $fs = [System.IO.File]::Open($consoleLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                                try {
+                                    if ($fs.Length -lt $startOffset) { $startOffset = 0L }
+                                    if ($fs.Length -gt $startOffset) {
+                                        $fs.Seek($startOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
+                                        $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+                                        $newText = $sr.ReadToEnd()
+                                        $sr.Dispose()
+                                    }
+                                } finally {
+                                    $fs.Dispose()
+                                }
+                            } catch { }
+                        }
+                        if ($newText) {
+                            $dlMatches = [regex]::Matches($newText, 'Downloading item (\d+)')
+                            if ($dlMatches.Count -gt 0) {
+                                $curId = $dlMatches[$dlMatches.Count - 1].Groups[1].Value
+                            }
+                            foreach ($sm in [regex]::Matches($newText, 'Success\. Downloaded item (\d+)')) {
+                                $doneIds[$sm.Groups[1].Value] = $true
+                            }
+                        }
+                        $totalBytes = 0L
+                        if (Test-Path -LiteralPath $workshopDir) {
+                            try {
+                                $wsFiles = Get-ChildItem -LiteralPath $workshopDir -Recurse -File -ErrorAction SilentlyContinue
+                                foreach ($wf in $wsFiles) { $totalBytes += $wf.Length }
+                            } catch { }
+                        }
+                        $mb = [math]::Round($totalBytes / 1MB, 1)
+                        $elapsedBeat = ((Get-Date) - $lastBeat).TotalSeconds
+                        if ($mb -ne $lastMb -or $curId -ne $lastMod -or $elapsedBeat -ge 15) {
+                            Write-Host ("[PROGRESS] Mod {0} ({1}/{2} done) - {3} MB downloaded so far..." -f $curId, $doneIds.Count, $missingMods.Count, $mb) -ForegroundColor DarkCyan
+                            $lastMb = $mb
+                            $lastMod = $curId
+                            $lastBeat = Get-Date
+                        }
+                    }
+                    $scProc.WaitForExit()
+                    $finalText = ""
+                    if (Test-Path -LiteralPath $consoleLogPath) {
+                        try {
+                            $fs2 = [System.IO.File]::Open($consoleLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                            try {
+                                if ($fs2.Length -lt $startOffset) { $startOffset = 0L }
+                                if ($fs2.Length -gt $startOffset) {
+                                    $fs2.Seek($startOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
+                                    $sr2 = New-Object System.IO.StreamReader($fs2, [System.Text.Encoding]::UTF8)
+                                    $finalText = $sr2.ReadToEnd()
+                                    $sr2.Dispose()
+                                }
+                            } finally {
+                                $fs2.Dispose()
+                            }
+                        } catch { }
+                    }
+                    if ($finalText) {
+                        [System.IO.File]::WriteAllText($modLog, $finalText, $utf8NoBom)
+                    }
+                    $scExit = $scProc.ExitCode
                     if ($scExit -ne 0) {
                         Write-Host "[WARNING] SteamCMD exited with code $scExit. Check $modLog for details." -ForegroundColor Yellow
                     } else {
