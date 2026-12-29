@@ -1832,11 +1832,11 @@ function Get-AllowedInboundFirewallPorts {
     param([switch]$ForceRefresh)
     $now = Get-Date
     if (-not $ForceRefresh -and $null -ne $script:CachedFwPorts -and (($now - $script:CachedFwPortsAt).TotalSeconds -lt 60)) {
-        return $script:CachedFwPorts
+        return ,$script:CachedFwPorts
     }
     $entries = [System.Collections.Generic.List[object]]::new()
     try {
-        $rules = @(Get-NetFirewallRule -DisplayName "*ARK*" -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue)
+        $rules = @(Get-NetFirewallRule -DisplayName "*ARK*" -ErrorAction SilentlyContinue | Where-Object { $_.Direction -eq "Inbound" -and $_.Action -eq "Allow" -and $_.Enabled -eq "True" })
         foreach ($r in $rules) {
             $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
             if (-not $pf) { continue }
@@ -1846,7 +1846,7 @@ function Get-AllowedInboundFirewallPorts {
         $script:CachedFwPortsAt = $now
     }
     catch { return $null }
-    return $script:CachedFwPorts
+    return ,$script:CachedFwPorts
 }
 
 function Test-FirewallPortCovered {
@@ -2812,9 +2812,24 @@ function Get-OnboardingStatus {
                 continue
             }
             try {
-                Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $fwScript + '"')) -Verb RunAs -WorkingDirectory $RootDir
-                $script:CachedFwPorts = $null
-                Send-Json -Response $res -Data @{ ok = $true; message = "Requested Administrator permission to add Windows Firewall rules." }
+                $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+                if ($isAdmin) {
+                    & $fwScript | Out-Null
+                    $script:CachedFwPorts = $null
+                    $obAfter = Get-OnboardingStatus -FreshFirewall
+                    Send-Json -Response $res -Data (@{ ok = $true; message = "Windows Firewall rules added!" } + $obAfter)
+                }
+                else {
+                    $proc = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $fwScript + '"')) -Verb RunAs -Wait -PassThru -WorkingDirectory $RootDir
+                    $script:CachedFwPorts = $null
+                    $obAfter = Get-OnboardingStatus -FreshFirewall
+                    if ($proc.ExitCode -eq 0) {
+                        Send-Json -Response $res -Data (@{ ok = $true; message = "Windows Firewall rules added!" } + $obAfter)
+                    }
+                    else {
+                        Send-Json -Response $res -Data (@{ ok = $false; error = "setup-firewall.ps1 exited with code $($proc.ExitCode)." } + $obAfter)
+                    }
+                }
             }
             catch {
                 Send-Json -Response $res -Data @{ ok = $false; error = "UAC canceled or failed: $($_.Exception.Message)" }
