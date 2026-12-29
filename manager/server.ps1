@@ -1465,11 +1465,13 @@ function Invoke-UpdateCheck {
         foreach ($id in $modIds) {
             $modFile = Join-Path $ModsDir ($id + ".mod")
             $localUtc = $null
-            $localStr = "Missing"
-            if (Test-Path $modFile) {
-                $dt = (Get-Item $modFile).LastWriteTimeUtc
+            $isMissing = $true
+            $localStr = "Not downloaded yet"
+            if (Test-Path -LiteralPath $modFile) {
+                $dt = (Get-Item -LiteralPath $modFile).LastWriteTimeUtc
                 $localUtc = [int64](($dt - [datetime]'1970-01-01T00:00:00Z').TotalSeconds)
                 $localStr = $dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                $isMissing = $false
             }
             $title = if ($KnownMods.ContainsKey($id)) { $KnownMods[$id] } else { "Workshop Mod $id" }
             $remoteUtc = $null
@@ -1481,7 +1483,7 @@ function Invoke-UpdateCheck {
                 if ($it.time_updated) {
                     $remoteUtc = [int64]$it.time_updated
                     $remoteStr = ([datetime]'1970-01-01T00:00:00Z').AddSeconds($remoteUtc).ToLocalTime().ToString("yyyy-MM-dd HH:mm")
-                    if ($null -eq $localUtc -or ($remoteUtc -gt ($localUtc + 60))) {
+                    if (-not $isMissing -and ($remoteUtc -gt ($localUtc + 60))) {
                         $updAvail = $true
                     }
                 }
@@ -1491,26 +1493,29 @@ function Invoke-UpdateCheck {
                     title           = $title
                     localUpdated    = $localStr
                     remoteUpdated   = $remoteStr
+                    missingLocal    = $isMissing
                     updateAvailable = $updAvail
                     url             = "https://steamcommunity.com/sharedfiles/filedetails/?id=$id"
                 })
         }
     }
 
-    $modUpdatesCount = @($modResults | Where-Object { $_.updateAvailable }).Count
+    $modUpdatesCount = @($modResults | Where-Object { $_.updateAvailable -and -not $_.missingLocal }).Count
+    $missingModsCount = @($modResults | Where-Object { $_.missingLocal }).Count
     $result = @{
-        ok              = $true
-        checkedAt       = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
-        server          = @{
+        ok               = $true
+        checkedAt        = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+        server           = @{
             branch          = $branch
             installedBuild  = $installedBuild
             latestBuild     = $latestBuild
             updateAvailable = [bool]$serverUpdateAvailable
             error           = $serverError
         }
-        mods            = @($modResults)
-        modUpdatesCount = $modUpdatesCount
-        modError        = $modError
+        mods             = @($modResults)
+        modUpdatesCount  = $modUpdatesCount
+        missingModsCount = $missingModsCount
+        modError         = $modError
     }
     Write-TextNoBom -Path $UpdateCachePath -Content ($result | ConvertTo-Json -Depth 6)
     return $result
@@ -1524,12 +1529,37 @@ function Sync-UpdateCacheToConfiguredMods {
         $cfgIds = @(Get-AllConfiguredModIds -Cfg (Read-ConfigBat))
         $cachedMods = if ($null -ne $obj.mods) { @($obj.mods) } else { @() }
         $filteredMods = @($cachedMods | Where-Object { $null -ne $_ -and ($cfgIds -contains ([string]$_.id)) })
-        $newCount = @($filteredMods | Where-Object { [bool]$_.updateAvailable }).Count
+        $changed = ($filteredMods.Count -ne $cachedMods.Count)
+        foreach ($m in $filteredMods) {
+            $modFile = Join-Path $ModsDir (([string]$m.id) + ".mod")
+            $hasMissingProp = ($null -ne $m.PSObject.Properties["missingLocal"])
+            $curMissing = if ($hasMissingProp) { [bool]$m.missingLocal } else { $false }
+            if (-not (Test-Path -LiteralPath $modFile)) {
+                if (-not $hasMissingProp -or -not $curMissing -or [bool]$m.updateAvailable -or ([string]$m.localUpdated -ne "Not downloaded yet")) {
+                    $m | Add-Member -NotePropertyName missingLocal -NotePropertyValue $true -Force
+                    $m | Add-Member -NotePropertyName updateAvailable -NotePropertyValue $false -Force
+                    $m | Add-Member -NotePropertyName localUpdated -NotePropertyValue "Not downloaded yet" -Force
+                    $changed = $true
+                }
+            }
+            else {
+                if (-not $hasMissingProp -or $curMissing -or ([string]$m.localUpdated -in @("Missing", "Not downloaded yet"))) {
+                    $dt = (Get-Item -LiteralPath $modFile).LastWriteTimeUtc
+                    $m | Add-Member -NotePropertyName localUpdated -NotePropertyValue ($dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")) -Force
+                    $m | Add-Member -NotePropertyName missingLocal -NotePropertyValue $false -Force
+                    $m | Add-Member -NotePropertyName updateAvailable -NotePropertyValue $false -Force
+                    $changed = $true
+                }
+            }
+        }
+        $newCount = @($filteredMods | Where-Object { [bool]$_.updateAvailable -and -not [bool]$_.missingLocal }).Count
+        $newMissing = @($filteredMods | Where-Object { [bool]$_.missingLocal }).Count
         $oldCount = if ($null -ne $obj.modUpdatesCount) { [int]$obj.modUpdatesCount } else { 0 }
-        $changed = ($filteredMods.Count -ne $cachedMods.Count) -or ($newCount -ne $oldCount)
-        if ($changed) {
+        $oldMissing = if ($null -ne $obj.PSObject.Properties["missingModsCount"]) { [int]$obj.missingModsCount } else { -1 }
+        if ($changed -or ($newCount -ne $oldCount) -or ($newMissing -ne $oldMissing)) {
             $obj.mods = @($filteredMods)
             $obj.modUpdatesCount = $newCount
+            $obj | Add-Member -NotePropertyName missingModsCount -NotePropertyValue $newMissing -Force
             Write-TextNoBom -Path $UpdateCachePath -Content ($obj | ConvertTo-Json -Depth 6)
         }
         return $obj
@@ -1544,6 +1574,7 @@ function Read-UpdateCacheSummary {
         checkedAt             = [string]$obj.checkedAt
         serverUpdateAvailable = [bool]$obj.server.updateAvailable
         modUpdatesCount       = [int]$obj.modUpdatesCount
+        missingModsCount      = if ($null -ne $obj.PSObject.Properties["missingModsCount"]) { [int]$obj.missingModsCount } else { 0 }
     }
 }
 

@@ -648,6 +648,10 @@
 
       <div class="card">
         <h3>Workshop Mods Update Status</h3>
+        <div id="updFirstLaunchBanner" class="alert" style="display:none; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; margin-bottom:12px;">
+          <span id="updFirstLaunchText">Fresh setup: mods will download and install automatically on first server launch — no manual update needed.</span>
+          <button class="btn btn-sm btn-primary" onclick="switchTab('dashboard')">Go to Dashboard</button>
+        </div>
         <table>
           <thead><tr><th>Mod</th><th style="width:130px;">ID</th><th style="width:160px;">Local File</th><th style="width:160px;">Steam Workshop</th><th style="width:140px;">Status</th></tr></thead>
           <tbody id="updModsBody"><tr><td colspan="5" class="muted">Click "Check Updates Now" to check Steam.</td></tr></tbody>
@@ -2496,8 +2500,26 @@ async function refreshStatus() {
       const totalUpd = arkUpdCount + (mgrUpdAvail ? 1 : 0);
       if (u) {
         ub.style.display = 'inline-flex';
-        ub.className = 'badge ' + (arkUpdCount > 0 ? 'warn' : 'online');
-        ub.innerHTML = `<span class="dot"></span>${arkUpdCount > 0 ? 'UPDATE AVAILABLE' : 'UP TO DATE'}`;
+        const missCount = u.missingModsCount || 0;
+        if (arkUpdCount > 0) {
+          ub.className = 'badge warn';
+          ub.style.background = '';
+          ub.style.color = '';
+          ub.title = '';
+          ub.innerHTML = `<span class="dot"></span>UPDATE AVAILABLE`;
+        } else if (missCount > 0) {
+          ub.className = 'badge';
+          ub.style.background = 'rgba(56,189,248,0.14)';
+          ub.style.color = '#7dd3fc';
+          ub.title = 'Fresh setup: just click Start Server — all configured mods download automatically on first launch.';
+          ub.innerHTML = `<span class="dot" style="background:#38bdf8;"></span>MODS AUTO-INSTALL ON START`;
+        } else {
+          ub.className = 'badge online';
+          ub.style.background = '';
+          ub.style.color = '';
+          ub.title = '';
+          ub.innerHTML = `<span class="dot"></span>UP TO DATE`;
+        }
       }
       up.style.display = totalUpd > 0 ? 'inline-block' : 'none';
       up.textContent = totalUpd;
@@ -2689,18 +2711,36 @@ async function checkUpdates(cached = false) {
     sb.innerHTML = `<span class="dot"></span>${sv.updateAvailable ? 'UPDATE AVAILABLE' : (sv.latestBuild ? 'UP TO DATE' : 'UNKNOWN')}`;
 
     const mods = asArr(data.mods);
+    const missingCount = mods.filter(m => m.missingLocal || m.localUpdated === 'Missing' || m.localUpdated === 'Not downloaded yet').length;
+    const flBanner = document.getElementById('updFirstLaunchBanner');
+    const flText = document.getElementById('updFirstLaunchText');
+    if (flBanner && flText) {
+      if (missingCount > 0) {
+        flBanner.style.display = 'flex';
+        flText.textContent = `Fresh setup: ${missingCount} mod(s) haven't been downloaded yet — no action needed. Just click Start Server and all mods will download and install automatically on first launch.`;
+      } else {
+        flBanner.style.display = 'none';
+      }
+    }
     const tbody = document.getElementById('updModsBody');
     if (mods.length === 0) {
       tbody.innerHTML = '<tr><td colspan="5" class="muted">No Workshop mods configured.</td></tr>';
     } else {
-      tbody.innerHTML = mods.map(m => `
+      tbody.innerHTML = mods.map(m => {
+        const isMissing = !!(m.missingLocal || m.localUpdated === 'Missing' || m.localUpdated === 'Not downloaded yet');
+        const localTxt = isMissing ? 'Not downloaded yet' : m.localUpdated;
+        const badgeHtml = isMissing
+          ? `<span class="badge" style="background:rgba(56,189,248,0.14); color:#7dd3fc;"><span class="dot" style="background:#38bdf8;"></span>Auto on 1st start</span>`
+          : `<span class="badge ${m.updateAvailable ? 'warn' : 'online'}"><span class="dot"></span>${m.updateAvailable ? 'Update' : 'Up to date'}</span>`;
+        return `
         <tr>
           <td><a href="${m.url}" target="_blank" rel="noopener">${m.title}</a></td>
           <td class="mono">${m.id}</td>
-          <td class="muted">${m.localUpdated}</td>
+          <td class="muted">${localTxt}</td>
           <td class="muted">${m.remoteUpdated}</td>
-          <td><span class="badge ${m.updateAvailable ? 'warn' : 'online'}"><span class="dot"></span>${m.updateAvailable ? 'Update' : 'Up to date'}</span></td>
-        </tr>`).join('');
+          <td>${badgeHtml}</td>
+        </tr>`;
+      }).join('');
     }
     refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
   } finally {
