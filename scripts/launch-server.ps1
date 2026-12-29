@@ -258,6 +258,140 @@ if (-not (Test-Path -LiteralPath $ServerExe)) {
     exit 1
 }
 
+# Self-healing pre-launch mod & SteamCMD checks (prevents silent 5-second empty startups on fresh PCs)
+if ($allModsList.Count -gt 0) {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+    # a) Auto-sync Game.ini [ModInstaller] and GameUserSettings.ini ActiveMods so -automanagedmods sees every configured mod
+    if (-not (Test-Path -LiteralPath $p.ConfigDir)) {
+        New-Item -ItemType Directory -Force -Path $p.ConfigDir | Out-Null
+    }
+    $gameIniPath = $p.GamePath
+    $expectedModLines = @($allModsList | ForEach-Object { "ModIDS=$_" })
+    $curGameIni = if (Test-Path -LiteralPath $gameIniPath) { [System.IO.File]::ReadAllText($gameIniPath, [System.Text.Encoding]::UTF8) -replace "^\uFEFF", "" } else { "" }
+    $existingModIds = [System.Collections.Generic.List[string]]::new()
+    $inModSec = $false
+    foreach ($ln in ($curGameIni -split "\r?\n")) {
+        $tr = $ln.Trim()
+        if ($tr -match '^\[([^\]]+)\]$') {
+            $inModSec = ($Matches[1] -ieq "ModInstaller")
+            continue
+        }
+        if ($inModSec -and $tr -match '^ModIDS\s*=\s*(\d+)') {
+            $existingModIds.Add($Matches[1])
+        }
+    }
+    $modInstallerMatches = (($existingModIds -join ",") -eq $allModsStr)
+    if (-not $modInstallerMatches) {
+        $outLines = [System.Collections.Generic.List[string]]::new()
+        $skipSec = $false
+        foreach ($ln in ($curGameIni -split "\r?\n")) {
+            $tr = $ln.Trim()
+            if ($tr -match '^\[([^\]]+)\]$') {
+                $skipSec = ($Matches[1] -ieq "ModInstaller")
+                if ($skipSec) { continue }
+            }
+            if (-not $skipSec) { $outLines.Add($ln) }
+        }
+        while ($outLines.Count -gt 0 -and [string]::IsNullOrWhiteSpace($outLines[$outLines.Count - 1])) {
+            $outLines.RemoveAt($outLines.Count - 1)
+        }
+        if ($outLines.Count -gt 0) { $outLines.Add("") }
+        $outLines.Add("[ModInstaller]")
+        foreach ($ml in $expectedModLines) { $outLines.Add($ml) }
+        [System.IO.File]::WriteAllText($gameIniPath, (($outLines -join "`r`n") + "`r`n"), $utf8NoBom)
+        Write-Host "[INFO] Auto-synced [ModInstaller] in Game.ini ($($allModsList.Count) mod(s))." -ForegroundColor Cyan
+    }
+    if (Test-Path -LiteralPath $p.GusPath) {
+        $curGus = [System.IO.File]::ReadAllText($p.GusPath, [System.Text.Encoding]::UTF8) -replace "^\uFEFF", ""
+        if ($curGus -match '(?m)^ActiveMods=(.*)$') {
+            if ($Matches[1].Trim() -ne $allModsStr) {
+                Set-SimpleIniKey -Path $p.GusPath -Section "ServerSettings" -Key "ActiveMods" -Value $allModsStr
+                Write-Host "[INFO] Auto-synced ActiveMods in GameUserSettings.ini." -ForegroundColor Cyan
+            }
+        } else {
+            Set-SimpleIniKey -Path $p.GusPath -Section "ServerSettings" -Key "ActiveMods" -Value $allModsStr
+            Write-Host "[INFO] Added ActiveMods to GameUserSettings.ini." -ForegroundColor Cyan
+        }
+    }
+
+    # b) Ensure ThirdParty\SteamCMD\Win64\steamcmd.exe exists and is bootstrapped when -automanagedmods is active
+    if ($seenFlags.ContainsKey("-automanagedmods")) {
+        $rootSteamCmdDir = Join-Path $RootDir "steamcmd"
+        $rootSteamCmdExe = Join-Path $rootSteamCmdDir "steamcmd.exe"
+        $tpSteamCmdDir = Join-Path $RootDir "server\Engine\Binaries\ThirdParty\SteamCMD\Win64"
+        $tpSteamCmdExe = Join-Path $tpSteamCmdDir "steamcmd.exe"
+        $tpSteamClient = Join-Path $tpSteamCmdDir "steamclient64.dll"
+
+        if (-not (Test-Path -LiteralPath $tpSteamCmdExe)) {
+            if (-not (Test-Path -LiteralPath $rootSteamCmdExe)) {
+                Write-Host "[INFO] Downloading SteamCMD..." -ForegroundColor Cyan
+                $zipTmp = Join-Path $RootDir "steamcmd.zip"
+                New-Item -ItemType Directory -Force -Path $rootSteamCmdDir | Out-Null
+                Invoke-WebRequest -Uri "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip" -OutFile $zipTmp -UseBasicParsing
+                Expand-Archive -Path $zipTmp -DestinationPath $rootSteamCmdDir -Force
+                Remove-Item -LiteralPath $zipTmp -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $rootSteamCmdExe) {
+                New-Item -ItemType Directory -Force -Path $tpSteamCmdDir | Out-Null
+                Copy-Item -LiteralPath $rootSteamCmdExe -Destination $tpSteamCmdExe -Force
+                Write-Host "[INFO] Copied steamcmd.exe into server\Engine\Binaries\ThirdParty\SteamCMD\Win64." -ForegroundColor Cyan
+            }
+        }
+        if ((Test-Path -LiteralPath $tpSteamCmdExe) -and -not (Test-Path -LiteralPath $tpSteamClient)) {
+            Write-Host "[INFO] Bootstrapping ARK's internal SteamCMD (first-time self-update)..." -ForegroundColor Cyan
+            & $tpSteamCmdExe +quit
+        }
+
+        # c) Detect missing local .mod files: omit -usecache and visibly pre-download via SteamCMD
+        $sharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
+        $missingMods = @($allModsList | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sharedModsDir ("$_" + ".mod"))) })
+        if ($missingMods.Count -gt 0) {
+            if ($seenFlags.ContainsKey("-usecache")) {
+                $filteredFlags = [System.Collections.Generic.List[string]]::new()
+                foreach ($fl in $cliFlagsList) {
+                    if ($fl -notmatch '^-usecache(=|$)') { $filteredFlags.Add($fl) }
+                }
+                $cliFlagsList = $filteredFlags
+                [void]$seenFlags.Remove("-usecache")
+                $fullArgList = @("`"$urlArgs`"") + @($cliFlagsList)
+                $commandLine = "ShooterGameServer.exe " + ($fullArgList -join " ")
+                Write-Host "[INFO] Missing $($missingMods.Count) mod(s) locally - omitting -usecache for this launch so ARK extracts all mods cleanly." -ForegroundColor Yellow
+            }
+            if (Test-Path -LiteralPath $tpSteamCmdExe) {
+                if (-not (Test-Path -LiteralPath $p.LogsDir)) {
+                    New-Item -ItemType Directory -Force -Path $p.LogsDir | Out-Null
+                }
+                $modLog = Join-Path $p.LogsDir "mod-download.log"
+                $scArgs = [System.Collections.Generic.List[string]]::new()
+                $scArgs.Add("+login")
+                $scArgs.Add("anonymous")
+                foreach ($mid in $missingMods) {
+                    $scArgs.Add("+workshop_download_item")
+                    $scArgs.Add("346110")
+                    $scArgs.Add($mid)
+                }
+                $scArgs.Add("+quit")
+                Write-Host "[INFO] Pre-downloading $($missingMods.Count) missing Workshop mod(s): $($missingMods -join ', ')..." -ForegroundColor Cyan
+                Write-Host "       Log: $modLog"
+                try {
+                    & $tpSteamCmdExe @scArgs 2>&1 | Tee-Object -FilePath $modLog
+                    $scExit = $LASTEXITCODE
+                    if ($scExit -ne 0) {
+                        Write-Host "[WARNING] SteamCMD exited with code $scExit. Check $modLog for details." -ForegroundColor Yellow
+                    } else {
+                        Write-Host "[OK] SteamCMD pre-download finished. ARK will extract and mount the mods on startup." -ForegroundColor Green
+                    }
+                } catch {
+                    Write-Host "[WARNING] SteamCMD pre-download failed: $($_.Exception.Message). Check $modLog" -ForegroundColor Yellow
+                }
+            } else {
+                Write-Host "[WARNING] steamcmd.exe not found at $tpSteamCmdExe - cannot pre-download missing mods." -ForegroundColor Yellow
+            }
+        }
+    }
+}
+
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "Starting ARK Dedicated Server [$($meta.displayName)]" -ForegroundColor Green
 Write-Host "------------------------------------------------------------"

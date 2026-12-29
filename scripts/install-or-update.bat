@@ -46,6 +46,12 @@ if not exist "%ARK_STEAMCMD_DIR%\steamcmd.exe" (
     copy /Y "%STEAMCMD_EXE%" "%ARK_STEAMCMD_DIR%\steamcmd.exe" >nul
 )
 
+REM Bootstrap ARK's internal SteamCMD once on fresh installs so -automanagedmods never exits early
+if exist "%ARK_STEAMCMD_DIR%\steamcmd.exe" if not exist "%ARK_STEAMCMD_DIR%\steamclient64.dll" (
+    echo [INFO] Bootstrapping ARK's internal SteamCMD ^(first-time self-update^)...
+    "%ARK_STEAMCMD_DIR%\steamcmd.exe" +quit
+)
+
 REM Seed starter INI templates on first install without overwriting existing configs
 set "TEMPLATE_DIR=%ROOT%\templates\WindowsServer"
 set "CONFIG_DIR=%SERVER_DIR%\ShooterGame\Saved\Config\WindowsServer"

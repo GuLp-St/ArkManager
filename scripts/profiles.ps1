@@ -239,25 +239,22 @@ function Write-ProfileMeta {
 
 function Test-IsReparsePoint {
     param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return $false }
-    try {
-        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-        return [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
-    } catch {
-        return $false
-    }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $false }
+    return [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
 }
 
 function New-DirectoryJunctionSafe {
     param([string]$LinkPath, [string]$TargetPath)
     if (-not (Test-Path -LiteralPath $TargetPath)) { return $false }
     $normTarget = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd('\')
-    if (Test-Path -LiteralPath $LinkPath) {
-        if (Test-IsReparsePoint -Path $LinkPath) {
+    $existing = Get-Item -LiteralPath $LinkPath -Force -ErrorAction SilentlyContinue
+    if ($null -ne $existing) {
+        if ($existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
             try {
-                $existing = Get-Item -LiteralPath $LinkPath -Force
-                $curTarget = if ($existing.Target) { [System.IO.Path]::GetFullPath(([string]$existing.Target)).TrimEnd('\') } else { "" }
-                if ($curTarget -ieq $normTarget) { return $true }
+                $curTargetRaw = if ($existing.Target) { [string]($existing.Target | Select-Object -First 1) } else { "" }
+                $curTarget = if ($curTargetRaw) { [System.IO.Path]::GetFullPath($curTargetRaw).TrimEnd('\') } else { "" }
+                if ($curTarget -ieq $normTarget -and (Test-Path -LiteralPath $curTarget)) { return $true }
             } catch { }
             [System.IO.Directory]::Delete($LinkPath, $false)
         } else {
@@ -270,7 +267,8 @@ function New-DirectoryJunctionSafe {
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
     }
     $null = & cmd.exe /c "mklink /J `"$LinkPath`" `"$normTarget`"" 2>&1
-    return ($LASTEXITCODE -eq 0 -and (Test-IsReparsePoint -Path $LinkPath))
+    $created = Get-Item -LiteralPath $LinkPath -Force -ErrorAction SilentlyContinue
+    return ($LASTEXITCODE -eq 0 -and $null -ne $created -and [bool]($created.Attributes -band [System.IO.FileAttributes]::ReparsePoint))
 }
 
 function Remove-ProfileInstanceSafe {
