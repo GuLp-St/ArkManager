@@ -588,24 +588,35 @@
               </span>
             </label>
           </div>
-          <div class="grid grid-2" id="actDelayControls">
-            <div class="field" id="actDelayWrap" style="margin-bottom:0;">
-              <label>Delay (seconds, 1&ndash;120)</label>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <input id="actDelaySeconds" type="number" min="1" max="120" value="5" style="width:95px;">
-                <div class="chip-list" style="margin-top:0;">
-                  <span class="chip" onclick="setActionDelayPreset(5)">5s</span>
-                  <span class="chip" onclick="setActionDelayPreset(15)">15s</span>
-                  <span class="chip" onclick="setActionDelayPreset(30)">30s</span>
-                  <span class="chip" onclick="setActionDelayPreset(60)">60s</span>
-                </div>
+          <div class="field mb" id="actDelayWrap">
+            <label>Delay (seconds, 1&ndash;120)</label>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <input id="actDelaySeconds" type="number" min="1" max="120" value="5" style="width:95px;">
+              <div class="chip-list" style="margin-top:0;">
+                <span class="chip" onclick="setActionDelayPreset(5)">5s</span>
+                <span class="chip" onclick="setActionDelayPreset(15)">15s</span>
+                <span class="chip" onclick="setActionDelayPreset(30)">30s</span>
+                <span class="chip" onclick="setActionDelayPreset(60)">60s</span>
               </div>
-              <span class="muted" style="font-size:11.5px; margin-top:4px;">When delay &ge; 15s and broadcast is on, sends an extra 5s heads-up.</span>
+              <span class="muted" style="font-size:11.5px;">When delay &ge; 15s and broadcast is on, sends an extra 5s heads-up.</span>
             </div>
-            <div class="field" id="actTemplateWrap" style="margin-bottom:0;">
-              <label>Broadcast Message Template</label>
-              <input id="actBroadcastTemplate" value="{action} in {delay}s!" placeholder="{action} in {delay}s!">
-              <span class="muted" style="font-size:11.5px; margin-top:4px;">Placeholders: <code>{action}</code> and <code>{delay}</code></span>
+          </div>
+
+          <div id="actMessagesWrap" style="border-top:1px solid var(--border); padding-top:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <div>
+                <strong style="font-size:12.5px;">Custom Broadcast Messages</strong>
+                <span class="muted" style="font-size:11.5px; margin-left:8px;">Use <code>{delay}</code> for countdown seconds (auto-converted to <em>now</em> when delay is off).</span>
+              </div>
+              <button class="btn btn-sm" type="button" onclick="resetActionBroadcastDefaults()">Reset Defaults</button>
+            </div>
+            <div class="grid grid-2">
+              <div class="field" style="margin-bottom:0;"><label>Graceful Stop</label><input id="actMsg_stop" maxlength="160"></div>
+              <div class="field" style="margin-bottom:0;"><label>Graceful Restart</label><input id="actMsg_restart" maxlength="160"></div>
+              <div class="field" style="margin-bottom:0;"><label>Backup (Manual &amp; Scheduled)</label><input id="actMsg_backup" maxlength="160"></div>
+              <div class="field" style="margin-bottom:0;"><label>Save World</label><input id="actMsg_save" maxlength="160"></div>
+              <div class="field" style="margin-bottom:0;"><label>Wild Dino Wipe</label><input id="actMsg_dinoWipe" maxlength="160"></div>
+              <div class="field" style="margin-bottom:0;"><label>Scheduled Maintenance</label><input id="actMsg_maintenance" maxlength="160"></div>
             </div>
           </div>
         </div>
@@ -678,9 +689,22 @@
             <h3 style="margin:0;">Automation &amp; Watchdog</h3>
             <button class="btn btn-primary btn-sm" onclick="saveAutomation()">Save</button>
           </div>
-          <div class="field">
-            <label>Auto-Check Updates Every (hours, 0 = disabled)</label>
-            <input id="autoCheckHours" type="number" min="0" max="168" value="6">
+          <label class="toggle-item mb" style="justify-content:space-between;">
+            <span><strong>Auto-Check All Updates</strong><br><span class="muted" style="font-size:11.5px;">ArkManager UI, ARK Server &amp; Workshop Mods</span></span>
+            <span class="switch-toggle">
+              <input type="checkbox" id="autoCheckEnabled" checked onchange="onAutoCheckUiChange()">
+              <span class="switch-slider"></span>
+            </span>
+          </label>
+          <div id="autoCheckControls" style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px;">
+            <div class="field" style="margin-bottom:8px;">
+              <label>Check Interval (hours, 1&ndash;168)</label>
+              <input id="autoCheckHours" type="number" min="1" max="168" value="6">
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
+              <input type="checkbox" id="autoCheckOnStartup" checked style="width:15px; height:15px; accent-color:var(--accent);">
+              <span>Check all updates on Manager startup</span>
+            </label>
           </div>
           <label class="toggle-item">
             <span>Crash Auto-Restart Watchdog (while UI is open)</span>
@@ -2819,19 +2843,48 @@ async function checkUpdates(cached = false) {
     btn.disabled = false; btn.textContent = 'Check Updates Now';
   }
 }
+const DEFAULT_ACTION_MSGS = {
+  stop: 'Server shutting down in {delay}s - saving world!',
+  restart: 'Server restarting in {delay}s - saving world!',
+  backup: 'Creating world backup in {delay}s (brief lag possible)!',
+  save: 'Saving world in {delay}s...',
+  dinoWipe: 'Wiping & refreshing wild dinosaurs in {delay}s!',
+  maintenance: 'Scheduled server maintenance in {delay}s - saving world!'
+};
+
+function onAutoCheckUiChange() {
+  const en = !!(document.getElementById('autoCheckEnabled') || {}).checked;
+  const ctrl = document.getElementById('autoCheckControls');
+  const hrs = document.getElementById('autoCheckHours');
+  const st = document.getElementById('autoCheckOnStartup');
+  if (ctrl) ctrl.style.opacity = en ? '1' : '0.5';
+  if (hrs) hrs.disabled = !en;
+  if (st) st.disabled = !en;
+}
+
 function onActionBroadcastUiChange() {
   const bcEl = document.getElementById('actBroadcastEnabled');
   const dlEl = document.getElementById('actDelayEnabled');
   const secEl = document.getElementById('actDelaySeconds');
-  const tplEl = document.getElementById('actBroadcastTemplate');
   const dWrap = document.getElementById('actDelayWrap');
-  const tWrap = document.getElementById('actTemplateWrap');
+  const mWrap = document.getElementById('actMessagesWrap');
   const bcOn = !!(bcEl && bcEl.checked);
   const dlOn = !!(dlEl && dlEl.checked);
   if (secEl) secEl.disabled = !dlOn;
   if (dWrap) dWrap.style.opacity = dlOn ? '1' : '0.5';
-  if (tplEl) tplEl.disabled = !bcOn;
-  if (tWrap) tWrap.style.opacity = bcOn ? '1' : '0.5';
+  if (mWrap) mWrap.style.opacity = bcOn ? '1' : '0.5';
+  Object.keys(DEFAULT_ACTION_MSGS).forEach(k => {
+    const inp = document.getElementById('actMsg_' + k);
+    if (inp) inp.disabled = !bcOn;
+  });
+}
+
+function resetActionBroadcastDefaults() {
+  Object.keys(DEFAULT_ACTION_MSGS).forEach(k => {
+    const inp = document.getElementById('actMsg_' + k);
+    if (inp) inp.value = DEFAULT_ACTION_MSGS[k];
+  });
+  toast('Reset messages to defaults (click Save Settings).', 'warn');
 }
 function setActionDelayPreset(sec) {
   const dlEl = document.getElementById('actDelayEnabled');
@@ -2926,16 +2979,24 @@ async function loadAutomation() {
   const { data } = await api('/api/automation');
   if (!data.ok) return;
   const s = data.settings || {};
+  const acEn = document.getElementById('autoCheckEnabled');
+  const acSt = document.getElementById('autoCheckOnStartup');
+  if (acEn) acEn.checked = s.autoCheckUpdatesEnabled !== false;
+  if (acSt) acSt.checked = s.checkUpdatesOnStartup !== false;
   document.getElementById('autoCheckHours').value = s.autoCheckUpdatesHours ?? 6;
+  onAutoCheckUiChange();
   document.getElementById('autoCrashRestart').checked = !!s.crashAutoRestart;
   const bcEl = document.getElementById('actBroadcastEnabled');
   const dlEl = document.getElementById('actDelayEnabled');
   const secEl = document.getElementById('actDelaySeconds');
-  const tplEl = document.getElementById('actBroadcastTemplate');
   if (bcEl) bcEl.checked = s.actionBroadcastEnabled !== false;
   if (dlEl) dlEl.checked = s.actionDelayEnabled !== false;
   if (secEl) secEl.value = s.actionDelaySeconds ?? 5;
-  if (tplEl) tplEl.value = s.actionBroadcastTemplate || '{action} in {delay}s!';
+  const msgs = s.actionBroadcastMessages || {};
+  Object.keys(DEFAULT_ACTION_MSGS).forEach(k => {
+    const inp = document.getElementById('actMsg_' + k);
+    if (inp) inp.value = msgs[k] || DEFAULT_ACTION_MSGS[k];
+  });
   onActionBroadcastUiChange();
   const mEn = document.getElementById('maintEnabled');
   const mWs = document.getElementById('maintWindowStart');
@@ -2960,23 +3021,32 @@ async function loadAutomation() {
 }
 async function saveActionBroadcastSettings() {
   const rawSec = parseInt((document.getElementById('actDelaySeconds') || {}).value, 10);
+  const actionBroadcastMessages = {};
+  Object.keys(DEFAULT_ACTION_MSGS).forEach(k => {
+    const inp = document.getElementById('actMsg_' + k);
+    actionBroadcastMessages[k] = (inp && inp.value.trim()) ? inp.value.trim() : DEFAULT_ACTION_MSGS[k];
+  });
   const payload = {
     actionBroadcastEnabled: !!(document.getElementById('actBroadcastEnabled') || {}).checked,
     actionDelayEnabled: !!(document.getElementById('actDelayEnabled') || {}).checked,
     actionDelaySeconds: Number.isFinite(rawSec) ? Math.min(120, Math.max(1, rawSec)) : 5,
-    actionBroadcastTemplate: ((document.getElementById('actBroadcastTemplate') || {}).value || '').trim() || '{action} in {delay}s!'
+    actionBroadcastMessages
   };
   const { data } = await api('/api/automation', 'POST', payload);
   toast(data.ok ? data.message : (data.error || 'Failed to save settings.'), data.ok ? 'ok' : 'err');
   if (data.ok) onActionBroadcastUiChange();
 }
 async function saveAutomation() {
+  const rawHrs = parseInt(document.getElementById('autoCheckHours').value, 10);
   const payload = {
-    autoCheckUpdatesHours: parseInt(document.getElementById('autoCheckHours').value, 10) || 0,
+    autoCheckUpdatesEnabled: !!(document.getElementById('autoCheckEnabled') || {}).checked,
+    checkUpdatesOnStartup: !!(document.getElementById('autoCheckOnStartup') || {}).checked,
+    autoCheckUpdatesHours: Number.isFinite(rawHrs) ? Math.min(168, Math.max(1, rawHrs)) : 6,
     crashAutoRestart: document.getElementById('autoCrashRestart').checked
   };
   const { data } = await api('/api/automation', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  if (data.ok) onAutoCheckUiChange();
 }
 async function backupAndUpdate() {
   await createBackup();

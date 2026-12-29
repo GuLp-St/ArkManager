@@ -155,7 +155,7 @@ if ($OnlyIfRunning -and -not $serverProc) {
 $autoBroadcastEnabled = $true
 $autoDelayEnabled = $true
 $autoDelaySeconds = 5
-$autoBroadcastTemplate = "{action} in {delay}s!"
+$autoBackupBroadcastMsg = "Creating world backup in {delay}s (brief lag possible)!"
 if (Test-Path -LiteralPath $p.AutoSettings) {
     try {
         $asRaw = ([System.IO.File]::ReadAllText($p.AutoSettings, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
@@ -168,8 +168,12 @@ if (Test-Path -LiteralPath $p.AutoSettings) {
             if ($ds -gt 120) { $ds = 120 }
             $autoDelaySeconds = $ds
         }
-        if ($null -ne $asObj.PSObject.Properties["actionBroadcastTemplate"] -and -not [string]::IsNullOrWhiteSpace([string]$asObj.actionBroadcastTemplate)) {
-            $autoBroadcastTemplate = ([string]$asObj.actionBroadcastTemplate).Trim()
+        if ($null -ne $asObj.PSObject.Properties["actionBroadcastMessages"] -and $null -ne $asObj.actionBroadcastMessages -and $null -ne $asObj.actionBroadcastMessages.PSObject.Properties["backup"]) {
+            $bm = ([string]$asObj.actionBroadcastMessages.backup).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($bm)) { $autoBackupBroadcastMsg = $bm }
+        }
+        elseif ($null -ne $asObj.PSObject.Properties["actionBroadcastTemplate"] -and -not [string]::IsNullOrWhiteSpace([string]$asObj.actionBroadcastTemplate)) {
+            $autoBackupBroadcastMsg = ([string]$asObj.actionBroadcastTemplate).Trim()
         }
     } catch { }
 }
@@ -192,9 +196,11 @@ if ($serverProc -and -not $NoRconSave -and (Test-Path -LiteralPath $ConfigBat)) 
             $actLabel = "Creating scheduled world backup (brief lag possible)"
             if ($autoBroadcastEnabled) {
                 $warnMsg = if ($delaySec -gt 0) {
-                    $autoBroadcastTemplate.Replace("{action}", $actLabel).Replace("{delay}", [string]$delaySec)
+                    $autoBackupBroadcastMsg.Replace("{action}", $actLabel).Replace("{delay}", [string]$delaySec)
+                } elseif ($autoBackupBroadcastMsg -match '\{delay\}') {
+                    ($autoBackupBroadcastMsg -replace '(?i)\s+in\s+\{delay\}\s*(s|sec|secs|seconds)?\b', ' now').Replace("{delay}", "0").Replace("{action}", $actLabel)
                 } else {
-                    "Creating scheduled world backup - brief lag possible..."
+                    $autoBackupBroadcastMsg.Replace("{action}", $actLabel)
                 }
                 try { [ArkBackupRcon]::SendBroadcast("127.0.0.1", $rconPortVal, $rconPassVal, $warnMsg) } catch { }
             }

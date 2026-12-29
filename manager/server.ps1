@@ -267,6 +267,7 @@ $script:LastPlayerCountAtByProfile = @{}
 $script:CachedPlayerCountByProfile = @{}
 $script:PendingPostRestartWipeByProfile = @{}
 $script:MaintStatusTextByProfile = @{}
+$script:StartupUpdateCheckDone = $false
 $script:LastWatchdogCheck = (Get-Date).AddMinutes(-5)
 $script:CachedPublicIp = $null
 $script:CachedPublicIpAt = (Get-Date).AddHours(-2)
@@ -714,14 +715,28 @@ function Write-BackupSettings {
     Write-TextNoBom -Path $BackupSettingsPath -Content (($Settings | ConvertTo-Json -Depth 4) + "`r`n")
 }
 
+function Get-DefaultActionBroadcastMessages {
+    return @{
+        stop        = "Server shutting down in {delay}s - saving world!"
+        restart     = "Server restarting in {delay}s - saving world!"
+        backup      = "Creating world backup in {delay}s (brief lag possible)!"
+        save        = "Saving world in {delay}s..."
+        dinoWipe    = "Wiping & refreshing wild dinosaurs in {delay}s!"
+        maintenance = "Scheduled server maintenance in {delay}s - saving world!"
+    }
+}
+
 function Read-AutoSettings {
     $defaults = @{
+        autoCheckUpdatesEnabled  = $true
+        checkUpdatesOnStartup    = $true
         autoCheckUpdatesHours    = 6
         crashAutoRestart         = $true
         actionBroadcastEnabled   = $true
         actionDelayEnabled       = $true
         actionDelaySeconds       = 5
         actionBroadcastTemplate  = "{action} in {delay}s!"
+        actionBroadcastMessages  = (Get-DefaultActionBroadcastMessages)
         maintEnabled             = $false
         maintWindowStart         = "04:00"
         maintWindowEnd           = "06:00"
@@ -737,7 +752,25 @@ function Read-AutoSettings {
     try {
         $raw = ([System.IO.File]::ReadAllText($AutoSettingsPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
         $obj = $raw | ConvertFrom-Json
-        if ($null -ne $obj.autoCheckUpdatesHours) { $defaults.autoCheckUpdatesHours = [int]$obj.autoCheckUpdatesHours }
+        $hasEnabledProp = ($null -ne $obj.PSObject.Properties["autoCheckUpdatesEnabled"])
+        if ($hasEnabledProp) {
+            $defaults.autoCheckUpdatesEnabled = [bool]$obj.autoCheckUpdatesEnabled
+        }
+        if ($null -ne $obj.PSObject.Properties["checkUpdatesOnStartup"]) {
+            $defaults.checkUpdatesOnStartup = [bool]$obj.checkUpdatesOnStartup
+        }
+        if ($null -ne $obj.autoCheckUpdatesHours) {
+            $hrs = [int]$obj.autoCheckUpdatesHours
+            if (-not $hasEnabledProp -and $hrs -eq 0) {
+                $defaults.autoCheckUpdatesEnabled = $false
+                $defaults.autoCheckUpdatesHours = 6
+            }
+            else {
+                if ($hrs -lt 1) { $hrs = 1 }
+                if ($hrs -gt 168) { $hrs = 168 }
+                $defaults.autoCheckUpdatesHours = $hrs
+            }
+        }
         if ($null -ne $obj.crashAutoRestart) { $defaults.crashAutoRestart = [bool]$obj.crashAutoRestart }
         if ($null -ne $obj.PSObject.Properties["actionBroadcastEnabled"]) { $defaults.actionBroadcastEnabled = [bool]$obj.actionBroadcastEnabled }
         if ($null -ne $obj.PSObject.Properties["actionDelayEnabled"]) { $defaults.actionDelayEnabled = [bool]$obj.actionDelayEnabled }
@@ -749,6 +782,19 @@ function Read-AutoSettings {
         }
         if ($null -ne $obj.PSObject.Properties["actionBroadcastTemplate"] -and -not [string]::IsNullOrWhiteSpace([string]$obj.actionBroadcastTemplate)) {
             $defaults.actionBroadcastTemplate = ([string]$obj.actionBroadcastTemplate).Trim()
+        }
+        if ($null -ne $obj.PSObject.Properties["actionBroadcastMessages"] -and $null -ne $obj.actionBroadcastMessages) {
+            $msgMap = Get-DefaultActionBroadcastMessages
+            foreach ($mk in @("stop", "restart", "backup", "save", "dinoWipe", "maintenance")) {
+                if ($null -ne $obj.actionBroadcastMessages.PSObject.Properties[$mk]) {
+                    $mv = ([string]$obj.actionBroadcastMessages.$mk).Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($mv)) {
+                        if ($mv.Length -gt 160) { $mv = $mv.Substring(0, 160) }
+                        $msgMap[$mk] = $mv
+                    }
+                }
+            }
+            $defaults.actionBroadcastMessages = $msgMap
         }
         if ($null -ne $obj.PSObject.Properties["maintEnabled"]) { $defaults.maintEnabled = [bool]$obj.maintEnabled }
         if ($null -ne $obj.PSObject.Properties["maintWindowStart"] -and ([string]$obj.maintWindowStart) -match '^([01]\d|2[0-3]):[0-5]\d$') {
@@ -1127,7 +1173,8 @@ function Invoke-ActionBroadcastAndDelay {
     param(
         [hashtable]$Cfg,
         [string]$ActionLabel,
-        [string]$NowLabel = ""
+        [string]$NowLabel = "",
+        [string]$ActionKey = ""
     )
     $auto = Read-AutoSettings
     $doBroadcast = [bool]$auto.actionBroadcastEnabled
@@ -1136,13 +1183,24 @@ function Invoke-ActionBroadcastAndDelay {
     if ($delaySec -gt 120) { $delaySec = 120 }
 
     if ($doBroadcast) {
+        $rawMsg = ""
+        if ($ActionKey -and $auto.actionBroadcastMessages -and $auto.actionBroadcastMessages.ContainsKey($ActionKey)) {
+            $rawMsg = [string]$auto.actionBroadcastMessages[$ActionKey]
+        }
+        if ([string]::IsNullOrWhiteSpace($rawMsg)) {
+            $rawMsg = if ([string]::IsNullOrWhiteSpace($auto.actionBroadcastTemplate)) { "{action} in {delay}s!" } else { [string]$auto.actionBroadcastTemplate }
+        }
         if ($delaySec -gt 0) {
-            $tpl = if ([string]::IsNullOrWhiteSpace($auto.actionBroadcastTemplate)) { "{action} in {delay}s!" } else { [string]$auto.actionBroadcastTemplate }
-            $msg = $tpl.Replace("{action}", $ActionLabel).Replace("{delay}", [string]$delaySec)
+            $msg = $rawMsg.Replace("{action}", $ActionLabel).Replace("{delay}", [string]$delaySec)
             Send-SafeBroadcast -Cfg $Cfg -Message $msg
         }
         else {
-            $nowMsg = if ($NowLabel) { $NowLabel } else { "$ActionLabel now!" }
+            if ($rawMsg -match '\{delay\}') {
+                $nowMsg = ($rawMsg -replace '(?i)\s+in\s+\{delay\}\s*(s|sec|secs|seconds)?\b', ' now').Replace("{delay}", "0").Replace("{action}", $ActionLabel)
+            }
+            else {
+                $nowMsg = if ($NowLabel) { $NowLabel } else { $rawMsg.Replace("{action}", $ActionLabel) }
+            }
             Send-SafeBroadcast -Cfg $Cfg -Message $nowMsg
         }
     }
@@ -2649,7 +2707,7 @@ function Invoke-ProfileMaintenance {
             $script:IntentionalStopByProfile[$ProfileId] = $true
             $rLabel = if ($Auto.maintBackupBeforeRestart) { "Scheduled server maintenance restart (saving & backing up)" } else { "Scheduled server maintenance restart (saving world)" }
             try {
-                [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!")
+                [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!" -ActionKey "maintenance")
                 [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
@@ -2684,7 +2742,7 @@ function Invoke-ProfileMaintenance {
             return @{ ok = $true; message = "Scheduled maintenance restart started!" }
         }
         else {
-            [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Scheduled wild dino wipe" -NowLabel "Refreshing wild dinosaurs across the map...")
+            [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Scheduled wild dino wipe" -NowLabel "Refreshing wild dinosaurs across the map..." -ActionKey "dinoWipe")
             try {
                 [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DestroyWildDinos")
             }
@@ -2705,7 +2763,11 @@ function Invoke-Watchdog {
     $now = Get-Date
     $savedCtx = $script:CurrentProfileId
     $doHeavy = (($now - $script:LastWatchdogCheck).TotalSeconds -ge 60)
-    if ($doHeavy) { $script:LastWatchdogCheck = $now }
+    $isStartupRun = $false
+    if ($doHeavy) {
+        $script:LastWatchdogCheck = $now
+        $isStartupRun = (-not $script:StartupUpdateCheckDone)
+    }
 
     foreach ($profId in @(Get-LocalProfileIds -RootDir $RootDir)) {
         try {
@@ -2733,11 +2795,14 @@ function Invoke-Watchdog {
                     }
                     $script:WasRunningByProfile[$profId] = $false
                 }
-                if ($auto.autoCheckUpdatesHours -gt 0) {
-                    $needCheck = $true
-                    if (Test-Path $UpdateCachePath) {
-                        $ageHours = ($now - (Get-Item $UpdateCachePath).LastWriteTime).TotalHours
-                        if ($ageHours -lt $auto.autoCheckUpdatesHours) { $needCheck = $false }
+                if ($auto.autoCheckUpdatesEnabled -and $auto.autoCheckUpdatesHours -gt 0) {
+                    $needCheck = ($isStartupRun -and $auto.checkUpdatesOnStartup)
+                    if (-not $needCheck) {
+                        if (-not (Test-Path $UpdateCachePath)) { $needCheck = $true }
+                        else {
+                            $ageHours = ($now - (Get-Item $UpdateCachePath).LastWriteTime).TotalHours
+                            if ($ageHours -ge $auto.autoCheckUpdatesHours) { $needCheck = $true }
+                        }
                     }
                     if ($needCheck) {
                         try { [void](Invoke-UpdateCheck) } catch { }
@@ -2809,14 +2874,21 @@ function Invoke-Watchdog {
     }
     if ($savedCtx) { [void](Set-ActiveProfileContext -ProfileId $savedCtx) }
     if ($doHeavy) {
-        $needMgrCheck = $true
-        if (Test-Path -LiteralPath $ManagerUpdateCachePath) {
-            $ageMins = ($now - (Get-Item -LiteralPath $ManagerUpdateCachePath).LastWriteTime).TotalMinutes
-            if ($ageMins -lt 60) { $needMgrCheck = $false }
+        $mgrAuto = Read-AutoSettings
+        if ($mgrAuto.autoCheckUpdatesEnabled -and $mgrAuto.autoCheckUpdatesHours -gt 0) {
+            $needMgrCheck = ($isStartupRun -and $mgrAuto.checkUpdatesOnStartup)
+            if (-not $needMgrCheck) {
+                if (-not (Test-Path -LiteralPath $ManagerUpdateCachePath)) { $needMgrCheck = $true }
+                else {
+                    $ageHoursMgr = ($now - (Get-Item -LiteralPath $ManagerUpdateCachePath).LastWriteTime).TotalHours
+                    if ($ageHoursMgr -ge $mgrAuto.autoCheckUpdatesHours) { $needMgrCheck = $true }
+                }
+            }
+            if ($needMgrCheck) {
+                try { [void](Invoke-ManagerUpdateCheck) } catch { }
+            }
         }
-        if ($needMgrCheck) {
-            try { [void](Invoke-ManagerUpdateCheck) } catch { }
-        }
+        $script:StartupUpdateCheckDone = $true
     }
 }
 
@@ -3510,7 +3582,7 @@ function Get-OnboardingStatus {
             try {
                 $rconPort = [int]$cfg["RCON_PORT"]
                 $rconPass = $cfg["ADMIN_PASSWORD"]
-                $bdRes = Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Server shutting down (saving world)" -NowLabel "Server shutting down - saving world!"
+                $bdRes = Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Server shutting down (saving world)" -NowLabel "Server shutting down - saving world!" -ActionKey "stop"
                 [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "SaveWorld")
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
@@ -3538,7 +3610,7 @@ function Get-OnboardingStatus {
                     try {
                         $rp = [int]$cfg["RCON_PORT"]; $pw = $cfg["ADMIN_PASSWORD"]
                         $rLabel = if ($backupFirst) { "Server restarting (saving & backing up)" } else { "Server restarting (saving world)" }
-                        [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!")
+                        [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!" -ActionKey "restart")
                         [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
                         Start-Sleep -Seconds 2
                         try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
@@ -3720,12 +3792,34 @@ function Get-OnboardingStatus {
         if ($method -eq "POST" -and $path -eq "/api/automation") {
             $body = Read-RequestJson -Request $req
             $cur = Read-AutoSettings
-            $hours = if ($body.ContainsKey("autoCheckUpdatesHours")) { [int]$body["autoCheckUpdatesHours"] } else { $cur.autoCheckUpdatesHours }
+            $autoChkEn = if ($body.ContainsKey("autoCheckUpdatesEnabled")) { [bool]$body["autoCheckUpdatesEnabled"] } else { [bool]$cur.autoCheckUpdatesEnabled }
+            $chkStartup = if ($body.ContainsKey("checkUpdatesOnStartup")) { [bool]$body["checkUpdatesOnStartup"] } else { [bool]$cur.checkUpdatesOnStartup }
+            $hours = if ($body.ContainsKey("autoCheckUpdatesHours")) { [int]$body["autoCheckUpdatesHours"] } else { [int]$cur.autoCheckUpdatesHours }
+            if ($hours -eq 0 -and -not $body.ContainsKey("autoCheckUpdatesEnabled")) {
+                $autoChkEn = $false
+                $hours = 6
+            }
             $crash = if ($body.ContainsKey("crashAutoRestart")) { [bool]$body["crashAutoRestart"] } else { $cur.crashAutoRestart }
             $actBc = if ($body.ContainsKey("actionBroadcastEnabled")) { [bool]$body["actionBroadcastEnabled"] } else { $cur.actionBroadcastEnabled }
             $actDl = if ($body.ContainsKey("actionDelayEnabled")) { [bool]$body["actionDelayEnabled"] } else { $cur.actionDelayEnabled }
             $actSec = if ($body.ContainsKey("actionDelaySeconds")) { [int]$body["actionDelaySeconds"] } else { $cur.actionDelaySeconds }
             $actTpl = if ($body.ContainsKey("actionBroadcastTemplate")) { ([string]$body["actionBroadcastTemplate"]).Trim() } else { [string]$cur.actionBroadcastTemplate }
+            $defMsgs = Get-DefaultActionBroadcastMessages
+            $actMsgs = @{}
+            foreach ($mk in @("stop", "restart", "backup", "save", "dinoWipe", "maintenance")) {
+                $actMsgs[$mk] = if ($cur.actionBroadcastMessages -and $cur.actionBroadcastMessages.ContainsKey($mk)) { [string]$cur.actionBroadcastMessages[$mk] } else { [string]$defMsgs[$mk] }
+            }
+            if ($body.ContainsKey("actionBroadcastMessages") -and $null -ne $body["actionBroadcastMessages"]) {
+                $bm = $body["actionBroadcastMessages"]
+                foreach ($mk in @("stop", "restart", "backup", "save", "dinoWipe", "maintenance")) {
+                    $hasK = if ($bm -is [hashtable]) { $bm.ContainsKey($mk) } else { ($null -ne $bm.PSObject.Properties[$mk]) }
+                    if ($hasK) {
+                        $mv = if ($bm -is [hashtable]) { ([string]$bm[$mk]).Trim() } else { ([string]$bm.$mk).Trim() }
+                        if ($mv.Length -gt 160) { $mv = $mv.Substring(0, 160) }
+                        $actMsgs[$mk] = if ([string]::IsNullOrWhiteSpace($mv)) { [string]$defMsgs[$mk] } else { $mv }
+                    }
+                }
+            }
             $mEn = if ($body.ContainsKey("maintEnabled")) { [bool]$body["maintEnabled"] } else { $cur.maintEnabled }
             $mStart = if ($body.ContainsKey("maintWindowStart")) { ([string]$body["maintWindowStart"]).Trim() } else { [string]$cur.maintWindowStart }
             $mEnd = if ($body.ContainsKey("maintWindowEnd")) { ([string]$body["maintWindowEnd"]).Trim() } else { [string]$cur.maintWindowEnd }
@@ -3736,8 +3830,8 @@ function Get-OnboardingStatus {
             $mBackup = if ($body.ContainsKey("maintBackupBeforeRestart")) { [bool]$body["maintBackupBeforeRestart"] } else { $cur.maintBackupBeforeRestart }
             $mWipe = if ($body.ContainsKey("maintWildDinoWipe")) { [bool]$body["maintWildDinoWipe"] } else { $cur.maintWildDinoWipe }
 
-            if ($hours -lt 0 -or $hours -gt 168) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Update check interval must be 0-168 hours (0 = off)." } -StatusCode 400
+            if ($hours -lt 1 -or $hours -gt 168) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Update check interval must be 1-168 hours." } -StatusCode 400
                 continue
             }
             if ($actSec -lt 1 -or $actSec -gt 120) {
@@ -3759,12 +3853,15 @@ function Get-OnboardingStatus {
             if ($actTpl.Length -gt 160) { $actTpl = $actTpl.Substring(0, 160) }
             if ([string]::IsNullOrWhiteSpace($actTpl)) { $actTpl = "{action} in {delay}s!" }
             $s = @{
+                autoCheckUpdatesEnabled  = $autoChkEn
+                checkUpdatesOnStartup    = $chkStartup
                 autoCheckUpdatesHours    = $hours
                 crashAutoRestart         = $crash
                 actionBroadcastEnabled   = $actBc
                 actionDelayEnabled       = $actDl
                 actionDelaySeconds       = $actSec
                 actionBroadcastTemplate  = $actTpl
+                actionBroadcastMessages  = $actMsgs
                 maintEnabled             = $mEn
                 maintWindowStart         = $mStart
                 maintWindowEnd           = $mEnd
@@ -3866,10 +3963,10 @@ function Get-OnboardingStatus {
                 $ct = $cmd.Trim()
                 $autoNow = Read-AutoSettings
                 if ($ct -imatch '^SaveWorld\b') {
-                    [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Saving world" -NowLabel "Saving world...")
+                    [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Saving world" -NowLabel "Saving world..." -ActionKey "save")
                 }
                 if ($ct -imatch '^DestroyWildDinos\b') {
-                    [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Wiping & refreshing wild dinosaurs" -NowLabel "Refreshing wild dinosaurs across the map...")
+                    [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Wiping & refreshing wild dinosaurs" -NowLabel "Refreshing wild dinosaurs across the map..." -ActionKey "dinoWipe")
                 }
                 $output = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $ct)
                 if ($ct -imatch '^SaveWorld\b' -and $autoNow.actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World saved!" }
@@ -4182,7 +4279,7 @@ function Get-OnboardingStatus {
             $curId = $script:CurrentProfileId
             $isRunning = ($null -ne (Get-CurrentServerProc -ProfileId $curId))
             if ($isRunning) {
-                [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Creating world backup (brief lag possible)" -NowLabel "Creating world backup - brief lag possible...")
+                [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Creating world backup (brief lag possible)" -NowLabel "Creating world backup - brief lag possible..." -ActionKey "backup")
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
                         [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "SaveWorld")
