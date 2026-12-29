@@ -546,8 +546,8 @@
         <div class="card mb">
           <h3>Quick Admin Actions</h3>
           <div class="btn-row mb">
-            <button class="btn btn-primary" onclick="sendRcon('SaveWorld')">Save World</button>
-            <button class="btn btn-amber" onclick="confirmDestroyDinos()">Wipe Wild Dinos</button>
+            <button class="btn btn-primary" id="btnRconSave" onclick="runRconSave(this)">Save World</button>
+            <button class="btn btn-amber" id="btnRconWipe" onclick="confirmDestroyDinos(this)">Wipe Wild Dinos</button>
             <button class="btn" onclick="sendRcon('ListPlayers')">List Players</button>
             <button class="btn" onclick="sendRcon('GetChat')">Get Chat</button>
             <button class="btn" onclick="sendRcon('SetTimeOfDay 07:00:00')">Set Morning</button>
@@ -748,6 +748,7 @@
               </select>
             </div>
           </div>
+          <p class="muted" style="margin:-6px 0 12px; font-size:11.5px;">Tip: Set Start &amp; End to the same time (e.g. <code>04:00</code> &amp; <code>04:00</code>) to trigger immediately at that exact time.</p>
 
           <div class="toggle-grid mb">
             <label class="toggle-item"><span>Restart Server (refreshes RAM)</span><input type="checkbox" id="maintRestartServer" checked onchange="onMaintUiChange()"></label>
@@ -760,7 +761,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div class="muted" style="font-size:12px; flex:1;" id="maintStatusLine">Runs while Manager UI is open. Uses your Action Broadcast &amp; Delay settings from Players &rarr; RCON.</div>
             <div class="btn-row">
-              <button class="btn btn-sm" onclick="runMaintenanceNow()">Run Maintenance Now</button>
+              <button class="btn btn-sm" id="btnRunMaintNow" onclick="runMaintenanceNow(this)">Run Maintenance Now</button>
               <button class="btn btn-primary btn-sm" onclick="saveMaintenanceSettings()">Save Maintenance</button>
             </div>
           </div>
@@ -1202,7 +1203,7 @@
     <section class="page" id="tab-backups">
       <div class="page-header">
         <div><h2>Backups</h2><p>Local backups always work. Turn on Cloud Storage to add off-site sync and cross-PC restores.</p></div>
-        <div class="btn-row"><button class="btn" id="btnOpenLocalBackups" onclick="openBackupsFolder()">Open Local Folder</button><button class="btn btn-primary" onclick="createBackup()">Create Backup Now</button></div>
+        <div class="btn-row"><button class="btn" id="btnOpenLocalBackups" onclick="openBackupsFolder()">Open Local Folder</button><button class="btn btn-primary" id="btnCreateBackup" onclick="createBackup(this)">Create Backup Now</button></div>
       </div>
 
       <!-- CARD 1: CLOUD STORAGE (SINGLE ON/OFF TOGGLE) -->
@@ -1658,6 +1659,40 @@ const SCHEMA = window.ARK_SCHEMA || { launchFlags: [], launchUrlParams: [], iniF
 const asArr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);
 let currentMods = [];
 let knownMap = {};
+let lastServerRunningState = false;
+let actionDelayConfig = { enabled: true, seconds: 5 };
+
+async function runWithActionCountdown(btn, verb, shouldDelay, asyncFn) {
+  if (btn && btn.dataset.busy === '1') return;
+  const origText = btn ? btn.textContent : '';
+  let timer = null;
+  if (btn) {
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+    const useDelay = !!(shouldDelay && actionDelayConfig.enabled && actionDelayConfig.seconds > 0);
+    if (useDelay) {
+      let rem = Math.max(1, Math.round(actionDelayConfig.seconds));
+      btn.textContent = `${verb} in ${rem}s...`;
+      timer = setInterval(() => {
+        rem -= 1;
+        if (rem > 0) btn.textContent = `${verb} in ${rem}s...`;
+        else { btn.textContent = `${verb}...`; clearInterval(timer); timer = null; }
+      }, 1000);
+    } else {
+      btn.textContent = `${verb}...`;
+    }
+  }
+  try {
+    return await asyncFn();
+  } finally {
+    if (timer) clearInterval(timer);
+    if (btn) {
+      btn.textContent = origText;
+      delete btn.dataset.busy;
+      btn.disabled = false;
+    }
+  }
+}
 
 function toast(msg, kind = 'ok') {
   const el = document.createElement('div');
@@ -2547,11 +2582,16 @@ async function refreshStatus() {
     document.getElementById('statHostRam').textContent = `${h.ramFreeGB} GB`;
     document.getElementById('statDisk').textContent = `C: ${h.diskFreeGB} GB free`;
 
-    document.getElementById('btnStart').disabled = s.running;
-    document.getElementById('btnUpdate').disabled = s.running;
-    document.getElementById('btnStop').disabled = !s.running;
-    document.getElementById('btnRestart').disabled = !s.running;
-    document.getElementById('btnSaveWorld').disabled = (srvState !== 'online');
+    lastServerRunningState = !!s.running;
+    const setBtnDisabled = (id, dis) => {
+      const el = document.getElementById(id);
+      if (el && el.dataset.busy !== '1') el.disabled = dis;
+    };
+    setBtnDisabled('btnStart', s.running);
+    setBtnDisabled('btnUpdate', s.running);
+    setBtnDisabled('btnStop', !s.running);
+    setBtnDisabled('btnRestart', !s.running);
+    setBtnDisabled('btnSaveWorld', srvState !== 'online');
     if (!s.running) document.getElementById('btnForceStop').style.display = 'none';
 
     const qPort = c.queryPort || '27015';
@@ -2628,20 +2668,35 @@ document.getElementById('btnStart').onclick = async () => {
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   setTimeout(refreshStatus, 2500);
 };
-document.getElementById('btnSaveWorld').onclick = () => { sendRcon('SaveWorld'); setTimeout(loadSaveHistory, 2200); };
+document.getElementById('btnSaveWorld').onclick = async () => {
+  const btn = document.getElementById('btnSaveWorld');
+  await runWithActionCountdown(btn, 'Saving', lastServerRunningState, async () => {
+    await sendRcon('SaveWorld');
+    setTimeout(loadSaveHistory, 2200);
+  });
+  refreshStatus();
+};
 document.getElementById('btnStop').onclick = async () => {
+  const btn = document.getElementById('btnStop');
   toast('Saving world and shutting down via RCON...', 'warn');
-  const { data } = await api('/api/server/stop', 'POST', { force: false });
-  if (data.ok) { toast(data.message, 'ok'); document.getElementById('btnForceStop').style.display = 'none'; }
-  else { toast(data.error, 'err'); if (data.rconFailed) document.getElementById('btnForceStop').style.display = 'inline-block'; }
+  await runWithActionCountdown(btn, 'Stopping', lastServerRunningState, async () => {
+    const { data } = await api('/api/server/stop', 'POST', { force: false });
+    if (data.ok) { toast(data.message, 'ok'); document.getElementById('btnForceStop').style.display = 'none'; }
+    else { toast(data.error, 'err'); if (data.rconFailed) document.getElementById('btnForceStop').style.display = 'inline-block'; }
+  });
+  refreshStatus();
   setTimeout(refreshStatus, 2500);
 };
 document.getElementById('btnRestart').onclick = async () => {
   const bf = document.getElementById('restartBackupFirst').checked;
   if (!confirm(`Gracefully restart the server?${bf ? ' (Will SaveWorld + create a backup first.)' : ' (Will SaveWorld first.)'}`)) return;
+  const btn = document.getElementById('btnRestart');
   toast('Broadcasting restart & saving world...', 'warn');
-  const { data } = await api('/api/server/restart', 'POST', { backupFirst: bf });
-  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  await runWithActionCountdown(btn, 'Restarting', lastServerRunningState, async () => {
+    const { data } = await api('/api/server/restart', 'POST', { backupFirst: bf });
+    toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  });
+  refreshStatus();
   setTimeout(refreshStatus, 2500);
 };
 document.getElementById('btnForceStop').onclick = async () => {
@@ -2655,7 +2710,7 @@ document.getElementById('btnUpdate').onclick = async () => {
   const { data } = await api('/api/server/update', 'POST');
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
 };
-document.getElementById('btnDashBackup').onclick = () => createBackup();
+document.getElementById('btnDashBackup').onclick = () => createBackup(document.getElementById('btnDashBackup'));
 document.getElementById('btnShutdownUi').onclick = async () => {
   if (!confirm('Stop the Manager UI? Your ARK server will keep running untouched.')) return;
   await api('/api/manager/shutdown', 'POST');
@@ -2929,7 +2984,10 @@ function updateMaintSummaryUi(s, ms) {
     const acts = [];
     if (s.maintRestartServer !== false) acts.push('Restart');
     if (s.maintWildDinoWipe !== false) acts.push('Wild Dino Wipe');
-    if (sum) sum.textContent = `${freqTxt} ${s.maintWindowStart || '04:00'}-${s.maintWindowEnd || '06:00'} • ${acts.join(' + ') || 'No actions selected'}`;
+    const mStart = s.maintWindowStart || '04:00';
+    const mEnd = s.maintWindowEnd || '06:00';
+    const winTxt = (mStart === mEnd) ? `at ${mStart} (exact time)` : `${mStart}-${mEnd}`;
+    if (sum) sum.textContent = `${freqTxt} ${winTxt} • ${acts.join(' + ') || 'No actions selected'}`;
   }
   if (line) {
     const parts = [];
@@ -2966,11 +3024,13 @@ async function saveMaintenanceSettings() {
   toast(data.ok ? 'Saved scheduled maintenance settings!' : (data.error || 'Failed to save maintenance.'), data.ok ? 'ok' : 'err');
   if (data.ok) await loadAutomation();
 }
-async function runMaintenanceNow() {
+async function runMaintenanceNow(btn = null) {
   if (!confirm('Run maintenance now using the saved actions (Restart / Backup / Wild Dino Wipe)?\n\nUses your Action Broadcast & Delay settings from Players -> RCON.')) return;
   toast('Running maintenance...', 'warn');
-  const { data } = await api('/api/maintenance/run-now', 'POST', {});
-  toast(data.ok ? data.message : (data.error || 'Maintenance failed.'), data.ok ? 'ok' : 'err');
+  await runWithActionCountdown(btn, 'Running', lastServerRunningState, async () => {
+    const { data } = await api('/api/maintenance/run-now', 'POST', {});
+    toast(data.ok ? data.message : (data.error || 'Maintenance failed.'), data.ok ? 'ok' : 'err');
+  });
   loadAutomation();
   setTimeout(refreshStatus, 2500);
 }
@@ -2992,6 +3052,10 @@ async function loadAutomation() {
   if (bcEl) bcEl.checked = s.actionBroadcastEnabled !== false;
   if (dlEl) dlEl.checked = s.actionDelayEnabled !== false;
   if (secEl) secEl.value = s.actionDelaySeconds ?? 5;
+  actionDelayConfig = {
+    enabled: s.actionDelayEnabled !== false,
+    seconds: Number(s.actionDelaySeconds ?? 5) || 5
+  };
   const msgs = s.actionBroadcastMessages || {};
   Object.keys(DEFAULT_ACTION_MSGS).forEach(k => {
     const inp = document.getElementById('actMsg_' + k);
@@ -3034,7 +3098,10 @@ async function saveActionBroadcastSettings() {
   };
   const { data } = await api('/api/automation', 'POST', payload);
   toast(data.ok ? data.message : (data.error || 'Failed to save settings.'), data.ok ? 'ok' : 'err');
-  if (data.ok) onActionBroadcastUiChange();
+  if (data.ok) {
+    actionDelayConfig = { enabled: payload.actionDelayEnabled, seconds: payload.actionDelaySeconds };
+    onActionBroadcastUiChange();
+  }
 }
 async function saveAutomation() {
   const rawHrs = parseInt(document.getElementById('autoCheckHours').value, 10);
@@ -3369,7 +3436,13 @@ async function sendRcon(cmd) {
   }
   out.scrollTop = out.scrollHeight;
 }
-function confirmDestroyDinos() { if (confirm('Run DestroyWildDinos?')) sendRcon('DestroyWildDinos'); }
+async function runRconSave(btn = null) {
+  await runWithActionCountdown(btn, 'Saving', lastServerRunningState, () => sendRcon('SaveWorld'));
+}
+async function confirmDestroyDinos(btn = null) {
+  if (!confirm('Run DestroyWildDinos?')) return;
+  await runWithActionCountdown(btn, 'Wiping', lastServerRunningState, () => sendRcon('DestroyWildDinos'));
+}
 function sendBroadcast() { const i = document.getElementById('broadcastInput'); if (!i.value.trim()) return; sendRcon('Broadcast ' + i.value.trim()); i.value = ''; }
 function runCustomRcon() { const i = document.getElementById('rconInput'); if (!i.value.trim()) return; sendRcon(i.value.trim()); i.value = ''; }
 document.getElementById('rconInput').addEventListener('keydown', e => { if (e.key === 'Enter') runCustomRcon(); });
@@ -4489,16 +4562,18 @@ async function loadSaveHistory() {
     }).join('');
   } catch (e) { }
 }
-async function createBackup() {
+async function createBackup(btn = null) {
   toast('Creating backup zip...', 'warn');
-  const { data } = await api('/api/backups/create', 'POST');
-  if (data.ok) {
-    let msg = `${data.message} (${data.sizeMB} MB)`;
-    if (data.cloudUpload) {
-      msg += data.cloudUpload.ok ? ' + uploaded to cloud!' : (' | Cloud error: ' + data.cloudUpload.error);
-    }
-    toast(msg, data.cloudUpload && !data.cloudUpload.ok ? 'warn' : 'ok');
-  } else toast(data.error, 'err');
+  await runWithActionCountdown(btn, 'Backing up', lastServerRunningState, async () => {
+    const { data } = await api('/api/backups/create', 'POST');
+    if (data.ok) {
+      let msg = `${data.message} (${data.sizeMB} MB)`;
+      if (data.cloudUpload) {
+        msg += data.cloudUpload.ok ? ' + uploaded to cloud!' : (' | Cloud error: ' + data.cloudUpload.error);
+      }
+      toast(msg, data.cloudUpload && !data.cloudUpload.ok ? 'warn' : 'ok');
+    } else toast(data.error, 'err');
+  });
   loadUnifiedBackups(); loadSaveHistory();
 }
 async function deleteBackup(name) { if (!confirm('Delete backup ' + name + '?')) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
@@ -4538,7 +4613,7 @@ async function openBackupsFolder() { await api('/api/backups/open-folder', 'POST
 populateMapDropdown('cfgMapSelect', 'TheIsland');
 populateMapDropdown('welMapSelect', 'TheIsland');
 populateMapDropdown('npmMapSelect', 'Fjordur');
-refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
+refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat(); loadAutomation();
 setInterval(refreshStatus, 5000);
 setInterval(() => {
   if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'logs' && document.getElementById('autoRefreshLog').checked) loadLogs();

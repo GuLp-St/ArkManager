@@ -2658,18 +2658,22 @@ function Test-InMaintenanceWindow {
     $startMin = ([int]$Matches[1] * 60) + [int]$Matches[2]
     if ($EndHHmm -notmatch '^(\d{2}):(\d{2})$') { return @{ inWindow = $false; minsRemaining = 0 } }
     $endMin = ([int]$Matches[1] * 60) + [int]$Matches[2]
-    if ($startMin -eq $endMin) { return @{ inWindow = $false; minsRemaining = 0 } }
-
     $curMin = ($Now.Hour * 60) + $Now.Minute
+    if ($startMin -eq $endMin) {
+        $diff = ($curMin - $startMin + 1440) % 1440
+        $inWin = ($diff -lt 5)
+        return @{ inWindow = $inWin; minsRemaining = 0; exactTime = $true }
+    }
+
     if ($startMin -lt $endMin) {
         $inWin = ($curMin -ge $startMin -and $curMin -lt $endMin)
         $rem = if ($inWin) { $endMin - $curMin } else { 0 }
-        return @{ inWindow = $inWin; minsRemaining = $rem }
+        return @{ inWindow = $inWin; minsRemaining = $rem; exactTime = $false }
     }
     else {
         $inWin = ($curMin -ge $startMin -or $curMin -lt $endMin)
         $rem = if (-not $inWin) { 0 } elseif ($curMin -ge $startMin) { (1440 - $curMin) + $endMin } else { $endMin - $curMin }
-        return @{ inWindow = $inWin; minsRemaining = $rem }
+        return @{ inWindow = $inWin; minsRemaining = $rem; exactTime = $false }
     }
 }
 
@@ -2857,7 +2861,8 @@ function Invoke-Watchdog {
                         $prM = Get-OnlinePlayersViaRcon -Cfg $cfgM
                         $pCntM = if ($prM.rconOnline) { @($prM.players).Count } else { 0 }
                         if ($auto.maintDelayIfPlayers -and $pCntM -gt 0 -and -not ($auto.maintForceAtWindowEnd -and $win.minsRemaining -le 5)) {
-                            $script:MaintStatusTextByProfile[$profId] = "Delayed - waiting for $pCntM online player(s) to log off (window ends $($auto.maintWindowEnd))"
+                            $winEndNote = if ($win.exactTime) { "exact time $($auto.maintWindowStart)" } else { "window ends $($auto.maintWindowEnd)" }
+                            $script:MaintStatusTextByProfile[$profId] = "Delayed - waiting for $pCntM online player(s) to log off ($winEndNote)"
                         }
                         else {
                             Write-Host ("[WATCHDOG {0}] Running scheduled maintenance for '$profId'..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Cyan
@@ -3840,10 +3845,6 @@ function Get-OnboardingStatus {
             }
             if ($mStart -notmatch '^([01]\d|2[0-3]):[0-5]\d$' -or $mEnd -notmatch '^([01]\d|2[0-3]):[0-5]\d$') {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Maintenance window times must be valid HH:mm (24h)." } -StatusCode 400
-                continue
-            }
-            if ($mStart -eq $mEnd) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Window start and end times cannot be identical." } -StatusCode 400
                 continue
             }
             if ($mDays -lt 1 -or $mDays -gt 30) {
