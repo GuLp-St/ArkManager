@@ -689,6 +689,60 @@
         </div>
       </div>
 
+      <div class="card mb" id="maintenanceCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Scheduled Maintenance (Auto-Restart &amp; Wild Dino Wipe)</h3>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;" id="maintSummaryText">Off. Turn on to automatically refresh server RAM &amp; wild dinos during your lowest-activity window.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="maintBadge" class="badge offline"><span class="dot"></span>OFF</span>
+            <label class="switch-toggle" title="Enable or disable scheduled maintenance">
+              <input type="checkbox" id="maintEnabled" onchange="toggleMaintenanceQuick(this.checked)">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="maintSettingsBody" style="display:none; margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
+          <div class="grid grid-3 mb">
+            <div class="field" style="margin-bottom:0;">
+              <label>Window Start (Lowest Hour, 24h)</label>
+              <input id="maintWindowStart" type="time" value="04:00">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Window End (24h)</label>
+              <input id="maintWindowEnd" type="time" value="06:00">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Frequency</label>
+              <select id="maintIntervalDays">
+                <option value="1">Every Day</option>
+                <option value="2">Every 2 Days</option>
+                <option value="3">Every 3 Days</option>
+                <option value="7">Weekly (Every 7 Days)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="toggle-grid mb">
+            <label class="toggle-item"><span>Restart Server (refreshes RAM)</span><input type="checkbox" id="maintRestartServer" checked onchange="onMaintUiChange()"></label>
+            <label class="toggle-item" id="lblMaintBackup"><span>Backup Before Restart</span><input type="checkbox" id="maintBackupBeforeRestart" checked></label>
+            <label class="toggle-item"><span>Wild Dino Wipe (after restart, or standalone)</span><input type="checkbox" id="maintWildDinoWipe" checked></label>
+            <label class="toggle-item"><span>Delay if Players Are Online (re-checks every min)</span><input type="checkbox" id="maintDelayIfPlayers" checked onchange="onMaintUiChange()"></label>
+            <label class="toggle-item" id="lblMaintForceEnd"><span>Force at End of Window if Still Online</span><input type="checkbox" id="maintForceAtWindowEnd"></label>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div class="muted" style="font-size:12px; flex:1;" id="maintStatusLine">Runs while Manager UI is open. Uses your Action Broadcast &amp; Delay settings from Players &rarr; RCON.</div>
+            <div class="btn-row">
+              <button class="btn btn-sm" onclick="runMaintenanceNow()">Run Maintenance Now</button>
+              <button class="btn btn-primary btn-sm" onclick="saveMaintenanceSettings()">Save Maintenance</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <h3>Workshop Mods Update Status</h3>
         <div id="updFirstLaunchBanner" class="alert" style="display:none; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; margin-bottom:12px;">
@@ -2786,6 +2840,88 @@ function setActionDelayPreset(sec) {
   if (secEl) secEl.value = sec;
   onActionBroadcastUiChange();
 }
+function onMaintUiChange() {
+  const en = !!(document.getElementById('maintEnabled') || {}).checked;
+  const rs = !!(document.getElementById('maintRestartServer') || {}).checked;
+  const dl = !!(document.getElementById('maintDelayIfPlayers') || {}).checked;
+  const body = document.getElementById('maintSettingsBody');
+  const bk = document.getElementById('maintBackupBeforeRestart');
+  const bkLbl = document.getElementById('lblMaintBackup');
+  const fe = document.getElementById('maintForceAtWindowEnd');
+  const feLbl = document.getElementById('lblMaintForceEnd');
+  if (body) body.style.display = en ? 'block' : 'none';
+  if (bk) bk.disabled = !rs;
+  if (bkLbl) bkLbl.style.opacity = rs ? '1' : '0.55';
+  if (fe) fe.disabled = !dl;
+  if (feLbl) feLbl.style.opacity = dl ? '1' : '0.55';
+}
+function updateMaintSummaryUi(s, ms) {
+  const badge = document.getElementById('maintBadge');
+  const sum = document.getElementById('maintSummaryText');
+  const line = document.getElementById('maintStatusLine');
+  const stTxt = (ms && ms.stateText) ? ms.stateText : '';
+  const pendingWipe = !!(ms && ms.pendingWipe);
+  if (!s.maintEnabled) {
+    if (badge) { badge.className = 'badge offline'; badge.innerHTML = '<span class="dot"></span>OFF'; }
+    if (sum) sum.textContent = 'Off. Turn on to automatically refresh server RAM & wild dinos during your lowest-activity window.';
+  } else if (pendingWipe) {
+    if (badge) { badge.className = 'badge warn'; badge.innerHTML = '<span class="dot"></span>WIPING SOON'; }
+    if (sum) sum.textContent = stTxt || 'Waiting for server boot to run wild dino wipe...';
+  } else if (stTxt && stTxt.startsWith('Delayed')) {
+    if (badge) { badge.className = 'badge warn'; badge.innerHTML = '<span class="dot"></span>DELAYED'; }
+    if (sum) sum.textContent = stTxt;
+  } else {
+    if (badge) { badge.className = 'badge online'; badge.innerHTML = '<span class="dot"></span>SCHEDULED'; }
+    const freqTxt = (s.maintIntervalDays || 1) === 1 ? 'Daily' : `Every ${s.maintIntervalDays}d`;
+    const acts = [];
+    if (s.maintRestartServer !== false) acts.push('Restart');
+    if (s.maintWildDinoWipe !== false) acts.push('Wild Dino Wipe');
+    if (sum) sum.textContent = `${freqTxt} ${s.maintWindowStart || '04:00'}-${s.maintWindowEnd || '06:00'} • ${acts.join(' + ') || 'No actions selected'}`;
+  }
+  if (line) {
+    const parts = [];
+    if (s.maintLastRunAt) parts.push(`Last run: ${s.maintLastRunAt}`);
+    if (stTxt) parts.push(stTxt);
+    parts.push('Uses Action Broadcast & Delay from Players -> RCON.');
+    line.textContent = parts.join(' • ');
+  }
+}
+async function toggleMaintenanceQuick(enabled) {
+  const el = document.getElementById('maintEnabled');
+  if (el) el.disabled = true;
+  try {
+    const { data } = await api('/api/automation', 'POST', { maintEnabled: !!enabled });
+    toast(data.ok ? (enabled ? 'Scheduled Maintenance ON.' : 'Scheduled Maintenance OFF.') : (data.error || 'Failed to toggle maintenance.'), data.ok ? 'ok' : 'err');
+    await loadAutomation();
+  } finally {
+    if (el) el.disabled = false;
+  }
+}
+async function saveMaintenanceSettings() {
+  const payload = {
+    maintEnabled: !!(document.getElementById('maintEnabled') || {}).checked,
+    maintWindowStart: (document.getElementById('maintWindowStart') || {}).value || '04:00',
+    maintWindowEnd: (document.getElementById('maintWindowEnd') || {}).value || '06:00',
+    maintIntervalDays: parseInt((document.getElementById('maintIntervalDays') || {}).value, 10) || 1,
+    maintRestartServer: !!(document.getElementById('maintRestartServer') || {}).checked,
+    maintBackupBeforeRestart: !!(document.getElementById('maintBackupBeforeRestart') || {}).checked,
+    maintWildDinoWipe: !!(document.getElementById('maintWildDinoWipe') || {}).checked,
+    maintDelayIfPlayers: !!(document.getElementById('maintDelayIfPlayers') || {}).checked,
+    maintForceAtWindowEnd: !!(document.getElementById('maintForceAtWindowEnd') || {}).checked
+  };
+  const { data } = await api('/api/automation', 'POST', payload);
+  toast(data.ok ? 'Saved scheduled maintenance settings!' : (data.error || 'Failed to save maintenance.'), data.ok ? 'ok' : 'err');
+  if (data.ok) await loadAutomation();
+}
+async function runMaintenanceNow() {
+  if (!confirm('Run maintenance now using the saved actions (Restart / Backup / Wild Dino Wipe)?\n\nUses your Action Broadcast & Delay settings from Players -> RCON.')) return;
+  toast('Running maintenance...', 'warn');
+  const { data } = await api('/api/maintenance/run-now', 'POST', {});
+  toast(data.ok ? data.message : (data.error || 'Maintenance failed.'), data.ok ? 'ok' : 'err');
+  loadAutomation();
+  setTimeout(refreshStatus, 2500);
+}
+
 async function loadAutomation() {
   const { data } = await api('/api/automation');
   if (!data.ok) return;
@@ -2801,6 +2937,26 @@ async function loadAutomation() {
   if (secEl) secEl.value = s.actionDelaySeconds ?? 5;
   if (tplEl) tplEl.value = s.actionBroadcastTemplate || '{action} in {delay}s!';
   onActionBroadcastUiChange();
+  const mEn = document.getElementById('maintEnabled');
+  const mWs = document.getElementById('maintWindowStart');
+  const mWe = document.getElementById('maintWindowEnd');
+  const mId = document.getElementById('maintIntervalDays');
+  const mRs = document.getElementById('maintRestartServer');
+  const mBk = document.getElementById('maintBackupBeforeRestart');
+  const mWp = document.getElementById('maintWildDinoWipe');
+  const mDp = document.getElementById('maintDelayIfPlayers');
+  const mFe = document.getElementById('maintForceAtWindowEnd');
+  if (mEn) mEn.checked = !!s.maintEnabled;
+  if (mWs) mWs.value = s.maintWindowStart || '04:00';
+  if (mWe) mWe.value = s.maintWindowEnd || '06:00';
+  if (mId) mId.value = String(s.maintIntervalDays ?? 1);
+  if (mRs) mRs.checked = s.maintRestartServer !== false;
+  if (mBk) mBk.checked = s.maintBackupBeforeRestart !== false;
+  if (mWp) mWp.checked = s.maintWildDinoWipe !== false;
+  if (mDp) mDp.checked = s.maintDelayIfPlayers !== false;
+  if (mFe) mFe.checked = !!s.maintForceAtWindowEnd;
+  onMaintUiChange();
+  updateMaintSummaryUi(s, data.maintenanceStatus || {});
 }
 async function saveActionBroadcastSettings() {
   const rawSec = parseInt((document.getElementById('actDelaySeconds') || {}).value, 10);

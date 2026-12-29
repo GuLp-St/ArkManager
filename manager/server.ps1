@@ -265,6 +265,8 @@ $script:LastPortalSyncStatusByProfile = @{}
 $script:LastPortalSyncErrorByProfile = @{}
 $script:LastPlayerCountAtByProfile = @{}
 $script:CachedPlayerCountByProfile = @{}
+$script:PendingPostRestartWipeByProfile = @{}
+$script:MaintStatusTextByProfile = @{}
 $script:LastWatchdogCheck = (Get-Date).AddMinutes(-5)
 $script:CachedPublicIp = $null
 $script:CachedPublicIpAt = (Get-Date).AddHours(-2)
@@ -714,12 +716,22 @@ function Write-BackupSettings {
 
 function Read-AutoSettings {
     $defaults = @{
-        autoCheckUpdatesHours   = 6
-        crashAutoRestart        = $true
-        actionBroadcastEnabled  = $true
-        actionDelayEnabled      = $true
-        actionDelaySeconds      = 5
-        actionBroadcastTemplate = "{action} in {delay}s!"
+        autoCheckUpdatesHours    = 6
+        crashAutoRestart         = $true
+        actionBroadcastEnabled   = $true
+        actionDelayEnabled       = $true
+        actionDelaySeconds       = 5
+        actionBroadcastTemplate  = "{action} in {delay}s!"
+        maintEnabled             = $false
+        maintWindowStart         = "04:00"
+        maintWindowEnd           = "06:00"
+        maintIntervalDays        = 1
+        maintDelayIfPlayers      = $true
+        maintForceAtWindowEnd    = $false
+        maintRestartServer       = $true
+        maintBackupBeforeRestart = $true
+        maintWildDinoWipe        = $true
+        maintLastRunAt           = ""
     }
     if (-not (Test-Path $AutoSettingsPath)) { return $defaults }
     try {
@@ -738,6 +750,25 @@ function Read-AutoSettings {
         if ($null -ne $obj.PSObject.Properties["actionBroadcastTemplate"] -and -not [string]::IsNullOrWhiteSpace([string]$obj.actionBroadcastTemplate)) {
             $defaults.actionBroadcastTemplate = ([string]$obj.actionBroadcastTemplate).Trim()
         }
+        if ($null -ne $obj.PSObject.Properties["maintEnabled"]) { $defaults.maintEnabled = [bool]$obj.maintEnabled }
+        if ($null -ne $obj.PSObject.Properties["maintWindowStart"] -and ([string]$obj.maintWindowStart) -match '^([01]\d|2[0-3]):[0-5]\d$') {
+            $defaults.maintWindowStart = [string]$obj.maintWindowStart
+        }
+        if ($null -ne $obj.PSObject.Properties["maintWindowEnd"] -and ([string]$obj.maintWindowEnd) -match '^([01]\d|2[0-3]):[0-5]\d$') {
+            $defaults.maintWindowEnd = [string]$obj.maintWindowEnd
+        }
+        if ($null -ne $obj.PSObject.Properties["maintIntervalDays"]) {
+            $md = [int]$obj.maintIntervalDays
+            if ($md -lt 1) { $md = 1 }
+            if ($md -gt 30) { $md = 30 }
+            $defaults.maintIntervalDays = $md
+        }
+        if ($null -ne $obj.PSObject.Properties["maintDelayIfPlayers"]) { $defaults.maintDelayIfPlayers = [bool]$obj.maintDelayIfPlayers }
+        if ($null -ne $obj.PSObject.Properties["maintForceAtWindowEnd"]) { $defaults.maintForceAtWindowEnd = [bool]$obj.maintForceAtWindowEnd }
+        if ($null -ne $obj.PSObject.Properties["maintRestartServer"]) { $defaults.maintRestartServer = [bool]$obj.maintRestartServer }
+        if ($null -ne $obj.PSObject.Properties["maintBackupBeforeRestart"]) { $defaults.maintBackupBeforeRestart = [bool]$obj.maintBackupBeforeRestart }
+        if ($null -ne $obj.PSObject.Properties["maintWildDinoWipe"]) { $defaults.maintWildDinoWipe = [bool]$obj.maintWildDinoWipe }
+        if ($null -ne $obj.PSObject.Properties["maintLastRunAt"]) { $defaults.maintLastRunAt = [string]$obj.maintLastRunAt }
     }
     catch { }
     return $defaults
@@ -2559,6 +2590,117 @@ function Read-RequestJson {
     return $ht
 }
 
+function Test-InMaintenanceWindow {
+    param(
+        [datetime]$Now,
+        [string]$StartHHmm = "04:00",
+        [string]$EndHHmm = "06:00"
+    )
+    if ($StartHHmm -notmatch '^(\d{2}):(\d{2})$') { return @{ inWindow = $false; minsRemaining = 0 } }
+    $startMin = ([int]$Matches[1] * 60) + [int]$Matches[2]
+    if ($EndHHmm -notmatch '^(\d{2}):(\d{2})$') { return @{ inWindow = $false; minsRemaining = 0 } }
+    $endMin = ([int]$Matches[1] * 60) + [int]$Matches[2]
+    if ($startMin -eq $endMin) { return @{ inWindow = $false; minsRemaining = 0 } }
+
+    $curMin = ($Now.Hour * 60) + $Now.Minute
+    if ($startMin -lt $endMin) {
+        $inWin = ($curMin -ge $startMin -and $curMin -lt $endMin)
+        $rem = if ($inWin) { $endMin - $curMin } else { 0 }
+        return @{ inWindow = $inWin; minsRemaining = $rem }
+    }
+    else {
+        $inWin = ($curMin -ge $startMin -or $curMin -lt $endMin)
+        $rem = if (-not $inWin) { 0 } elseif ($curMin -ge $startMin) { (1440 - $curMin) + $endMin } else { $endMin - $curMin }
+        return @{ inWindow = $inWin; minsRemaining = $rem }
+    }
+}
+
+function Invoke-ProfileMaintenance {
+    param(
+        [string]$ProfileId,
+        [hashtable]$Auto,
+        [switch]$ForceImmediate
+    )
+    $savedCtx = $script:CurrentProfileId
+    try {
+        [void](Set-ActiveProfileContext -ProfileId $ProfileId)
+        $proc = Get-CurrentServerProc -ProfileId $ProfileId
+        if (-not $proc) {
+            return @{ ok = $false; error = "Server is offline." }
+        }
+        $cfg = Read-ConfigBat
+        if ($cfg["ENABLE_RCON"] -ine "true") {
+            return @{ ok = $false; error = "RCON must be enabled for scheduled maintenance." }
+        }
+        if (-not $Auto.maintRestartServer -and -not $Auto.maintWildDinoWipe) {
+            return @{ ok = $false; error = "Enable either Restart Server or Wild Dino Wipe first." }
+        }
+
+        $nowStr = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+        $autoSave = @{}
+        foreach ($k in @($Auto.Keys)) { $autoSave[$k] = $Auto[$k] }
+        $autoSave["maintLastRunAt"] = $nowStr
+        Write-AutoSettings -Settings $autoSave
+
+        $rp = [int]$cfg["RCON_PORT"]
+        $pw = $cfg["ADMIN_PASSWORD"]
+
+        if ($Auto.maintRestartServer) {
+            $script:IntentionalStopByProfile[$ProfileId] = $true
+            $rLabel = if ($Auto.maintBackupBeforeRestart) { "Scheduled server maintenance restart (saving & backing up)" } else { "Scheduled server maintenance restart (saving world)" }
+            try {
+                [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!")
+                [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
+                Start-Sleep -Seconds 2
+                try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
+            }
+            catch {
+                $script:IntentionalStopByProfile[$ProfileId] = $false
+                $script:MaintStatusTextByProfile[$ProfileId] = "Last run failed (RCON): " + $_.Exception.Message
+                return @{ ok = $false; error = $_.Exception.Message }
+            }
+            $waited = 0
+            while ($waited -lt 25 -and (Get-CurrentServerProc -ProfileId $ProfileId)) {
+                Start-Sleep -Seconds 1
+                $waited++
+            }
+            if (Get-CurrentServerProc -ProfileId $ProfileId) {
+                $script:MaintStatusTextByProfile[$ProfileId] = "Server did not exit in 25s during maintenance"
+                return @{ ok = $false; error = "Server did not exit within 25s." }
+            }
+            if ($Auto.maintBackupBeforeRestart -and (Test-Path $BackupScript)) {
+                $bs = Read-BackupSettings
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $ProfileId -RetentionPolicy $bs.retentionPolicy -KeepDays $bs.keepDays -KeepCount $bs.keepCount -NoRconSave | Out-Null
+            }
+            $script:IntentionalStopByProfile[$ProfileId] = $false
+            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $ProfileId) -WorkingDirectory $RootDir
+            $script:LastPortalSyncAttemptByProfile[$ProfileId] = (Get-Date).AddMinutes(-5)
+            if ($Auto.maintWildDinoWipe) {
+                $script:PendingPostRestartWipeByProfile[$ProfileId] = Get-Date
+                $script:MaintStatusTextByProfile[$ProfileId] = "Restarted - waiting for server boot to run wild dino wipe"
+                return @{ ok = $true; message = "Maintenance restart started! Wild dino wipe will run automatically once the server is online." }
+            }
+            $script:MaintStatusTextByProfile[$ProfileId] = "Last restart completed at " + (Get-Date -Format "HH:mm")
+            return @{ ok = $true; message = "Scheduled maintenance restart started!" }
+        }
+        else {
+            [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Scheduled wild dino wipe" -NowLabel "Refreshing wild dinosaurs across the map...")
+            try {
+                [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DestroyWildDinos")
+            }
+            catch {
+                $script:MaintStatusTextByProfile[$ProfileId] = "Wild dino wipe failed: " + $_.Exception.Message
+                return @{ ok = $false; error = $_.Exception.Message }
+            }
+            $script:MaintStatusTextByProfile[$ProfileId] = "Wild dino wipe completed at " + (Get-Date -Format "HH:mm")
+            return @{ ok = $true; message = "Scheduled wild dino wipe completed!" }
+        }
+    }
+    finally {
+        if ($savedCtx) { [void](Set-ActiveProfileContext -ProfileId $savedCtx) }
+    }
+}
+
 function Invoke-Watchdog {
     $now = Get-Date
     $savedCtx = $script:CurrentProfileId
@@ -2599,6 +2741,66 @@ function Invoke-Watchdog {
                     }
                     if ($needCheck) {
                         try { [void](Invoke-UpdateCheck) } catch { }
+                    }
+                }
+
+                # Check 1: Pending post-restart wild dino wipe
+                if ($script:PendingPostRestartWipeByProfile.ContainsKey($profId)) {
+                    $queuedAt = $script:PendingPostRestartWipeByProfile[$profId]
+                    if (($now - $queuedAt).TotalMinutes -gt 30) {
+                        $script:PendingPostRestartWipeByProfile.Remove($profId)
+                        $script:MaintStatusTextByProfile[$profId] = "Pending wild dino wipe timed out (30m)"
+                    }
+                    elseif ($proc) {
+                        $cfgW = Read-ConfigBat
+                        $qPortW = if ($cfgW["QUERY_PORT"] -match '^\d+$') { [int]$cfgW["QUERY_PORT"] } else { 27015 }
+                        $stW = Get-ServerReadinessState -ProfileId $profId -Proc $proc -QueryPort $qPortW
+                        $upSecW = 0
+                        try { $upSecW = ($now - $proc.StartTime).TotalSeconds } catch { }
+                        if ($stW -eq "online" -and $upSecW -ge 20 -and $cfgW["ENABLE_RCON"] -ieq "true") {
+                            try {
+                                [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgW["RCON_PORT"], $cfgW["ADMIN_PASSWORD"], "DestroyWildDinos")
+                                if ($auto.actionBroadcastEnabled) {
+                                    Send-SafeBroadcast -Cfg $cfgW -Message "Post-restart wild dino refresh complete!"
+                                }
+                                $script:PendingPostRestartWipeByProfile.Remove($profId)
+                                $script:MaintStatusTextByProfile[$profId] = "Restart + wild dino wipe completed at " + $now.ToString("HH:mm")
+                                Write-Host ("[WATCHDOG {0}] Profile '$profId' post-restart DestroyWildDinos completed." -f $now.ToString("HH:mm:ss")) -ForegroundColor Green
+                            }
+                            catch { }
+                        }
+                    }
+                }
+
+                # Check 2: Scheduled maintenance (lowest-hour window, player-aware delay)
+                if ($auto.maintEnabled -and $proc -and ($auto.maintRestartServer -or $auto.maintWildDinoWipe)) {
+                    $win = Test-InMaintenanceWindow -Now $now -StartHHmm $auto.maintWindowStart -EndHHmm $auto.maintWindowEnd
+                    $isDue = $true
+                    if (-not [string]::IsNullOrWhiteSpace([string]$auto.maintLastRunAt)) {
+                        try {
+                            $lastDt = [datetime]::Parse([string]$auto.maintLastRunAt)
+                            $daysSince = ($now.Date - $lastDt.Date).TotalDays
+                            $hoursSince = ($now - $lastDt).TotalHours
+                            if ($daysSince -lt $auto.maintIntervalDays -or $hoursSince -lt 12) {
+                                $isDue = $false
+                            }
+                        }
+                        catch { }
+                    }
+                    if ($win.inWindow -and $isDue) {
+                        $cfgM = Read-ConfigBat
+                        $prM = Get-OnlinePlayersViaRcon -Cfg $cfgM
+                        $pCntM = if ($prM.rconOnline) { @($prM.players).Count } else { 0 }
+                        if ($auto.maintDelayIfPlayers -and $pCntM -gt 0 -and -not ($auto.maintForceAtWindowEnd -and $win.minsRemaining -le 5)) {
+                            $script:MaintStatusTextByProfile[$profId] = "Delayed - waiting for $pCntM online player(s) to log off (window ends $($auto.maintWindowEnd))"
+                        }
+                        else {
+                            Write-Host ("[WATCHDOG {0}] Running scheduled maintenance for '$profId'..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Cyan
+                            try { [void](Invoke-ProfileMaintenance -ProfileId $profId -Auto $auto) } catch { }
+                        }
+                    }
+                    elseif (-not $win.inWindow -and ($script:MaintStatusTextByProfile[$profId] -like "Delayed*")) {
+                        $script:MaintStatusTextByProfile[$profId] = "Idle (window passed)"
                     }
                 }
             }
@@ -3504,7 +3706,15 @@ function Get-OnboardingStatus {
         }
 
         if ($method -eq "GET" -and $path -eq "/api/automation") {
-            Send-Json -Response $res -Data @{ ok = $true; settings = (Read-AutoSettings) }
+            $mTxt = if ($script:MaintStatusTextByProfile.ContainsKey($script:CurrentProfileId)) { [string]$script:MaintStatusTextByProfile[$script:CurrentProfileId] } else { "" }
+            Send-Json -Response $res -Data @{
+                ok                = $true
+                settings          = (Read-AutoSettings)
+                maintenanceStatus = @{
+                    stateText   = $mTxt
+                    pendingWipe = [bool]($script:PendingPostRestartWipeByProfile.ContainsKey($script:CurrentProfileId))
+                }
+            }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/automation") {
@@ -3516,6 +3726,16 @@ function Get-OnboardingStatus {
             $actDl = if ($body.ContainsKey("actionDelayEnabled")) { [bool]$body["actionDelayEnabled"] } else { $cur.actionDelayEnabled }
             $actSec = if ($body.ContainsKey("actionDelaySeconds")) { [int]$body["actionDelaySeconds"] } else { $cur.actionDelaySeconds }
             $actTpl = if ($body.ContainsKey("actionBroadcastTemplate")) { ([string]$body["actionBroadcastTemplate"]).Trim() } else { [string]$cur.actionBroadcastTemplate }
+            $mEn = if ($body.ContainsKey("maintEnabled")) { [bool]$body["maintEnabled"] } else { $cur.maintEnabled }
+            $mStart = if ($body.ContainsKey("maintWindowStart")) { ([string]$body["maintWindowStart"]).Trim() } else { [string]$cur.maintWindowStart }
+            $mEnd = if ($body.ContainsKey("maintWindowEnd")) { ([string]$body["maintWindowEnd"]).Trim() } else { [string]$cur.maintWindowEnd }
+            $mDays = if ($body.ContainsKey("maintIntervalDays")) { [int]$body["maintIntervalDays"] } else { [int]$cur.maintIntervalDays }
+            $mDelayP = if ($body.ContainsKey("maintDelayIfPlayers")) { [bool]$body["maintDelayIfPlayers"] } else { $cur.maintDelayIfPlayers }
+            $mForceE = if ($body.ContainsKey("maintForceAtWindowEnd")) { [bool]$body["maintForceAtWindowEnd"] } else { $cur.maintForceAtWindowEnd }
+            $mRestart = if ($body.ContainsKey("maintRestartServer")) { [bool]$body["maintRestartServer"] } else { $cur.maintRestartServer }
+            $mBackup = if ($body.ContainsKey("maintBackupBeforeRestart")) { [bool]$body["maintBackupBeforeRestart"] } else { $cur.maintBackupBeforeRestart }
+            $mWipe = if ($body.ContainsKey("maintWildDinoWipe")) { [bool]$body["maintWildDinoWipe"] } else { $cur.maintWildDinoWipe }
+
             if ($hours -lt 0 -or $hours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Update check interval must be 0-168 hours (0 = off)." } -StatusCode 400
                 continue
@@ -3524,18 +3744,45 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Delay must be between 1 and 120 seconds." } -StatusCode 400
                 continue
             }
+            if ($mStart -notmatch '^([01]\d|2[0-3]):[0-5]\d$' -or $mEnd -notmatch '^([01]\d|2[0-3]):[0-5]\d$') {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Maintenance window times must be valid HH:mm (24h)." } -StatusCode 400
+                continue
+            }
+            if ($mStart -eq $mEnd) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Window start and end times cannot be identical." } -StatusCode 400
+                continue
+            }
+            if ($mDays -lt 1 -or $mDays -gt 30) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Maintenance interval must be 1-30 days." } -StatusCode 400
+                continue
+            }
             if ($actTpl.Length -gt 160) { $actTpl = $actTpl.Substring(0, 160) }
             if ([string]::IsNullOrWhiteSpace($actTpl)) { $actTpl = "{action} in {delay}s!" }
             $s = @{
-                autoCheckUpdatesHours   = $hours
-                crashAutoRestart        = $crash
-                actionBroadcastEnabled  = $actBc
-                actionDelayEnabled      = $actDl
-                actionDelaySeconds      = $actSec
-                actionBroadcastTemplate = $actTpl
+                autoCheckUpdatesHours    = $hours
+                crashAutoRestart         = $crash
+                actionBroadcastEnabled   = $actBc
+                actionDelayEnabled       = $actDl
+                actionDelaySeconds       = $actSec
+                actionBroadcastTemplate  = $actTpl
+                maintEnabled             = $mEn
+                maintWindowStart         = $mStart
+                maintWindowEnd           = $mEnd
+                maintIntervalDays        = $mDays
+                maintDelayIfPlayers      = $mDelayP
+                maintForceAtWindowEnd    = $mForceE
+                maintRestartServer       = $mRestart
+                maintBackupBeforeRestart = $mBackup
+                maintWildDinoWipe        = $mWipe
+                maintLastRunAt           = [string]$cur.maintLastRunAt
             }
             Write-AutoSettings -Settings $s
             Send-Json -Response $res -Data @{ ok = $true; settings = $s; message = "Saved settings." }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/maintenance/run-now") {
+            $resMaint = Invoke-ProfileMaintenance -ProfileId $script:CurrentProfileId -Auto (Read-AutoSettings) -ForceImmediate
+            Send-Json -Response $res -Data $resMaint
             continue
         }
 
