@@ -107,7 +107,7 @@ public class ArkBackupRcon
         return true;
     }
 
-    public static void SendSaveWorld(string host, int port, string password)
+    public static void SendCommand(string host, int port, string password, string command)
     {
         TcpClient client = new TcpClient();
         try
@@ -125,12 +125,23 @@ public class ArkBackupRcon
                 if (!ReadPacket(stream, out id, out type)) return;
                 if (type == 0) { if (!ReadPacket(stream, out id, out type)) return; }
                 if (id == -1) return;
-                byte[] cmd = BuildPacket(2, 2, "SaveWorld");
+                byte[] cmd = BuildPacket(2, 2, command);
                 stream.Write(cmd, 0, cmd.Length);
                 ReadPacket(stream, out id, out type);
             }
         }
         finally { client.Close(); }
+    }
+
+    public static void SendSaveWorld(string host, int port, string password)
+    {
+        SendCommand(host, port, password, "SaveWorld");
+    }
+
+    public static void SendBroadcast(string host, int port, string password, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        SendCommand(host, port, password, "Broadcast " + message);
     }
 }
 '@
@@ -141,15 +152,62 @@ if ($OnlyIfRunning -and -not $serverProc) {
     exit 0
 }
 
+$autoBroadcastEnabled = $true
+$autoDelayEnabled = $true
+$autoDelaySeconds = 5
+$autoBroadcastTemplate = "{action} in {delay}s!"
+if (Test-Path -LiteralPath $p.AutoSettings) {
+    try {
+        $asRaw = ([System.IO.File]::ReadAllText($p.AutoSettings, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        $asObj = $asRaw | ConvertFrom-Json
+        if ($null -ne $asObj.PSObject.Properties["actionBroadcastEnabled"]) { $autoBroadcastEnabled = [bool]$asObj.actionBroadcastEnabled }
+        if ($null -ne $asObj.PSObject.Properties["actionDelayEnabled"]) { $autoDelayEnabled = [bool]$asObj.actionDelayEnabled }
+        if ($null -ne $asObj.PSObject.Properties["actionDelaySeconds"]) {
+            $ds = [int]$asObj.actionDelaySeconds
+            if ($ds -lt 1) { $ds = 1 }
+            if ($ds -gt 120) { $ds = 120 }
+            $autoDelaySeconds = $ds
+        }
+        if ($null -ne $asObj.PSObject.Properties["actionBroadcastTemplate"] -and -not [string]::IsNullOrWhiteSpace([string]$asObj.actionBroadcastTemplate)) {
+            $autoBroadcastTemplate = ([string]$asObj.actionBroadcastTemplate).Trim()
+        }
+    } catch { }
+}
+
 $rconNote = ""
+$rconReadyForPost = $false
+$rconPortVal = 0
+$rconPassVal = ""
 if ($serverProc -and -not $NoRconSave -and (Test-Path -LiteralPath $ConfigBat)) {
     try {
         $cfgMap = Read-ProfileConfigBatMap -ConfigBatPath $ConfigBat
         if ($cfgMap["ENABLE_RCON"] -ieq "true" -and $cfgMap["RCON_PORT"] -match '^\d+$') {
+            $rconPortVal = [int]$cfgMap["RCON_PORT"]
+            $rconPassVal = [string]$cfgMap["ADMIN_PASSWORD"]
             if (-not ("ArkBackupRcon" -as [type])) {
                 Add-Type -TypeDefinition $RconSource -Language CSharp
             }
-            [ArkBackupRcon]::SendSaveWorld("127.0.0.1", [int]$cfgMap["RCON_PORT"], [string]$cfgMap["ADMIN_PASSWORD"])
+            $rconReadyForPost = $true
+            $delaySec = if ($autoDelayEnabled) { $autoDelaySeconds } else { 0 }
+            $actLabel = "Creating scheduled world backup (brief lag possible)"
+            if ($autoBroadcastEnabled) {
+                $warnMsg = if ($delaySec -gt 0) {
+                    $autoBroadcastTemplate.Replace("{action}", $actLabel).Replace("{delay}", [string]$delaySec)
+                } else {
+                    "Creating scheduled world backup - brief lag possible..."
+                }
+                try { [ArkBackupRcon]::SendBroadcast("127.0.0.1", $rconPortVal, $rconPassVal, $warnMsg) } catch { }
+            }
+            if ($delaySec -gt 0) {
+                if ($autoBroadcastEnabled -and $delaySec -ge 15) {
+                    Start-Sleep -Seconds ($delaySec - 5)
+                    try { [ArkBackupRcon]::SendBroadcast("127.0.0.1", $rconPortVal, $rconPassVal, "$actLabel in 5s!") } catch { }
+                    Start-Sleep -Seconds 5
+                } else {
+                    Start-Sleep -Seconds $delaySec
+                }
+            }
+            [ArkBackupRcon]::SendSaveWorld("127.0.0.1", $rconPortVal, $rconPassVal)
             Start-Sleep -Seconds 2
             $rconNote = " (RCON SaveWorld sent)"
         }
@@ -203,6 +261,9 @@ try {
 
     $pruneNote = if ($pruned -gt 0) { " | pruned $pruned old" } else { "" }
     Write-BackupLog "Created $zipName ($sizeMB MB)$rconNote$pruneNote"
+    if ($rconReadyForPost -and $autoBroadcastEnabled) {
+        try { [ArkBackupRcon]::SendBroadcast("127.0.0.1", $rconPortVal, $rconPassVal, "Scheduled world backup complete!") } catch { }
+    }
 
     # Optional BYO Cloud Storage sync (per-profile backupMode: local | cloud | both; excludes 15-min ARK autosaves)
     $backupMode = if ($meta.backupMode -and @("local", "cloud", "both") -contains ([string]$meta.backupMode).ToLowerInvariant()) {

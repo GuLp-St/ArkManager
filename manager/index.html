@@ -543,7 +543,7 @@
 
       <!-- SUB-TAB 2: RCON -->
       <div class="p-panel" id="ppanel-rcon">
-        <div class="card">
+        <div class="card mb">
           <h3>Quick Admin Actions</h3>
           <div class="btn-row mb">
             <button class="btn btn-primary" onclick="sendRcon('SaveWorld')">Save World</button>
@@ -562,6 +562,52 @@
             <button class="btn btn-green" onclick="runCustomRcon()">Send</button>
           </div>
           <div class="console-box" id="rconOutput">RCON console ready. Output appears here...</div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;">Action Broadcast &amp; Delay</h3>
+              <p class="muted" style="margin:3px 0 0; font-size:12px;">Warn players in-game and wait before running Restart, Stop, Save, Backup, or Wild Dino Wipe.</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="saveActionBroadcastSettings()">Save Settings</button>
+          </div>
+          <div class="toggle-grid mb">
+            <label class="toggle-item" style="justify-content:space-between;">
+              <span>Broadcast Warnings In-Game</span>
+              <span class="switch-toggle">
+                <input type="checkbox" id="actBroadcastEnabled" checked onchange="onActionBroadcastUiChange()">
+                <span class="switch-slider"></span>
+              </span>
+            </label>
+            <label class="toggle-item" style="justify-content:space-between;">
+              <span>Countdown Delay Before Action</span>
+              <span class="switch-toggle">
+                <input type="checkbox" id="actDelayEnabled" checked onchange="onActionBroadcastUiChange()">
+                <span class="switch-slider"></span>
+              </span>
+            </label>
+          </div>
+          <div class="grid grid-2" id="actDelayControls">
+            <div class="field" id="actDelayWrap" style="margin-bottom:0;">
+              <label>Delay (seconds, 1&ndash;120)</label>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <input id="actDelaySeconds" type="number" min="1" max="120" value="5" style="width:95px;">
+                <div class="chip-list" style="margin-top:0;">
+                  <span class="chip" onclick="setActionDelayPreset(5)">5s</span>
+                  <span class="chip" onclick="setActionDelayPreset(15)">15s</span>
+                  <span class="chip" onclick="setActionDelayPreset(30)">30s</span>
+                  <span class="chip" onclick="setActionDelayPreset(60)">60s</span>
+                </div>
+              </div>
+              <span class="muted" style="font-size:11.5px; margin-top:4px;">When delay &ge; 15s and broadcast is on, sends an extra 5s heads-up.</span>
+            </div>
+            <div class="field" id="actTemplateWrap" style="margin-bottom:0;">
+              <label>Broadcast Message Template</label>
+              <input id="actBroadcastTemplate" value="{action} in {delay}s!" placeholder="{action} in {delay}s!">
+              <span class="muted" style="font-size:11.5px; margin-top:4px;">Placeholders: <code>{action}</code> and <code>{delay}</code></span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1558,11 +1604,13 @@ function switchPlayersSubTab(sub) {
   const btn = document.getElementById('btnPlayersRefresh');
   if (btn) btn.style.display = (sub === 'rcon') ? 'none' : 'inline-block';
   if (sub === 'players') loadPlayers();
+  if (sub === 'rcon') loadAutomation();
   if (sub === 'logs') loadLogs();
 }
 
 function refreshActivePlayersSubTab() {
   if (activePlayersSubTab === 'logs') return loadLogs();
+  if (activePlayersSubTab === 'rcon') return loadAutomation();
   if (activePlayersSubTab === 'players') return loadPlayers();
 }
 
@@ -2717,11 +2765,54 @@ async function checkUpdates(cached = false) {
     btn.disabled = false; btn.textContent = 'Check Updates Now';
   }
 }
+function onActionBroadcastUiChange() {
+  const bcEl = document.getElementById('actBroadcastEnabled');
+  const dlEl = document.getElementById('actDelayEnabled');
+  const secEl = document.getElementById('actDelaySeconds');
+  const tplEl = document.getElementById('actBroadcastTemplate');
+  const dWrap = document.getElementById('actDelayWrap');
+  const tWrap = document.getElementById('actTemplateWrap');
+  const bcOn = !!(bcEl && bcEl.checked);
+  const dlOn = !!(dlEl && dlEl.checked);
+  if (secEl) secEl.disabled = !dlOn;
+  if (dWrap) dWrap.style.opacity = dlOn ? '1' : '0.5';
+  if (tplEl) tplEl.disabled = !bcOn;
+  if (tWrap) tWrap.style.opacity = bcOn ? '1' : '0.5';
+}
+function setActionDelayPreset(sec) {
+  const dlEl = document.getElementById('actDelayEnabled');
+  const secEl = document.getElementById('actDelaySeconds');
+  if (dlEl) dlEl.checked = true;
+  if (secEl) secEl.value = sec;
+  onActionBroadcastUiChange();
+}
 async function loadAutomation() {
   const { data } = await api('/api/automation');
   if (!data.ok) return;
-  document.getElementById('autoCheckHours').value = data.settings.autoCheckUpdatesHours ?? 6;
-  document.getElementById('autoCrashRestart').checked = !!data.settings.crashAutoRestart;
+  const s = data.settings || {};
+  document.getElementById('autoCheckHours').value = s.autoCheckUpdatesHours ?? 6;
+  document.getElementById('autoCrashRestart').checked = !!s.crashAutoRestart;
+  const bcEl = document.getElementById('actBroadcastEnabled');
+  const dlEl = document.getElementById('actDelayEnabled');
+  const secEl = document.getElementById('actDelaySeconds');
+  const tplEl = document.getElementById('actBroadcastTemplate');
+  if (bcEl) bcEl.checked = s.actionBroadcastEnabled !== false;
+  if (dlEl) dlEl.checked = s.actionDelayEnabled !== false;
+  if (secEl) secEl.value = s.actionDelaySeconds ?? 5;
+  if (tplEl) tplEl.value = s.actionBroadcastTemplate || '{action} in {delay}s!';
+  onActionBroadcastUiChange();
+}
+async function saveActionBroadcastSettings() {
+  const rawSec = parseInt((document.getElementById('actDelaySeconds') || {}).value, 10);
+  const payload = {
+    actionBroadcastEnabled: !!(document.getElementById('actBroadcastEnabled') || {}).checked,
+    actionDelayEnabled: !!(document.getElementById('actDelayEnabled') || {}).checked,
+    actionDelaySeconds: Number.isFinite(rawSec) ? Math.min(120, Math.max(1, rawSec)) : 5,
+    actionBroadcastTemplate: ((document.getElementById('actBroadcastTemplate') || {}).value || '').trim() || '{action} in {delay}s!'
+  };
+  const { data } = await api('/api/automation', 'POST', payload);
+  toast(data.ok ? data.message : (data.error || 'Failed to save settings.'), data.ok ? 'ok' : 'err');
+  if (data.ok) onActionBroadcastUiChange();
 }
 async function saveAutomation() {
   const payload = {

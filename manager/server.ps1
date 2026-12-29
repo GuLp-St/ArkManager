@@ -713,13 +713,31 @@ function Write-BackupSettings {
 }
 
 function Read-AutoSettings {
-    $defaults = @{ autoCheckUpdatesHours = 6; crashAutoRestart = $true }
+    $defaults = @{
+        autoCheckUpdatesHours   = 6
+        crashAutoRestart        = $true
+        actionBroadcastEnabled  = $true
+        actionDelayEnabled      = $true
+        actionDelaySeconds      = 5
+        actionBroadcastTemplate = "{action} in {delay}s!"
+    }
     if (-not (Test-Path $AutoSettingsPath)) { return $defaults }
     try {
         $raw = ([System.IO.File]::ReadAllText($AutoSettingsPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.autoCheckUpdatesHours) { $defaults.autoCheckUpdatesHours = [int]$obj.autoCheckUpdatesHours }
         if ($null -ne $obj.crashAutoRestart) { $defaults.crashAutoRestart = [bool]$obj.crashAutoRestart }
+        if ($null -ne $obj.PSObject.Properties["actionBroadcastEnabled"]) { $defaults.actionBroadcastEnabled = [bool]$obj.actionBroadcastEnabled }
+        if ($null -ne $obj.PSObject.Properties["actionDelayEnabled"]) { $defaults.actionDelayEnabled = [bool]$obj.actionDelayEnabled }
+        if ($null -ne $obj.PSObject.Properties["actionDelaySeconds"]) {
+            $ds = [int]$obj.actionDelaySeconds
+            if ($ds -lt 1) { $ds = 1 }
+            if ($ds -gt 120) { $ds = 120 }
+            $defaults.actionDelaySeconds = $ds
+        }
+        if ($null -ne $obj.PSObject.Properties["actionBroadcastTemplate"] -and -not [string]::IsNullOrWhiteSpace([string]$obj.actionBroadcastTemplate)) {
+            $defaults.actionBroadcastTemplate = ([string]$obj.actionBroadcastTemplate).Trim()
+        }
     }
     catch { }
     return $defaults
@@ -1072,6 +1090,43 @@ function Send-SafeBroadcast {
         [void][ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], ("Broadcast " + $Message))
     }
     catch { }
+}
+
+function Invoke-ActionBroadcastAndDelay {
+    param(
+        [hashtable]$Cfg,
+        [string]$ActionLabel,
+        [string]$NowLabel = ""
+    )
+    $auto = Read-AutoSettings
+    $doBroadcast = [bool]$auto.actionBroadcastEnabled
+    $delaySec = if ($auto.actionDelayEnabled) { [int]$auto.actionDelaySeconds } else { 0 }
+    if ($delaySec -lt 0) { $delaySec = 0 }
+    if ($delaySec -gt 120) { $delaySec = 120 }
+
+    if ($doBroadcast) {
+        if ($delaySec -gt 0) {
+            $tpl = if ([string]::IsNullOrWhiteSpace($auto.actionBroadcastTemplate)) { "{action} in {delay}s!" } else { [string]$auto.actionBroadcastTemplate }
+            $msg = $tpl.Replace("{action}", $ActionLabel).Replace("{delay}", [string]$delaySec)
+            Send-SafeBroadcast -Cfg $Cfg -Message $msg
+        }
+        else {
+            $nowMsg = if ($NowLabel) { $NowLabel } else { "$ActionLabel now!" }
+            Send-SafeBroadcast -Cfg $Cfg -Message $nowMsg
+        }
+    }
+
+    if ($delaySec -gt 0) {
+        if ($doBroadcast -and $delaySec -ge 15) {
+            Start-Sleep -Seconds ($delaySec - 5)
+            Send-SafeBroadcast -Cfg $Cfg -Message "$ActionLabel in 5s!"
+            Start-Sleep -Seconds 5
+        }
+        else {
+            Start-Sleep -Seconds $delaySec
+        }
+    }
+    return @{ broadcast = $doBroadcast; delaySeconds = $delaySec }
 }
 
 function Poll-RconChat {
@@ -3253,13 +3308,13 @@ function Get-OnboardingStatus {
             try {
                 $rconPort = [int]$cfg["RCON_PORT"]
                 $rconPass = $cfg["ADMIN_PASSWORD"]
-                Send-SafeBroadcast -Cfg $cfg -Message "Server shutting down in 5 seconds - saving world!"
-                Start-Sleep -Seconds 5
+                $bdRes = Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Server shutting down (saving world)" -NowLabel "Server shutting down - saving world!"
                 [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "SaveWorld")
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
                 $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
-                Send-Json -Response $res -Data @{ ok = $true; message = "Broadcast sent, saved world, and sent DoExit via RCON for '$targetId'." }
+                $stopNote = if ($bdRes.broadcast -and $bdRes.delaySeconds -gt 0) { "Broadcast sent (waited $($bdRes.delaySeconds)s), saved world, and sent DoExit" } elseif ($bdRes.broadcast) { "Broadcast sent, saved world, and sent DoExit" } elseif ($bdRes.delaySeconds -gt 0) { "Waited $($bdRes.delaySeconds)s, saved world, and sent DoExit" } else { "Saved world and sent DoExit" }
+                Send-Json -Response $res -Data @{ ok = $true; message = "$stopNote via RCON for '$targetId'." }
             }
             catch {
                 Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = $_.Exception.Message }
@@ -3280,9 +3335,8 @@ function Get-OnboardingStatus {
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
                         $rp = [int]$cfg["RCON_PORT"]; $pw = $cfg["ADMIN_PASSWORD"]
-                        $rMsg = if ($backupFirst) { "Server restarting in 5 seconds - saving world and creating backup!" } else { "Server restarting in 5 seconds - saving world!" }
-                        Send-SafeBroadcast -Cfg $cfg -Message $rMsg
-                        Start-Sleep -Seconds 5
+                        $rLabel = if ($backupFirst) { "Server restarting (saving & backing up)" } else { "Server restarting (saving world)" }
+                        [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!")
                         [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
                         Start-Sleep -Seconds 2
                         try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
@@ -3455,15 +3509,33 @@ function Get-OnboardingStatus {
         }
         if ($method -eq "POST" -and $path -eq "/api/automation") {
             $body = Read-RequestJson -Request $req
-            $hours = if ($body.ContainsKey("autoCheckUpdatesHours")) { [int]$body["autoCheckUpdatesHours"] } else { 6 }
-            $crash = if ($body.ContainsKey("crashAutoRestart")) { [bool]$body["crashAutoRestart"] } else { $false }
+            $cur = Read-AutoSettings
+            $hours = if ($body.ContainsKey("autoCheckUpdatesHours")) { [int]$body["autoCheckUpdatesHours"] } else { $cur.autoCheckUpdatesHours }
+            $crash = if ($body.ContainsKey("crashAutoRestart")) { [bool]$body["crashAutoRestart"] } else { $cur.crashAutoRestart }
+            $actBc = if ($body.ContainsKey("actionBroadcastEnabled")) { [bool]$body["actionBroadcastEnabled"] } else { $cur.actionBroadcastEnabled }
+            $actDl = if ($body.ContainsKey("actionDelayEnabled")) { [bool]$body["actionDelayEnabled"] } else { $cur.actionDelayEnabled }
+            $actSec = if ($body.ContainsKey("actionDelaySeconds")) { [int]$body["actionDelaySeconds"] } else { $cur.actionDelaySeconds }
+            $actTpl = if ($body.ContainsKey("actionBroadcastTemplate")) { ([string]$body["actionBroadcastTemplate"]).Trim() } else { [string]$cur.actionBroadcastTemplate }
             if ($hours -lt 0 -or $hours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Update check interval must be 0-168 hours (0 = off)." } -StatusCode 400
                 continue
             }
-            $s = @{ autoCheckUpdatesHours = $hours; crashAutoRestart = $crash }
+            if ($actSec -lt 1 -or $actSec -gt 120) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Delay must be between 1 and 120 seconds." } -StatusCode 400
+                continue
+            }
+            if ($actTpl.Length -gt 160) { $actTpl = $actTpl.Substring(0, 160) }
+            if ([string]::IsNullOrWhiteSpace($actTpl)) { $actTpl = "{action} in {delay}s!" }
+            $s = @{
+                autoCheckUpdatesHours   = $hours
+                crashAutoRestart        = $crash
+                actionBroadcastEnabled  = $actBc
+                actionDelayEnabled      = $actDl
+                actionDelaySeconds      = $actSec
+                actionBroadcastTemplate = $actTpl
+            }
             Write-AutoSettings -Settings $s
-            Send-Json -Response $res -Data @{ ok = $true; settings = $s; message = "Saved automation settings." }
+            Send-Json -Response $res -Data @{ ok = $true; settings = $s; message = "Saved settings." }
             continue
         }
 
@@ -3545,10 +3617,15 @@ function Get-OnboardingStatus {
             }
             try {
                 $ct = $cmd.Trim()
-                if ($ct -imatch '^SaveWorld\b') { Send-SafeBroadcast -Cfg $cfg -Message "Saving world..." }
-                if ($ct -imatch '^DestroyWildDinos\b') { Send-SafeBroadcast -Cfg $cfg -Message "Refreshing wild dinosaurs across the map..." }
+                $autoNow = Read-AutoSettings
+                if ($ct -imatch '^SaveWorld\b') {
+                    [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Saving world" -NowLabel "Saving world...")
+                }
+                if ($ct -imatch '^DestroyWildDinos\b') {
+                    [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Wiping & refreshing wild dinosaurs" -NowLabel "Refreshing wild dinosaurs across the map...")
+                }
                 $output = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $ct)
-                if ($ct -imatch '^SaveWorld\b') { Send-SafeBroadcast -Cfg $cfg -Message "World saved!" }
+                if ($ct -imatch '^SaveWorld\b' -and $autoNow.actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World saved!" }
                 Send-Json -Response $res -Data @{ ok = $true; output = $output }
             }
             catch {
@@ -3858,7 +3935,7 @@ function Get-OnboardingStatus {
             $curId = $script:CurrentProfileId
             $isRunning = ($null -ne (Get-CurrentServerProc -ProfileId $curId))
             if ($isRunning) {
-                Send-SafeBroadcast -Cfg $cfg -Message "Creating world backup - brief lag possible..."
+                [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Creating world backup (brief lag possible)" -NowLabel "Creating world backup - brief lag possible...")
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
                         [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "SaveWorld")
@@ -3939,7 +4016,7 @@ function Get-OnboardingStatus {
                         }
                     } catch { }
                 }
-                if ($isRunning) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
+                if ($isRunning -and (Read-AutoSettings).actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
                 $msg = if ($localRemoved) {
                     "Uploaded cloud-only backup $zipName (local copy removed)"
                 }
