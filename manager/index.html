@@ -3853,9 +3853,33 @@ async function refreshCloudProfilesList() {
       <td class="muted" style="font-size:12px;">${escHtml(upd)}</td>
       <td><div class="btn-row">
         <button class="btn btn-sm ${p.isLocal ? '' : 'btn-primary'}" onclick="openClonePanel('${escAttr(p.profileId)}')">${p.isLocal ? 'Pull / Restore' : 'Download to PC'}</button>
+        <button class="btn btn-sm btn-red" onclick="deleteCloudProfile('${escAttr(p.profileId)}')">Delete</button>
       </div></td>
     </tr>`;
   }).join('');
+}
+
+async function deleteCloudProfile(profileId) {
+  if (!profileId) return;
+  if (!confirm(`Permanently delete cloud profile '${profileId}' and ALL its cloud backups from cloud storage?\n\nLocal profile files on this PC will NOT be deleted.`)) return;
+  showTransferLoading('Deleting Cloud Profile...', `Removing '${profileId}' and its cloud backups...`);
+  try {
+    const { data } = await api('/api/cloud/profiles/delete', 'POST', { profileId });
+    if (data.ok) {
+      if (cloneTargetProfileId === profileId) {
+        cloneTargetProfileId = null;
+        document.getElementById('clonePanel').style.display = 'none';
+      }
+      toast(data.message, 'ok');
+      await refreshCloudProfilesList();
+      loadUnifiedBackups();
+      refreshStatus();
+    } else {
+      toast(data.error || 'Failed to delete cloud profile.', 'err');
+    }
+  } finally {
+    hideTransferLoading();
+  }
 }
 
 async function syncActiveProfileToCloud() {

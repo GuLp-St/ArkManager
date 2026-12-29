@@ -1547,6 +1547,57 @@ function Remove-CloudProfileBackupZip {
     return @{ ok = $true; message = "Deleted $ZipName from cloud profile '$pidClean'." }
 }
 
+function Remove-CloudProfile {
+    param([hashtable]$Config, [string]$ProfileId)
+    Assert-CloudConfigReady -Config $Config
+    $pidClean = Sanitize-CloudSlug -Value $ProfileId -Fallback ""
+    if (-not $pidClean) { throw "Profile ID is required." }
+
+    $prefix = ([string]$Config.basePrefix).Trim().Trim('/')
+    $prefixLead = if ($prefix) { $prefix + "/" } else { "" }
+    $items = @(Invoke-CloudListRaw -Config $Config -SubPrefix "profiles/$pidClean/")
+    $deletedKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $deletedCount = 0
+
+    foreach ($it in $items) {
+        $rawKey = ([string]$it.Key).TrimStart('/')
+        if (-not $rawKey -or $rawKey.EndsWith('/')) { continue }
+        $subKey = if ($prefixLead -and $rawKey.StartsWith($prefixLead, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $rawKey.Substring($prefixLead.Length)
+        } else {
+            $rawKey
+        }
+        if (-not $subKey -or $deletedKeys.Contains($subKey)) { continue }
+        try {
+            Invoke-CloudDeleteRaw -Config $Config -SubKey $subKey
+            [void]$deletedKeys.Add($subKey)
+            $deletedCount++
+        } catch { }
+    }
+
+    foreach ($knownKey in @("profiles/$pidClean/profile.json", "profiles/$pidClean/profile-bundle.zip")) {
+        if (-not $deletedKeys.Contains($knownKey)) {
+            try {
+                Invoke-CloudDeleteRaw -Config $Config -SubKey $knownKey
+                $deletedCount++
+            } catch { }
+        }
+    }
+
+    if ($Config.protocol -eq "webdav") {
+        foreach ($dirKey in @("profiles/$pidClean/backups/", "profiles/$pidClean/")) {
+            try { Invoke-CloudDeleteRaw -Config $Config -SubKey $dirKey } catch { }
+        }
+    }
+
+    return @{
+        ok               = $true
+        deletedProfileId = $pidClean
+        deletedObjects   = $deletedCount
+        message          = "Deleted cloud profile '$pidClean' ($deletedCount file(s) removed). Local files were untouched."
+    }
+}
+
 function Invoke-DownloadCloudProfile {
     param(
         [string]$RootDir,

@@ -3994,6 +3994,17 @@ function Get-OnboardingStatus {
             Send-Json -Response $res -Data (Sync-CloudProfileBundle -RootDir $RootDir -Config $cc -ProfileId $targetId)
             continue
         }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/profiles/delete") {
+            $body = Read-RequestJson -Request $req
+            $profId = Sanitize-ProfileId -Value ([string]$body["profileId"]) -Fallback ""
+            if (-not $profId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile ID is required." } -StatusCode 400
+                continue
+            }
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            Send-Json -Response $res -Data (Remove-CloudProfile -Config $cc -ProfileId $profId)
+            continue
+        }
         if ($method -eq "POST" -and $path -eq "/api/cloud/download-profile") {
             $body = Read-RequestJson -Request $req
             $profId = Sanitize-ProfileId -Value ([string]$body["profileId"]) -Fallback ""

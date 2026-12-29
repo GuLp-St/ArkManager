@@ -321,6 +321,30 @@ function Remove-ProfileInstanceSafe {
     }
 }
 
+function Sync-HardlinkOrCopyFile {
+    param([System.IO.FileInfo]$SrcFile, [string]$DstPath)
+    $parent = Split-Path -Parent $DstPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    $needsLink = $true
+    if (Test-Path -LiteralPath $DstPath) {
+        $di = Get-Item -LiteralPath $DstPath -Force
+        if ($di.Length -eq $SrcFile.Length -and $di.LastWriteTimeUtc -eq $SrcFile.LastWriteTimeUtc) {
+            $needsLink = $false
+        } else {
+            Remove-Item -LiteralPath $DstPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($needsLink) {
+        try {
+            New-Item -ItemType HardLink -Path $DstPath -Target $SrcFile.FullName -ErrorAction Stop | Out-Null
+        } catch {
+            Copy-Item -LiteralPath $SrcFile.FullName -Destination $DstPath -Force
+        }
+    }
+}
+
 function Sync-ProfileInstance {
     param([string]$RootDir, [string]$ProfileId)
     $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
@@ -336,44 +360,63 @@ function Sync-ProfileInstance {
         return @{ ok = $true; linked = $false; note = "Shared server/ folder not populated yet." }
     }
 
-    $sharedEngine  = Join-Path $sharedServer "Engine"
-    $sharedContent = Join-Path $sharedServer "ShooterGame\Content"
-    $sharedBin     = Join-Path $sharedServer "ShooterGame\Binaries\Win64"
-    $sharedConfig  = Join-Path $sharedServer "ShooterGame\Config"
-
-    if (Test-Path -LiteralPath $sharedEngine) {
-        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir "Engine") -TargetPath $sharedEngine)
-    }
-    if (Test-Path -LiteralPath $sharedContent) {
-        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir "ShooterGame\Content") -TargetPath $sharedContent)
-    }
-    if (Test-Path -LiteralPath $sharedConfig) {
-        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir "ShooterGame\Config") -TargetPath $sharedConfig)
-    }
-
-    $excludedFiles = @("banlist.txt", "playersexclusivejoinlist.txt", "allowedcheateraccountids.txt")
     $hardlinkCount = 0
+
+    # 1. Top-level items inside server\ (Engine, steamapps, etc. - keep ShooterGame separate)
+    foreach ($item in @(Get-ChildItem -LiteralPath $sharedServer -Force -ErrorAction SilentlyContinue)) {
+        if ($item.PSIsContainer) {
+            if ($item.Name -ieq "ShooterGame") { continue }
+            [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.InstanceDir $item.Name) -TargetPath $item.FullName)
+        } else {
+            Sync-HardlinkOrCopyFile -SrcFile $item -DstPath (Join-Path $p.InstanceDir $item.Name)
+            $hardlinkCount++
+        }
+    }
+
+    # 2. Items inside server\ShooterGame\ (ShooterGame.uproject, AssetRegistry.bin, Content, Config, SeekFreeContent, Plugins, etc.)
+    $sharedGameDir = Join-Path $sharedServer "ShooterGame"
+    $instGameDir = Join-Path $p.InstanceDir "ShooterGame"
+    if (Test-Path -LiteralPath $sharedGameDir) {
+        if (-not (Test-Path -LiteralPath $instGameDir)) {
+            New-Item -ItemType Directory -Force -Path $instGameDir | Out-Null
+        }
+        foreach ($item in @(Get-ChildItem -LiteralPath $sharedGameDir -Force -ErrorAction SilentlyContinue)) {
+            if ($item.PSIsContainer) {
+                if ($item.Name -ieq "Binaries" -or $item.Name -ieq "Saved") { continue }
+                [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $instGameDir $item.Name) -TargetPath $item.FullName)
+            } else {
+                Sync-HardlinkOrCopyFile -SrcFile $item -DstPath (Join-Path $instGameDir $item.Name)
+                $hardlinkCount++
+            }
+        }
+    }
+
+    # 3. Items inside server\ShooterGame\Binaries\ (ThirdParty, etc. - keep Win64 separate for per-profile lists)
+    $sharedBinariesRoot = Join-Path $sharedServer "ShooterGame\Binaries"
+    $instBinariesRoot = Join-Path $p.InstanceDir "ShooterGame\Binaries"
+    if (Test-Path -LiteralPath $sharedBinariesRoot) {
+        if (-not (Test-Path -LiteralPath $instBinariesRoot)) {
+            New-Item -ItemType Directory -Force -Path $instBinariesRoot | Out-Null
+        }
+        foreach ($item in @(Get-ChildItem -LiteralPath $sharedBinariesRoot -Force -ErrorAction SilentlyContinue)) {
+            if ($item.PSIsContainer) {
+                if ($item.Name -ieq "Win64") { continue }
+                [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $instBinariesRoot $item.Name) -TargetPath $item.FullName)
+            } else {
+                Sync-HardlinkOrCopyFile -SrcFile $item -DstPath (Join-Path $instBinariesRoot $item.Name)
+                $hardlinkCount++
+            }
+        }
+    }
+
+    # 4. Files & subdirectories inside server\ShooterGame\Binaries\Win64\ (skip per-profile ban/whitelist/admin lists & logs)
+    $sharedBin = Join-Path $sharedServer "ShooterGame\Binaries\Win64"
+    $excludedFiles = @("banlist.txt", "playersexclusivejoinlist.txt", "allowedcheateraccountids.txt")
     if (Test-Path -LiteralPath $sharedBin) {
         foreach ($f in @(Get-ChildItem -LiteralPath $sharedBin -File -Force -ErrorAction SilentlyContinue)) {
             $fl = $f.Name.ToLowerInvariant()
             if ($excludedFiles -contains $fl -or $fl.EndsWith(".log")) { continue }
-            $dst = Join-Path $p.BinDir $f.Name
-            $needsLink = $true
-            if (Test-Path -LiteralPath $dst) {
-                $di = Get-Item -LiteralPath $dst -Force
-                if ($di.Length -eq $f.Length -and $di.LastWriteTimeUtc -eq $f.LastWriteTimeUtc) {
-                    $needsLink = $false
-                } else {
-                    Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
-                }
-            }
-            if ($needsLink) {
-                try {
-                    New-Item -ItemType HardLink -Path $dst -Target $f.FullName -ErrorAction Stop | Out-Null
-                } catch {
-                    Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
-                }
-            }
+            Sync-HardlinkOrCopyFile -SrcFile $f -DstPath (Join-Path $p.BinDir $f.Name)
             $hardlinkCount++
         }
         # Link subdirectories inside Binaries\Win64 (e.g. BattlEye)
