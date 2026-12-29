@@ -1962,6 +1962,50 @@ function Get-AllVpnAdapters {
 }
 
 $script:SteamMasterCache = @{}
+$script:SteamMasterLastCallByIp = @{}
+
+function Test-A2SInfoQuery {
+    param(
+        [string]$Ip,
+        [int]$Port,
+        [int]$TimeoutMs = 2000
+    )
+    if ([string]::IsNullOrWhiteSpace($Ip) -or $Port -le 0) {
+        return @{ ok = $false; addr = "" }
+    }
+    $udp = $null
+    try {
+        $udp = New-Object System.Net.Sockets.UdpClient
+        $udp.Client.ReceiveTimeout = $TimeoutMs
+        $udp.Client.SendTimeout = $TimeoutMs
+        $basePayload = [byte[]](0xFF, 0xFF, 0xFF, 0xFF, 0x54) + [System.Text.Encoding]::ASCII.GetBytes("Source Engine Query") + [byte[]](0x00)
+        [void]$udp.Send($basePayload, $basePayload.Length, $Ip, $Port)
+        $ep = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)
+        $resp = $udp.Receive([ref]$ep)
+        if ($resp -and $resp.Length -ge 5 -and $resp[0] -eq 0xFF -and $resp[1] -eq 0xFF -and $resp[2] -eq 0xFF -and $resp[3] -eq 0xFF) {
+            if ($resp[4] -eq 0x41 -and $resp.Length -ge 9) {
+                $chalPayload = $basePayload + [byte[]]@($resp[5], $resp[6], $resp[7], $resp[8])
+                [void]$udp.Send($chalPayload, $chalPayload.Length, $Ip, $Port)
+                try {
+                    $resp2 = $udp.Receive([ref]$ep)
+                    if ($resp2 -and $resp2.Length -ge 5 -and $resp2[4] -eq 0x49) {
+                        return @{ ok = $true; addr = "${Ip}:${Port}" }
+                    }
+                }
+                catch { }
+                return @{ ok = $true; addr = "${Ip}:${Port}" }
+            }
+            if ($resp[4] -eq 0x49 -or $resp[4] -eq 0x41) {
+                return @{ ok = $true; addr = "${Ip}:${Port}" }
+            }
+        }
+    }
+    catch { }
+    finally {
+        if ($null -ne $udp) { try { $udp.Close(); $udp.Dispose() } catch { } }
+    }
+    return @{ ok = $false; addr = "" }
+}
 
 function Test-SteamMasterReachable {
     param(
@@ -1971,20 +2015,47 @@ function Test-SteamMasterReachable {
         [switch]$ForceFresh
     )
     if ([string]::IsNullOrWhiteSpace($PublicIp)) {
-        return @{ reachable = $false; matchedAddr = ""; serverCount = 0; error = "No public IP" }
+        return @{ reachable = $false; matchedAddr = ""; serverCount = 0; via = ""; rateLimited = $false; error = "No public IP" }
     }
     $key = "$PublicIp|$QueryPort|$GamePort"
     $now = Get-Date
-    if (-not $ForceFresh -and $script:SteamMasterCache.ContainsKey($key)) {
+    if ($script:SteamMasterCache.ContainsKey($key)) {
         $entry = $script:SteamMasterCache[$key]
-        if (($now - $entry.at).TotalSeconds -lt 30) {
+        $age = ($now - $entry.at).TotalSeconds
+        if ((-not $ForceFresh -and $age -lt 75) -or ([bool]$entry.result.reachable -and $age -lt 65)) {
             return $entry.result
         }
     }
-    $result = @{ reachable = $false; matchedAddr = ""; serverCount = 0; error = $null }
+
+    # Try direct UDP A2S_INFO first (instant, zero rate limits)
+    $a2s = Test-A2SInfoQuery -Ip $PublicIp -Port $QueryPort -TimeoutMs 2000
+    if ($a2s.ok) {
+        $a2sRes = @{ reachable = $true; matchedAddr = $a2s.addr; serverCount = 1; via = "a2s"; rateLimited = $false; error = $null }
+        $script:SteamMasterCache[$key] = @{ at = $now; result = $a2sRes }
+        return $a2sRes
+    }
+
+    # Respect Steam Master API's 1-request-per-minute per-IP limit
+    if ($script:SteamMasterLastCallByIp.ContainsKey($PublicIp)) {
+        $sinceLast = ($now - $script:SteamMasterLastCallByIp[$PublicIp]).TotalSeconds
+        if ($sinceLast -lt 65) {
+            if ($script:SteamMasterCache.ContainsKey($key)) {
+                return $script:SteamMasterCache[$key].result
+            }
+            return @{ reachable = $false; matchedAddr = ""; serverCount = 0; via = "steam"; rateLimited = $true; error = "Steam Master API allows 1 check per minute - wait a moment and click Re-Verify" }
+        }
+    }
+
+    $result = @{ reachable = $false; matchedAddr = ""; serverCount = 0; via = "steam"; rateLimited = $false; error = $null }
     try {
+        $script:SteamMasterLastCallByIp[$PublicIp] = $now
         $url = "https://api.steampowered.com/ISteamApps/GetServersAtAddress/v1/?addr=" + [System.Uri]::EscapeDataString($PublicIp)
         $resp = Invoke-RestMethod -Uri $url -TimeoutSec 5
+        if ($resp -and $resp.response -and ($null -ne $resp.response.PSObject.Properties["success"]) -and ($resp.response.success -eq $false)) {
+            $result.rateLimited = $true
+            $result.error = if ($resp.response.message) { [string]$resp.response.message } else { "Steam Master API rate-limited (1/min)" }
+            return $result
+        }
         $servers = @()
         if ($resp -and $resp.response -and $resp.response.servers) {
             $servers = @($resp.response.servers)
@@ -2156,18 +2227,26 @@ function Get-NetworkDiagnostics {
         }
         else {
             $sm = Test-SteamMasterReachable -PublicIp $extCheckIp -QueryPort $qPort -GamePort $gPort -ForceFresh:$ForceFresh
-            if ($sm.error) {
+            if ($sm.reachable) {
+                $okDetail = if ($sm.via -eq "a2s") { "OPEN & VERIFIED (Direct UDP query OK at $($sm.matchedAddr))" } else { "OPEN & VERIFIED (Visible on Steam at $($sm.matchedAddr))" }
+                $checks.Add(@{
+                        label  = "External Port Forward Test (Steam Master)"
+                        status = "ok"
+                        detail = $okDetail
+                    })
+            }
+            elseif ($sm.rateLimited) {
+                $checks.Add(@{
+                        label  = "External Port Forward Test (Steam Master)"
+                        status = "warn"
+                        detail = "Steam API rate-limited (1/min) - wait 60s and click Re-Verify"
+                    })
+            }
+            elseif ($sm.error) {
                 $checks.Add(@{
                         label  = "External Port Forward Test (Steam Master)"
                         status = "warn"
                         detail = "Steam API unreachable ($($sm.error))"
-                    })
-            }
-            elseif ($sm.reachable) {
-                $checks.Add(@{
-                        label  = "External Port Forward Test (Steam Master)"
-                        status = "ok"
-                        detail = "OPEN & VERIFIED (Visible on Steam at $($sm.matchedAddr))"
                     })
             }
             else {
