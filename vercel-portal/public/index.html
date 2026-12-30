@@ -78,13 +78,14 @@
   .pill.ok { background: var(--green-bg); color: var(--green); }
   .pill.warn { background: var(--amber-bg); color: var(--amber); }
   .pill.info { background: rgba(56,189,248,0.14); color: var(--accent); }
-  button.btn { cursor: pointer; border: 1px solid var(--border); background: var(--card-2); color: var(--text); padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; font-family: inherit; }
-  button.btn:hover { background: #2c3347; }
-  button.btn:disabled { opacity: 0.36; filter: grayscale(0.75); cursor: not-allowed; pointer-events: none; }
-  button.btn-primary { background: var(--accent-2); border-color: var(--accent); color: #fff; }
-  button.btn-primary:hover { background: #0369a1; }
-  button.btn-green { background: #16a34a; border-color: #22c55e; color: #fff; }
-  button.btn-sm { padding: 5px 10px; font-size: 12px; }
+  button.btn, a.btn { cursor: pointer; border: 1px solid var(--border); background: var(--card-2); color: var(--text); padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; font-family: inherit; display: inline-flex; align-items: center; text-decoration: none; }
+  button.btn:hover, a.btn:hover { background: #2c3347; }
+  button.btn:disabled, a.btn:disabled { opacity: 0.36; filter: grayscale(0.75); cursor: not-allowed; pointer-events: none; }
+  button.btn-primary, a.btn-primary { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+  button.btn-primary:hover, a.btn-primary:hover { background: #0369a1; }
+  button.btn-green, a.btn-green { background: #16a34a; border-color: #22c55e; color: #fff; }
+  button.btn-green:hover, a.btn-green:hover { background: #15803d; }
+  button.btn-sm, a.btn-sm { padding: 5px 10px; font-size: 12px; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .copy-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #10141d; border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-family: var(--mono); font-size: 13px; margin-top: 5px; }
   .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin-bottom: 4px; }
@@ -929,8 +930,8 @@ function updateJoinLinks() {
   if (steamBtn) {
     if (validHostPort) {
       const steamUrl = usePwInJoin
-        ? `steam://connect/${validHostPort}/${encodeURIComponent(savedPw)}`
-        : `steam://connect/${validHostPort}`;
+        ? `steam://run/346110//+connect%20${validHostPort}%20+password%20${encodeURIComponent(savedPw)}`
+        : `steam://run/346110//+connect%20${validHostPort}`;
       steamBtn.setAttribute('href', steamUrl);
       steamBtn.style.opacity = gs === 'offline' ? '0.78' : '1';
       steamBtn.style.pointerEvents = 'auto';
