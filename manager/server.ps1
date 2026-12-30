@@ -1037,7 +1037,11 @@ function Read-AutoSettings {
         autoCheckUpdatesEnabled  = $true
         checkUpdatesOnStartup    = $true
         autoCheckUpdatesHours    = 6
+        autoUpdateManager        = $true
+        autoUpdateMods           = $true
+        autoUpdateServer         = $true
         crashAutoRestart         = $true
+        autoKickPhantomPlayers   = $true
         actionBroadcastEnabled   = $true
         actionDelayEnabled       = $true
         actionDelaySeconds       = 5
@@ -1083,6 +1087,10 @@ function Read-AutoSettings {
             }
         }
         if ($null -ne $obj.crashAutoRestart) { $defaults.crashAutoRestart = [bool]$obj.crashAutoRestart }
+        if ($null -ne $obj.PSObject.Properties["autoUpdateManager"]) { $defaults.autoUpdateManager = [bool]$obj.autoUpdateManager }
+        if ($null -ne $obj.PSObject.Properties["autoUpdateMods"]) { $defaults.autoUpdateMods = [bool]$obj.autoUpdateMods }
+        if ($null -ne $obj.PSObject.Properties["autoUpdateServer"]) { $defaults.autoUpdateServer = [bool]$obj.autoUpdateServer }
+        if ($null -ne $obj.PSObject.Properties["autoKickPhantomPlayers"]) { $defaults.autoKickPhantomPlayers = [bool]$obj.autoKickPhantomPlayers }
         if ($null -ne $obj.PSObject.Properties["actionBroadcastEnabled"]) { $defaults.actionBroadcastEnabled = [bool]$obj.actionBroadcastEnabled }
         if ($null -ne $obj.PSObject.Properties["actionDelayEnabled"]) { $defaults.actionDelayEnabled = [bool]$obj.actionDelayEnabled }
         if ($null -ne $obj.PSObject.Properties["actionDelaySeconds"]) {
@@ -3376,6 +3384,9 @@ function Invoke-Watchdog {
                             if (Get-Command -Name "Update-PlayerActivityHistory" -ErrorAction SilentlyContinue) {
                                 Update-PlayerActivityHistory -ProfileId $profId -PlayerNames $pNamesFast
                             }
+                            if ($autoFast.autoKickPhantomPlayers -and (Get-Command -Name "Invoke-PhantomPlayerCheck" -ErrorAction SilentlyContinue)) {
+                                [void](Invoke-PhantomPlayerCheck -ProfileId $profId -Cfg $cfgP -LogsDir $LogsDir -OnlinePlayers @($prFast.players))
+                            }
                         }
                     }
                 }
@@ -4669,6 +4680,29 @@ function Get-OnboardingStatus {
             continue
         }
 
+        if ($method -eq "POST" -and $path -eq "/api/system/boot-autostart/toggle-profile") {
+            $body = Read-RequestJson -Request $req
+            $profId = Sanitize-ProfileId -Value ([string]$body["profileId"]) -Fallback ""
+            $enableProf = [bool]$body["enabled"]
+            if (-not $profId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile ID is required." } -StatusCode 400
+                continue
+            }
+            $curBa = Get-BootAutoStartStatus -RootDir $RootDir
+            $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($ep in @($curBa.profiles)) { if ($ep) { [void]$set.Add([string]$ep) } }
+            if ($enableProf) { [void]$set.Add($profId) } else { [void]$set.Remove($profId) }
+            $nextProfiles = @($set)
+            $baRes = Set-BootAutoStartTask -RootDir $RootDir -Enabled ($nextProfiles.Count -gt 0) -AutoStartProfiles $nextProfiles
+            if ($baRes.ok) {
+                $actionTxt = if ($enableProf) { "Enabled boot auto-start task for '$profId'." } else { "Removed boot auto-start task for '$profId'." }
+                Write-MgrLog -Category "system" -Level "ok" -ProfileId $profId -Action "Boot Auto-Start Updated" -Detail $actionTxt
+                $baRes["message"] = $actionTxt
+            }
+            Send-Json -Response $res -Data $baRes -StatusCode $(if ($baRes.ok) { 200 } else { 500 })
+            continue
+        }
+
         if ($method -eq "GET" -and $path -eq "/api/automation") {
             $mTxt = if ($script:MaintStatusTextByProfile.ContainsKey($script:CurrentProfileId)) { [string]$script:MaintStatusTextByProfile[$script:CurrentProfileId] } else { "" }
             Send-Json -Response $res -Data @{
@@ -4694,6 +4728,10 @@ function Get-OnboardingStatus {
                 $hours = 6
             }
             $crash = if ($body.ContainsKey("crashAutoRestart")) { [bool]$body["crashAutoRestart"] } else { $cur.crashAutoRestart }
+            $autoUpdMgr = if ($body.ContainsKey("autoUpdateManager")) { [bool]$body["autoUpdateManager"] } else { [bool]$cur.autoUpdateManager }
+            $autoUpdMods = if ($body.ContainsKey("autoUpdateMods")) { [bool]$body["autoUpdateMods"] } else { [bool]$cur.autoUpdateMods }
+            $autoUpdSrv = if ($body.ContainsKey("autoUpdateServer")) { [bool]$body["autoUpdateServer"] } else { [bool]$cur.autoUpdateServer }
+            $autoKickPhant = if ($body.ContainsKey("autoKickPhantomPlayers")) { [bool]$body["autoKickPhantomPlayers"] } else { [bool]$cur.autoKickPhantomPlayers }
             $actBc = if ($body.ContainsKey("actionBroadcastEnabled")) { [bool]$body["actionBroadcastEnabled"] } else { $cur.actionBroadcastEnabled }
             $actDl = if ($body.ContainsKey("actionDelayEnabled")) { [bool]$body["actionDelayEnabled"] } else { $cur.actionDelayEnabled }
             $actSec = if ($body.ContainsKey("actionDelaySeconds")) { [int]$body["actionDelaySeconds"] } else { $cur.actionDelaySeconds }
@@ -4750,7 +4788,11 @@ function Get-OnboardingStatus {
                 autoCheckUpdatesEnabled  = $autoChkEn
                 checkUpdatesOnStartup    = $chkStartup
                 autoCheckUpdatesHours    = $hours
+                autoUpdateManager        = $autoUpdMgr
+                autoUpdateMods           = $autoUpdMods
+                autoUpdateServer         = $autoUpdSrv
                 crashAutoRestart         = $crash
+                autoKickPhantomPlayers   = $autoKickPhant
                 actionBroadcastEnabled   = $actBc
                 actionDelayEnabled       = $actDl
                 actionDelaySeconds       = $actSec
@@ -6725,9 +6767,21 @@ function Get-OnboardingStatus {
         Send-Json -Response $res -Data @{ ok = $false; error = "Route not found: $method $path" } -StatusCode 404
     }
     catch {
-        Write-MgrLog -Category "system" -Level "error" -Action "API Error" -Detail "$method ${path}: $($_.Exception.Message)"
-        try { Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message } -StatusCode 500 } catch { }
+        $errMsg = [string]$_.Exception.Message
+        $isDisconnect = ($errMsg -match '(?i)(specified network name is no longer available|nonexistent network connection|cannot access a closed|transport connection|connection was aborted|client.*disconnected|forcibly closed by the remote host)')
+        if (-not $isDisconnect) {
+            Write-MgrLog -Category "system" -Level "error" -Action "API Error" -Detail "$method ${path}: $errMsg"
+            try { Send-Json -Response $res -Data @{ ok = $false; error = $errMsg } -StatusCode 500 } catch { }
+        } else {
+            try { $res.Close() } catch { }
+        }
     }
+}
+
+function Test-IsClientDisconnectError {
+    param([string]$Message)
+    if ([string]::IsNullOrWhiteSpace($Message)) { return $false }
+    return ($Message -match '(?i)(specified network name is no longer available|nonexistent network connection|cannot access a closed|transport connection|connection was aborted|client.*disconnected|forcibly closed by the remote host)')
 }
 
 try { $Listener.Stop() } catch { }

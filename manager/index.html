@@ -155,18 +155,98 @@
         </div>
       </div>
 
-      <div class="card mb" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 18px;">
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:13px;">
-          <strong>Cloud Player Portal</strong>
-          <span id="dashPortalBadge" class="badge warn"><span class="dot"></span>OFF</span>
-          <span class="muted" id="dashPortalText" style="font-size:12px;">Auto-sync off</span>
+      <!-- UNIFIED VERCEL WEB PORTAL (LAYERED: PLAYER PORTAL + REMOTE PHONE MANAGER) -->
+      <div class="card mb" id="dashVercelPortalCard" style="padding:14px 18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <strong style="font-size:14px;">Vercel Web Portal</strong>
+            <span id="dashVercelMasterBadge" class="badge warn"><span class="dot"></span>OFF</span>
+            <span class="muted" style="font-size:12px;" id="dashVercelSummary">Player Portal &amp; Remote Phone Manager</span>
+          </div>
+          <div class="btn-row">
+            <a class="btn btn-sm" id="dashPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open Portal</a>
+            <label class="switch-toggle" title="Master toggle for Vercel Web Portal (Player Portal + Remote Phone Manager)">
+              <input type="checkbox" id="dashVercelMasterToggle" onchange="onVercelMasterToggle(this.checked)">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
         </div>
-        <div class="btn-row">
-          <a class="btn btn-sm" id="dashPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open Portal</a>
-          <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync (on change + 1m heartbeat)">
-            <input type="checkbox" id="dashPortalToggle" onchange="togglePortalSyncQuick(this.checked)">
-            <span class="switch-slider"></span>
-          </label>
+
+        <div id="dashVercelLayers" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:9px;">
+          <!-- Layer 1: Player Portal -->
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:10px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:12.5px;">Player Portal</strong>
+                <span id="dashPortalBadge" class="badge warn" style="padding:2px 8px; font-size:10.5px;"><span class="dot"></span>OFF</span>
+                <span class="muted" id="dashPortalText" style="font-size:11.5px;">Auto-sync off</span>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" onclick="toggleVercelEditDrawer('player')">Edit</button>
+                <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync">
+                  <input type="checkbox" id="dashPortalToggle" onchange="togglePortalSyncQuick(this.checked)">
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+            </div>
+            <div id="vercelPlayerEditDrawer" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+              <div class="muted" id="psStatusLine" style="font-size:11.5px; margin-bottom:8px;">Everything is pre-configured. Flip the toggle above to publish live server info.</div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm btn-primary" onclick="syncPortalNow()">Sync Now</button>
+                <a class="btn btn-sm" id="psOpenPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open in Browser</a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Layer 2: Remote Phone Web Manager -->
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:10px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:12.5px;">Remote Phone Manager</strong>
+                <span id="rcStatusBadge" class="badge offline" style="padding:2px 8px; font-size:10.5px;"><span class="dot"></span>OFF</span>
+                <span class="muted" style="font-size:11.5px;">No port forwarding &bull; unique key</span>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" onclick="toggleVercelEditDrawer('remote')">Edit / QR</button>
+                <label class="switch-toggle" title="Enable or disable Remote Phone Web Manager">
+                  <input type="checkbox" id="rcEnabled" onchange="onRemoteControlToggle()">
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+            </div>
+            <div id="vercelRemoteEditDrawer" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+              <div class="grid grid-2" style="gap:10px; margin-bottom:10px;">
+                <div class="field" style="margin-bottom:0;">
+                  <label>Unique Remote Admin Key (min 16 chars)</label>
+                  <div class="pw-wrap">
+                    <input id="rcRemoteKey" type="password" class="mono" placeholder="arkm_...">
+                    <button class="btn btn-sm" type="button" onclick="togglePw('rcRemoteKey')">Show</button>
+                    <button class="btn btn-sm" type="button" onclick="copyRemoteKey()">Copy</button>
+                  </div>
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>Portal URL</label>
+                  <input id="rcPortalUrl" type="url" class="mono" placeholder="https://arkmanager-vercel-portal.vercel.app">
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div class="btn-row">
+                  <button type="button" class="btn btn-sm" onclick="regenerateRemoteKey()">Regenerate Key</button>
+                  <button type="button" class="btn btn-sm" onclick="copyRemotePairLink()">Copy Phone Link</button>
+                  <button type="button" class="btn btn-sm" onclick="toggleRemoteQr()">Show / Hide QR</button>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveRemoteControlSettings()">Save Remote Settings</button>
+              </div>
+              <div id="rcQrWrap" style="display:none; margin-top:10px; padding:10px; background:#0d1018; border:1px solid var(--border); border-radius:9px; align-items:center; gap:12px; flex-wrap:wrap;">
+                <canvas id="rcQrCanvas" style="border-radius:8px; background:#fff; width:160px; height:160px;"></canvas>
+                <div style="flex:1; min-width:190px;">
+                  <strong style="font-size:12.5px;">Scan with Phone Camera</strong>
+                  <p class="muted" style="font-size:11.5px; margin:3px 0 0; line-height:1.45;">Opens the Portal &amp; unlocks Remote Admin automatically. QR is generated 100% locally in your browser.</p>
+                </div>
+              </div>
+              <div id="rcErrorText" class="muted" style="font-size:11.5px; color:#fca5a5; margin-top:6px; display:none;"></div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -196,45 +276,6 @@
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
             <input type="checkbox" id="restartBackupFirst" checked> Backup before Restart
           </label>
-        </div>
-      </div>
-
-      <div class="grid grid-2">
-        <div class="card">
-          <h3>Host Connection (This PC / LAN)</h3>
-          <div class="stat-label">Host PC (Steam Favorites)</div>
-          <div class="copy-box"><span id="connLocalHost">127.0.0.1:27015</span><button class="btn btn-sm" onclick="copyText('connLocalHost')">Copy</button></div>
-          <div class="stat-label" style="margin-top:12px;">Same Home Network (LAN)</div>
-          <div class="copy-box"><span id="connLan">—</span><button class="btn btn-sm" onclick="copyText('connLan')">Copy</button></div>
-          <div class="stat-label" style="margin-top:12px;">Host In-Game Console (press Tab in ARK)</div>
-          <div class="copy-box"><span id="connLocalConsole">open 127.0.0.1:7777</span><button class="btn btn-sm" onclick="copyText('connLocalConsole')">Copy</button></div>
-          <div class="muted" style="font-size:11px;margin-top:6px;">On the host PC, join via <code>127.0.0.1</code> (or Tab console with <code>?password=YOUR_PW</code>).</div>
-        </div>
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-            <h3 style="margin:0;">Player Connection <span class="nav-pill" id="dashConnModePill" style="margin-left:4px;">Auto</span></h3>
-            <div class="btn-row">
-              <span class="badge warn" id="dashConnVerifyBadge" style="padding:3px 9px; font-size:10.5px;"><span class="dot"></span>CHECKING</span>
-              <button class="btn btn-sm" onclick="switchTab('network')">Configure</button>
-            </div>
-          </div>
-          <div class="stat-label">Steam Favorites Address (share with players)</div>
-          <div class="copy-box"><span id="connPlayerAddr">—</span><button class="btn btn-sm" onclick="copyText('connPlayerAddr')">Copy</button></div>
-          <div class="stat-label" style="margin-top:12px;">Players In-Game Console (press Tab in ARK)</div>
-          <div class="copy-box"><span id="connPlayerConsole">—</span><button class="btn btn-sm" onclick="copyText('connPlayerConsole')">Copy</button></div>
-          <div class="muted" style="font-size:11.5px; margin-top:7px;" id="connPlayerNote">Configure your preferred mode in Network &amp; Connection.</div>
-        </div>
-      </div>
-      <div class="card" style="margin-top:16px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-          <h3 style="margin:0;">Live In-Game Chat <span class="muted" id="chatStatusLabel" style="font-weight:400; font-size:12px;">(RCON)</span></h3>
-          <button class="btn btn-sm" onclick="loadChat()">Refresh</button>
-        </div>
-        <div class="console-box short" id="chatBox" style="height:150px; margin-bottom:10px;">Waiting for chat messages...</div>
-        <div class="inline-row">
-          <input id="chatSendInput" placeholder="Type a message to send in-game...">
-          <button class="btn btn-primary" onclick="sendChatMsg('chat')">Send Chat</button>
-          <button class="btn btn-amber" onclick="sendChatMsg('broadcast')">Broadcast</button>
         </div>
       </div>
 
@@ -322,6 +363,18 @@
 
       <!-- SUB-TAB 2: RCON -->
       <div class="p-panel" id="ppanel-rcon">
+        <div class="card mb">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+            <h3 style="margin:0;">Live In-Game Chat <span class="muted" id="chatStatusLabel" style="font-weight:400; font-size:12px;">(RCON)</span></h3>
+            <button class="btn btn-sm" onclick="loadChat()">Refresh</button>
+          </div>
+          <div class="console-box short" id="chatBox" style="height:150px; margin-bottom:10px;">Waiting for chat messages...</div>
+          <div class="inline-row">
+            <input id="chatSendInput" placeholder="Type a message to send in-game...">
+            <button class="btn btn-primary" onclick="sendChatMsg('chat')">Send Chat</button>
+            <button class="btn btn-amber" onclick="sendChatMsg('broadcast')">Broadcast</button>
+          </div>
+        </div>
         <div class="card mb">
           <h3>Quick Admin Actions</h3>
           <div class="btn-row mb">
@@ -424,140 +477,111 @@
           <p>Compares your installed server build and Workshop mods against live Steam metadata.</p>
         </div>
         <div class="btn-row">
-          <button class="btn" onclick="openPrereqChecklistManually()">Setup Checklist</button>
-          <button class="btn" onclick="startGuidedTour()">Start Setup Guide</button>
           <button class="btn btn-primary" id="btnCheckUpdates" onclick="checkUpdates(false)">Check Updates Now</button>
           <button class="btn" onclick="backupAndUpdate()">Backup &amp; Update Server</button>
         </div>
       </div>
 
-      <div class="card mb">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:10px;">
+      <div class="grid grid-2 mb" style="align-items:stretch;">
+        <!-- LEFT MERGED CARD: GITHUB SELF-UPDATE (TOP) + ARK SERVER & MODS PILL (BOTTOM) -->
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
           <div>
-            <h3 style="margin:0;">ArkManager UI (GitHub Self-Update)</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;">Checks <span class="mono" id="mgrUpdRepo">GuLp-St/ArkManager</span> (<span class="mono" id="mgrUpdBranch">main</span>) automatically every hour. <strong>Only the Manager UI restarts</strong> &mdash; running ARK servers stay online untouched.</p>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+              <div>
+                <h3 style="margin:0;">ArkManager UI (GitHub Self-Update)</h3>
+                <p class="muted" style="margin:2px 0 0; font-size:11.5px;"><span class="mono" id="mgrUpdRepo">GuLp-St/ArkManager</span> (<span class="mono" id="mgrUpdBranch">main</span>) &bull; running ARK servers stay online</p>
+              </div>
+              <span id="mgrUpdBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+            </div>
+            <div class="grid grid-3" style="font-size:12px; gap:8px; margin-bottom:8px;">
+              <div><span class="muted">Installed:</span> <span class="mono" id="mgrUpdLocal">—</span></div>
+              <div><span class="muted">Latest:</span> <span class="mono" id="mgrUpdRemote">—</span></div>
+              <div><span class="muted">Checked:</span> <span class="mono" id="mgrUpdCheckedAt">—</span></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm" id="btnCheckMgrUpdate" onclick="checkManagerUpdate(false)">Check GitHub</button>
+              <button class="btn btn-primary btn-sm" id="btnApplyMgrUpdate" onclick="runManagerSelfUpdate()">Update &amp; Restart Manager</button>
+            </div>
+            <div class="stat-sub" id="mgrUpdMsg" style="margin-top:6px;">—</div>
+            <div class="stat-sub" id="mgrUpdWarning" style="margin-top:4px; color:#fcd34d; display:none;"></div>
           </div>
-          <div class="btn-row">
-            <span id="mgrUpdBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
-            <button class="btn btn-sm" id="btnCheckMgrUpdate" onclick="checkManagerUpdate(false)">Check GitHub Now</button>
-            <button class="btn btn-primary btn-sm" id="btnApplyMgrUpdate" onclick="runManagerSelfUpdate()">Update &amp; Restart Manager</button>
-          </div>
-        </div>
-        <div class="grid grid-3" style="font-size:12.5px;">
-          <div><span class="muted">Installed Commit:</span> <span class="mono" id="mgrUpdLocal">—</span></div>
-          <div><span class="muted">Latest on GitHub:</span> <span class="mono" id="mgrUpdRemote">—</span></div>
-          <div><span class="muted">Last Checked:</span> <span class="mono" id="mgrUpdCheckedAt">—</span></div>
-        </div>
-        <div class="stat-sub" id="mgrUpdMsg" style="margin-top:8px;">—</div>
-        <div class="stat-sub" id="mgrUpdWarning" style="margin-top:4px; color:#fcd34d; display:none;"></div>
-      </div>
 
-      <div class="grid grid-2 mb">
-        <div class="card">
-          <h3>ARK Dedicated Server (App 376030)</h3>
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-            <span id="updServerBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
-            <span class="muted" style="font-size:12px;" id="updCheckedAt">—</span>
+          <div style="border-top:1px solid var(--border); padding-top:14px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <h3 style="margin:0;">ARK Dedicated Server (App 376030)</h3>
+              <span id="updServerBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+            </div>
+            <div class="stat-sub">Branch: <span class="mono" id="updBranch">—</span> &bull; Checked: <span class="mono" id="updCheckedAt">—</span></div>
+            <div class="stat-sub">Installed Build: <span class="mono" id="updInstalled">—</span> &bull; Latest Steam: <span class="mono" id="updLatest">—</span></div>
+
+            <div style="margin-top:12px; padding:10px 12px; background:#12151e; border:1px solid var(--border); border-radius:9px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div>
+                <strong style="font-size:12.5px;">Workshop Mods</strong>
+                <div class="muted" style="font-size:11.5px;" id="updModsSubText">Click pill to view details in Mods Manager</div>
+              </div>
+              <button type="button" class="badge online" id="updModsSummaryPill" onclick="switchTab('mods')" style="cursor:pointer; border:none;" title="Open Mods Manager for full mod update details"><span class="dot"></span>—</button>
+            </div>
+
+            <div id="updFirstLaunchBanner" class="alert" style="display:none; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; margin-top:10px; margin-bottom:0; font-size:12px;">
+              <span id="updFirstLaunchText">Fresh setup: mods will download automatically on first server launch.</span>
+            </div>
           </div>
-          <div class="stat-sub">Branch: <span class="mono" id="updBranch">—</span></div>
-          <div class="stat-sub">Installed Build: <span class="mono" id="updInstalled">—</span></div>
-          <div class="stat-sub">Latest Steam Build: <span class="mono" id="updLatest">—</span></div>
         </div>
+
+        <!-- RIGHT CARD: AUTOMATION & WATCHDOG -->
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <h3 style="margin:0;">Automation &amp; Watchdog</h3>
             <button class="btn btn-primary btn-sm" onclick="saveAutomation()">Save</button>
           </div>
           <label class="toggle-item mb" style="justify-content:space-between;">
-            <span><strong>Auto-Check All Updates</strong><br><span class="muted" style="font-size:11.5px;">ArkManager UI, ARK Server &amp; Workshop Mods</span></span>
+            <span><strong>Auto-Update</strong><br><span class="muted" style="font-size:11.5px;">Automatically check &amp; track updates</span></span>
             <span class="switch-toggle">
               <input type="checkbox" id="autoCheckEnabled" checked onchange="onAutoCheckUiChange()">
               <span class="switch-slider"></span>
             </span>
           </label>
           <div id="autoCheckControls" style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px;">
-            <div class="field" style="margin-bottom:8px;">
-              <label>Check Interval (hours, 1&ndash;168)</label>
-              <input id="autoCheckHours" type="number" min="1" max="168" value="6">
-            </div>
-            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
-              <input type="checkbox" id="autoCheckOnStartup" checked style="width:15px; height:15px; accent-color:var(--accent);">
-              <span>Check all updates on Manager startup</span>
-            </label>
-          </div>
-          <label class="toggle-item mb">
-            <span><strong>Crash Auto-Restart Watchdog</strong><br><span class="muted" style="font-size:11.5px;">24/7 Manager background service &bull; <span id="watchdogHeartbeatPill">active</span></span></span>
-            <input type="checkbox" id="autoCrashRestart">
-          </label>
-          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-              <div>
-                <strong style="font-size:12.5px;">Auto-Start on Windows Boot</strong>
-                <div class="muted" style="font-size:11px;">Starts ArkManager &amp; selected servers on PC/VM restart</div>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="bootAutoStartEnabled" onchange="onBootAutoStartToggle()">
-                <span class="switch-slider"></span>
+            <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:9px; font-size:12.5px;">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input type="checkbox" id="autoUpdateManager" checked style="width:15px; height:15px; accent-color:var(--accent);">
+                <span>Auto-Update Manager (GitHub)</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input type="checkbox" id="autoUpdateMods" checked style="width:15px; height:15px; accent-color:var(--accent);">
+                <span>Auto-Update Mods (Workshop)</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input type="checkbox" id="autoUpdateServer" checked style="width:15px; height:15px; accent-color:var(--accent);">
+                <span>Auto-Update Server (App 376030)</span>
               </label>
             </div>
-            <div id="bootAutoStartProfilesWrap" style="display:none; margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
-              <div class="muted" style="font-size:11px; margin-bottom:6px;">Select server profile(s) to auto-start on logon:</div>
-              <div id="bootAutoStartProfilesList" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;"></div>
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <span class="muted mono" style="font-size:10.5px;" id="bootAutoStartTaskState">Task: —</span>
-                <button type="button" class="btn btn-sm btn-primary" onclick="saveBootAutoStart()">Apply Boot Task</button>
+            <div class="grid grid-2" style="gap:8px; align-items:end;">
+              <div class="field" style="margin-bottom:0;">
+                <label>Check Interval (hours, 1&ndash;168)</label>
+                <input id="autoCheckHours" type="number" min="1" max="168" value="6">
               </div>
+              <label style="display:flex; align-items:center; gap:7px; font-size:12px; cursor:pointer; padding-bottom:6px;">
+                <input type="checkbox" id="autoCheckOnStartup" checked style="width:15px; height:15px; accent-color:var(--accent);">
+                <span>Check on startup</span>
+              </label>
             </div>
           </div>
-        </div>
-      </div>
-
-      <!-- REMOTE PHONE WEB MANAGER (ZERO PORT-FORWARDING RELAY) -->
-      <div class="card mb" id="remoteControlCard">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div>
-            <h3 style="margin:0;">Remote Phone Web Manager <span class="muted" style="font-weight:400; font-size:11.5px;">(No port forwarding)</span></h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;">Control your host from your phone via the Cloud Portal using a unique secret key. Uses outbound HTTPS only; host stays localhost-only.</p>
-          </div>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <span id="rcStatusBadge" class="badge offline"><span class="dot"></span>OFF</span>
-            <label class="switch-toggle" title="Enable or disable Remote Phone Web Manager">
-              <input type="checkbox" id="rcEnabled" onchange="onRemoteControlToggle()">
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-        </div>
-        <div id="rcBody" style="margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
-          <div class="grid grid-2" style="gap:12px; margin-bottom:10px;">
-            <div class="field" style="margin-bottom:0;">
-              <label>Unique Remote Admin Key (min 16 chars &mdash; editable)</label>
-              <div class="pw-wrap">
-                <input id="rcRemoteKey" type="password" class="mono" placeholder="arkm_...">
-                <button class="btn btn-sm" type="button" onclick="togglePw('rcRemoteKey')">Show</button>
-                <button class="btn btn-sm" type="button" onclick="copyRemoteKey()">Copy</button>
-              </div>
+          <label class="toggle-item mb">
+            <span><strong>Crash Auto-Restart Watchdog</strong><br><span class="muted" style="font-size:11.5px;">24/7 Manager background &bull; <span id="watchdogHeartbeatPill">active</span></span></span>
+            <input type="checkbox" id="autoCrashRestart" checked>
+          </label>
+          <label class="toggle-item mb">
+            <span><strong>Auto-Kick Phantom Players</strong><br><span class="muted" style="font-size:11.5px;">Auto-kicks stuck sessions after crash / timeout</span></span>
+            <input type="checkbox" id="autoKickPhantomPlayers" checked>
+          </label>
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div style="margin-bottom:7px;">
+              <strong style="font-size:12.5px;">Auto-Start on Windows Boot</strong>
+              <div class="muted" style="font-size:11px;">Applies immediately per profile &mdash; no Save click needed</div>
             </div>
-            <div class="field" style="margin-bottom:0;">
-              <label>Portal URL (must match your Cloud Player Portal)</label>
-              <input id="rcPortalUrl" type="url" class="mono" placeholder="https://arkmanager-vercel-portal.vercel.app">
-            </div>
+            <div id="bootAutoStartProfilesList" style="display:flex; flex-direction:column; gap:6px;"></div>
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div class="btn-row">
-              <button type="button" class="btn btn-sm" onclick="regenerateRemoteKey()">Regenerate Key</button>
-              <button type="button" class="btn btn-sm" onclick="copyRemotePairLink()">Copy Phone Link</button>
-              <button type="button" class="btn btn-sm" onclick="toggleRemoteQr()">Show / Hide QR</button>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveRemoteControlSettings()">Save Remote Settings</button>
-          </div>
-          <div id="rcQrWrap" style="display:none; margin-top:12px; padding:12px; background:#12151e; border:1px solid var(--border); border-radius:10px; align-items:center; gap:14px; flex-wrap:wrap;">
-            <canvas id="rcQrCanvas" style="border-radius:8px; background:#fff; width:170px; height:170px;"></canvas>
-            <div style="flex:1; min-width:200px;">
-              <strong style="font-size:13px;">Scan with Phone Camera</strong>
-              <p class="muted" style="font-size:12px; margin:4px 0 0; line-height:1.45;">Opens the Portal &amp; unlocks Remote Admin automatically. QR is generated 100% locally in your browser &mdash; your secret key is never sent to any third-party service.</p>
-            </div>
-          </div>
-          <div id="rcErrorText" class="muted" style="font-size:11.5px; color:#fca5a5; margin-top:8px; display:none;"></div>
         </div>
       </div>
 
@@ -629,17 +653,6 @@
         </div>
       </div>
 
-      <div class="card">
-        <h3>Workshop Mods Update Status</h3>
-        <div id="updFirstLaunchBanner" class="alert" style="display:none; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; margin-bottom:12px;">
-          <span id="updFirstLaunchText">Fresh setup: mods will download and install automatically on first server launch — no manual update needed.</span>
-          <button class="btn btn-sm btn-primary" onclick="switchTab('dashboard')">Go to Dashboard</button>
-        </div>
-        <table>
-          <thead><tr><th>Mod</th><th style="width:130px;">ID</th><th style="width:160px;">Local File</th><th style="width:160px;">Steam Workshop</th><th style="width:140px;">Status</th></tr></thead>
-          <tbody id="updModsBody"><tr><td colspan="5" class="muted">Click "Check Updates Now" to check Steam.</td></tr></tbody>
-        </table>
-      </div>
     </section>
 
     <!-- MANAGER LOGS -->
@@ -808,6 +821,30 @@
         </div>
       </div>
 
+      <div class="grid grid-2 mb">
+        <div class="card">
+          <h3>Host Connection (This PC / LAN)</h3>
+          <div class="stat-label">Host PC (Steam Favorites)</div>
+          <div class="copy-box"><span id="connLocalHost">127.0.0.1:27015</span><button class="btn btn-sm" onclick="copyText('connLocalHost')">Copy</button></div>
+          <div class="stat-label" style="margin-top:12px;">Same Home Network (LAN)</div>
+          <div class="copy-box"><span id="connLan">—</span><button class="btn btn-sm" onclick="copyText('connLan')">Copy</button></div>
+          <div class="stat-label" style="margin-top:12px;">Host In-Game Console (press Tab in ARK)</div>
+          <div class="copy-box"><span id="connLocalConsole">open 127.0.0.1:7777</span><button class="btn btn-sm" onclick="copyText('connLocalConsole')">Copy</button></div>
+          <div class="muted" style="font-size:11px;margin-top:6px;">On the host PC, join via <code>127.0.0.1</code> (or Tab console with <code>?password=YOUR_PW</code>).</div>
+        </div>
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <h3 style="margin:0;">Player Connection <span class="nav-pill" id="dashConnModePill" style="margin-left:4px;">Auto</span></h3>
+            <span class="badge warn" id="dashConnVerifyBadge" style="padding:3px 9px; font-size:10.5px;"><span class="dot"></span>CHECKING</span>
+          </div>
+          <div class="stat-label">Steam Favorites Address (share with players)</div>
+          <div class="copy-box"><span id="connPlayerAddr">—</span><button class="btn btn-sm" onclick="copyText('connPlayerAddr')">Copy</button></div>
+          <div class="stat-label" style="margin-top:12px;">Players In-Game Console (press Tab in ARK)</div>
+          <div class="copy-box"><span id="connPlayerConsole">—</span><button class="btn btn-sm" onclick="copyText('connPlayerConsole')">Copy</button></div>
+          <div class="muted" style="font-size:11.5px; margin-top:7px;" id="connPlayerNote">Configure your preferred mode above.</div>
+        </div>
+      </div>
+
       <!-- CARD 2: MODE-SPECIFIC VERIFICATION & TOOLS (rendered dynamically) -->
       <div class="grid grid-2 mb">
         <div class="card">
@@ -842,29 +879,6 @@
           <thead><tr><th>Device</th><th>Tailscale IP</th><th>Status</th><th>Route</th><th style="width:110px;">Test</th></tr></thead>
           <tbody id="peersBody"><tr><td colspan="5" class="muted">Loading...</td></tr></tbody>
         </table>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
-          <div>
-            <h3 style="margin:0;">Cloud Player Portal</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;">Auto-syncs player status, mods, rates, spawns &amp; connection info on change + 1m heartbeat (never RCON or admin password).</p>
-          </div>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <span id="portalSyncBadge" class="badge warn"><span class="dot"></span>OFF</span>
-            <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync">
-              <input type="checkbox" id="psEnabled" onchange="togglePortalSyncQuick(this.checked)">
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div class="muted" style="font-size:12px; flex:1;" id="psStatusLine">Everything is pre-configured. Flip the toggle above to publish live server info.</div>
-          <div class="btn-row">
-            <a class="btn btn-sm" id="psOpenPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open Portal</a>
-            <button class="btn btn-sm" onclick="syncPortalNow()">Sync Now</button>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -2028,7 +2042,7 @@ function switchPlayersSubTab(sub) {
   const btn = document.getElementById('btnPlayersRefresh');
   if (btn) btn.style.display = (sub === 'rcon') ? 'none' : 'inline-block';
   if (sub === 'players') loadPlayers();
-  if (sub === 'rcon') loadAutomation();
+  if (sub === 'rcon') { loadAutomation(); loadChat(); }
   if (sub === 'logs') loadLogs();
 }
 
@@ -3298,6 +3312,7 @@ async function loadPortalSync() {
         ? `Live sync (on change + 1m heartbeat) • ID: ${s.serverId || 'auto'}`
         : 'Turn on to publish live server status & heatmap';
     }
+    if (typeof syncVercelMasterUi === 'function') syncVercelMasterUi();
     const line = document.getElementById('psStatusLine');
     if (line) {
       const parts = [];
@@ -3348,35 +3363,61 @@ async function checkUpdates(cached = false) {
 
     const mods = asArr(data.mods);
     const missingCount = mods.filter(m => m.missingLocal || m.localUpdated === 'Missing' || m.localUpdated === 'Not downloaded yet').length;
+    const outdatedCount = mods.filter(m => !m.missingLocal && m.localUpdated !== 'Missing' && m.localUpdated !== 'Not downloaded yet' && m.updateAvailable).length;
+    const updatedCount = Math.max(0, mods.length - outdatedCount - missingCount);
+    const modPill = document.getElementById('updModsSummaryPill');
+    const modSub = document.getElementById('updModsSubText');
+    if (modPill) {
+      if (mods.length === 0) {
+        modPill.className = 'badge offline';
+        modPill.innerHTML = '<span class="dot"></span>0 Mods';
+      } else if (outdatedCount > 0) {
+        modPill.className = 'badge warn';
+        modPill.innerHTML = `<span class="dot"></span>${updatedCount}/${mods.length} Updated`;
+      } else if (missingCount > 0) {
+        modPill.className = 'badge warn';
+        modPill.innerHTML = `<span class="dot"></span>${missingCount} Pending 1st Start`;
+      } else {
+        modPill.className = 'badge online';
+        modPill.innerHTML = `<span class="dot"></span>${mods.length}/${mods.length} Updated`;
+      }
+    }
+    if (modSub) {
+      modSub.textContent = outdatedCount > 0
+        ? `${outdatedCount} update(s) available — click pill to inspect`
+        : 'Click pill to view details in Mods Manager';
+    }
     const flBanner = document.getElementById('updFirstLaunchBanner');
     const flText = document.getElementById('updFirstLaunchText');
     if (flBanner && flText) {
       if (missingCount > 0) {
         flBanner.style.display = 'flex';
-        flText.textContent = `Fresh setup: ${missingCount} mod(s) haven't been downloaded yet — no action needed. Just click Start Server and all mods will download and install automatically on first launch.`;
+        flText.textContent = `Fresh setup: ${missingCount} mod(s) will download automatically on first server launch.`;
       } else {
         flBanner.style.display = 'none';
       }
     }
     const tbody = document.getElementById('updModsBody');
-    if (mods.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No Workshop mods configured.</td></tr>';
-    } else {
-      tbody.innerHTML = mods.map(m => {
-        const isMissing = !!(m.missingLocal || m.localUpdated === 'Missing' || m.localUpdated === 'Not downloaded yet');
-        const localTxt = isMissing ? 'Not downloaded yet' : m.localUpdated;
-        const badgeHtml = isMissing
-          ? `<span class="badge" style="background:rgba(56,189,248,0.14); color:#7dd3fc;"><span class="dot" style="background:#38bdf8;"></span>Auto on 1st start</span>`
-          : `<span class="badge ${m.updateAvailable ? 'warn' : 'online'}"><span class="dot"></span>${m.updateAvailable ? 'Update' : 'Up to date'}</span>`;
-        return `
-        <tr>
-          <td><a href="${m.url}" target="_blank" rel="noopener">${m.title}</a></td>
-          <td class="mono">${m.id}</td>
-          <td class="muted">${localTxt}</td>
-          <td class="muted">${m.remoteUpdated}</td>
-          <td>${badgeHtml}</td>
-        </tr>`;
-      }).join('');
+    if (tbody) {
+      if (mods.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">No Workshop mods configured.</td></tr>';
+      } else {
+        tbody.innerHTML = mods.map(m => {
+          const isMissing = !!(m.missingLocal || m.localUpdated === 'Missing' || m.localUpdated === 'Not downloaded yet');
+          const localTxt = isMissing ? 'Not downloaded yet' : m.localUpdated;
+          const badgeHtml = isMissing
+            ? `<span class="badge" style="background:rgba(56,189,248,0.14); color:#7dd3fc;"><span class="dot" style="background:#38bdf8;"></span>Auto on 1st start</span>`
+            : `<span class="badge ${m.updateAvailable ? 'warn' : 'online'}"><span class="dot"></span>${m.updateAvailable ? 'Update' : 'Up to date'}</span>`;
+          return `
+          <tr>
+            <td><a href="${m.url}" target="_blank" rel="noopener">${m.title}</a></td>
+            <td class="mono">${m.id}</td>
+            <td class="muted">${localTxt}</td>
+            <td class="muted">${m.remoteUpdated}</td>
+            <td>${badgeHtml}</td>
+          </tr>`;
+        }).join('');
+      }
     }
     refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
   } finally {
@@ -3400,6 +3441,10 @@ function onAutoCheckUiChange() {
   if (ctrl) ctrl.style.opacity = en ? '1' : '0.5';
   if (hrs) hrs.disabled = !en;
   if (st) st.disabled = !en;
+  ['autoUpdateManager', 'autoUpdateMods', 'autoUpdateServer'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !en;
+  });
 }
 
 function onActionBroadcastUiChange() {
@@ -3559,8 +3604,14 @@ async function loadAutomation() {
   if (acEn) acEn.checked = s.autoCheckUpdatesEnabled !== false;
   if (acSt) acSt.checked = s.checkUpdatesOnStartup !== false;
   document.getElementById('autoCheckHours').value = s.autoCheckUpdatesHours ?? 6;
+  ['autoUpdateManager', 'autoUpdateMods', 'autoUpdateServer'].forEach(k => {
+    const el = document.getElementById(k);
+    if (el) el.checked = s[k] !== false;
+  });
   onAutoCheckUiChange();
-  document.getElementById('autoCrashRestart').checked = !!s.crashAutoRestart;
+  document.getElementById('autoCrashRestart').checked = s.crashAutoRestart !== false;
+  const phEl = document.getElementById('autoKickPhantomPlayers');
+  if (phEl) phEl.checked = s.autoKickPhantomPlayers !== false;
   const bcEl = document.getElementById('actBroadcastEnabled');
   const dlEl = document.getElementById('actDelayEnabled');
   const secEl = document.getElementById('actDelaySeconds');
@@ -3632,7 +3683,11 @@ async function saveAutomation() {
     autoCheckUpdatesEnabled: !!(document.getElementById('autoCheckEnabled') || {}).checked,
     checkUpdatesOnStartup: !!(document.getElementById('autoCheckOnStartup') || {}).checked,
     autoCheckUpdatesHours: Number.isFinite(rawHrs) ? Math.min(168, Math.max(1, rawHrs)) : 6,
-    crashAutoRestart: document.getElementById('autoCrashRestart').checked
+    autoUpdateManager: !!(document.getElementById('autoUpdateManager') || {}).checked,
+    autoUpdateMods: !!(document.getElementById('autoUpdateMods') || {}).checked,
+    autoUpdateServer: !!(document.getElementById('autoUpdateServer') || {}).checked,
+    crashAutoRestart: !!(document.getElementById('autoCrashRestart') || {}).checked,
+    autoKickPhantomPlayers: !!(document.getElementById('autoKickPhantomPlayers') || {}).checked
   };
   const { data } = await api('/api/automation', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
@@ -7010,43 +7065,75 @@ function exportManagerLogs() {
 }
 
 function renderBootAutoStartUI(status) {
-  const enEl = document.getElementById('bootAutoStartEnabled');
-  const wrap = document.getElementById('bootAutoStartProfilesWrap');
   const listEl = document.getElementById('bootAutoStartProfilesList');
-  const stEl = document.getElementById('bootAutoStartTaskState');
-  if (!enEl) return;
-  const en = !!(status && status.enabled);
-  enEl.checked = en;
-  if (wrap) wrap.style.display = en ? 'block' : 'none';
-  if (stEl) stEl.textContent = status && status.taskExists ? `Task: ${status.taskState || 'Ready'}` : 'Task: Not registered';
-  if (listEl) {
-    const selected = new Set(asArr(status && status.profiles));
-    const profs = asArr(localProfilesCache);
-    if (!profs.length) {
-      listEl.innerHTML = '<span class="muted" style="font-size:11.5px;">No local profiles yet.</span>';
-    } else {
-      listEl.innerHTML = profs.map(p => {
-        const pid = p.profileId;
-        const chk = selected.has(pid) ? 'checked' : '';
-        return `<label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; cursor:pointer; background:#0f131c; border:1px solid var(--border); padding:4px 8px; border-radius:6px;"><input type="checkbox" class="boot-prof-chk" value="${escAttr(pid)}" ${chk}>${escHtml(p.displayName || pid)}</label>`;
-      }).join('');
-    }
+  if (!listEl) return;
+  const selected = new Set(asArr(status && status.profiles).map(s => String(s).toLowerCase()));
+  const profs = asArr(localProfilesCache);
+  if (!profs.length) {
+    listEl.innerHTML = '<span class="muted" style="font-size:11.5px;">No local profiles yet.</span>';
+    return;
+  }
+  listEl.innerHTML = profs.map(p => {
+    const pid = p.profileId;
+    const isOn = selected.has(String(pid).toLowerCase());
+    return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#0f131c; border:1px solid var(--border); padding:6px 10px; border-radius:7px;">
+      <span style="font-size:12.5px; font-weight:600;">${escHtml(p.displayName || pid)}</span>
+      <div class="btn-row">
+        ${isOn
+          ? `<span class="badge online" style="padding:2px 8px; font-size:10.5px;"><span class="dot"></span>ON</span><button type="button" class="btn btn-sm btn-red" onclick="toggleBootAutoStartProfile('${escAttr(pid)}', false)">Delete</button>`
+          : `<button type="button" class="btn btn-sm btn-green" onclick="toggleBootAutoStartProfile('${escAttr(pid)}', true)">Create Task</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function toggleBootAutoStartProfile(profileId, enabled) {
+  const { data } = await api('/api/system/boot-autostart/toggle-profile', 'POST', { profileId, enabled: !!enabled });
+  toast(data.ok ? data.message : (data.error || 'Failed to update boot auto-start task.'), data.ok ? 'ok' : 'err');
+  if (data.status) renderBootAutoStartUI(data.status);
+}
+
+function syncVercelMasterUi() {
+  const pOn = !!(document.getElementById('dashPortalToggle') || {}).checked;
+  const rOn = !!(document.getElementById('rcEnabled') || {}).checked;
+  const anyOn = pOn || rOn;
+  const mTog = document.getElementById('dashVercelMasterToggle');
+  const mBadge = document.getElementById('dashVercelMasterBadge');
+  const mSum = document.getElementById('dashVercelSummary');
+  if (mTog) mTog.checked = anyOn;
+  if (mBadge) {
+    mBadge.className = 'badge ' + (anyOn ? 'online' : 'warn');
+    mBadge.innerHTML = `<span class="dot"></span>${anyOn ? 'ACTIVE' : 'OFF'}`;
+  }
+  if (mSum) {
+    const parts = [];
+    if (pOn) parts.push('Player Portal ON');
+    if (rOn) parts.push('Remote Manager ON');
+    mSum.textContent = parts.length ? parts.join(' • ') : 'Turn on Player Portal or Remote Phone Manager below';
   }
 }
 
-async function onBootAutoStartToggle() {
-  const en = !!(document.getElementById('bootAutoStartEnabled') || {}).checked;
-  const wrap = document.getElementById('bootAutoStartProfilesWrap');
-  if (wrap) wrap.style.display = en ? 'block' : 'none';
-  if (!en) await saveBootAutoStart();
+async function onVercelMasterToggle(enabled) {
+  if (!enabled) {
+    const pOn = !!(document.getElementById('dashPortalToggle') || {}).checked;
+    const rOn = !!(document.getElementById('rcEnabled') || {}).checked;
+    if (pOn) await togglePortalSyncQuick(false);
+    if (rOn) {
+      const rEl = document.getElementById('rcEnabled');
+      if (rEl) rEl.checked = false;
+      await saveRemoteControlSettings();
+    }
+  } else {
+    await togglePortalSyncQuick(true);
+  }
+  syncVercelMasterUi();
 }
 
-async function saveBootAutoStart() {
-  const en = !!(document.getElementById('bootAutoStartEnabled') || {}).checked;
-  const profiles = Array.from(document.querySelectorAll('.boot-prof-chk:checked')).map(el => el.value);
-  const { data } = await api('/api/system/boot-autostart', 'POST', { enabled: en, profiles });
-  toast(data.ok ? data.message : (data.error || 'Failed to update boot auto-start.'), data.ok ? 'ok' : 'err');
-  if (data.status) renderBootAutoStartUI(data.status);
+function toggleVercelEditDrawer(which) {
+  const id = which === 'remote' ? 'vercelRemoteEditDrawer' : 'vercelPlayerEditDrawer';
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none';
 }
 
 // --- REMOTE PHONE WEB MANAGER ---
@@ -7084,6 +7171,7 @@ function renderRemoteControlStatus(data) {
       errEl.textContent = '';
     }
   }
+  if (typeof syncVercelMasterUi === 'function') syncVercelMasterUi();
 }
 
 async function loadRemoteControl() {
@@ -7178,11 +7266,11 @@ populateMapDropdown('cfgMapSelect', 'TheIsland');
 populateMapDropdown('welMapSelect', 'TheIsland');
 populateMapDropdown('npmMapSelect', 'Fjordur');
 if (typeof initUnsavedAndShortcuts === 'function') initUnsavedAndShortcuts();
-refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat(); loadAutomation();
+refreshStatus(); loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation();
 setInterval(refreshStatus, 5000);
 setInterval(() => {
   if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'logs' && document.getElementById('autoRefreshLog').checked) loadLogs();
-  if (document.getElementById('tab-dashboard').classList.contains('active')) loadChat();
+  if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'rcon') loadChat();
   if (document.getElementById('tab-manager-logs').classList.contains('active') && document.getElementById('mlAutoRefresh').checked) loadManagerLogs(true);
 }, 5000);
 </script>

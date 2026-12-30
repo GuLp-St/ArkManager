@@ -9,6 +9,118 @@ $script:LastWatchdogHeartbeatAt    = $null
 $script:LastFastWatchdogCheck      = (Get-Date).AddMinutes(-5)
 $script:LastMetricsSampleAt        = (Get-Date).AddMinutes(-5)
 $script:BootAutoStartTaskName      = "ARK Server Manager Auto-Start"
+$script:PhantomLogOffsetByProfile  = @{}
+$script:PhantomTimeoutSeenByProfile = @{}
+$script:PhantomKickCooldownByProfile = @{}
+
+function Invoke-PhantomPlayerCheck {
+    param(
+        [string]$ProfileId,
+        [hashtable]$Cfg,
+        [string]$LogsDir,
+        [array]$OnlinePlayers = @()
+    )
+    if ([string]::IsNullOrWhiteSpace($ProfileId) -or -not $Cfg -or $Cfg["ENABLE_RCON"] -ine "true") { return 0 }
+    if (-not $LogsDir) { return 0 }
+    $logPath = Join-Path $LogsDir "ShooterGame.log"
+    if (-not (Test-Path -LiteralPath $logPath)) { return 0 }
+
+    if (-not $script:PhantomTimeoutSeenByProfile.ContainsKey($ProfileId)) {
+        $script:PhantomTimeoutSeenByProfile[$ProfileId] = @{}
+    }
+    if (-not $script:PhantomKickCooldownByProfile.ContainsKey($ProfileId)) {
+        $script:PhantomKickCooldownByProfile[$ProfileId] = @{}
+    }
+    $timeoutMap = $script:PhantomTimeoutSeenByProfile[$ProfileId]
+    $coolMap = $script:PhantomKickCooldownByProfile[$ProfileId]
+    $now = Get-Date
+    $kicked = 0
+
+    $onlineIds = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($op in @($OnlinePlayers)) {
+        $sid = ""
+        if ($op -is [hashtable] -and $op.ContainsKey("steamId")) { $sid = [string]$op["steamId"] }
+        elseif ($null -ne $op -and $null -ne $op.PSObject.Properties["steamId"]) { $sid = [string]$op.steamId }
+        if ($sid -match '^7656119\d{10}$') { [void]$onlineIds.Add($sid) }
+    }
+
+    function _TryKickPhantom([string]$SteamId, [string]$Reason) {
+        if ($SteamId -notmatch '^7656119\d{10}$') { return $false }
+        if ($coolMap.ContainsKey($SteamId) -and (($now - $coolMap[$SteamId]).TotalSeconds -lt 60)) { return $false }
+        try {
+            if ("ArkRconClient" -as [type]) {
+                [void][ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], "KickPlayer $SteamId")
+            } else {
+                return $false
+            }
+            $coolMap[$SteamId] = $now
+            if ($timeoutMap.ContainsKey($SteamId)) { $timeoutMap.Remove($SteamId) }
+            if (Get-Command -Name "Write-MgrLog" -ErrorAction SilentlyContinue) {
+                Write-MgrLog -Category "server" -Level "warn" -ProfileId $ProfileId -Action "Auto-Kicked Phantom Player" -Detail "Kicked Steam64 $SteamId ($Reason)."
+            }
+            return $true
+        } catch {
+            return $false
+        }
+    }
+
+    try {
+        $fi = Get-Item -LiteralPath $logPath -ErrorAction Stop
+        $len = [int64]$fi.Length
+        if (-not $script:PhantomLogOffsetByProfile.ContainsKey($ProfileId) -or $len -lt [int64]$script:PhantomLogOffsetByProfile[$ProfileId]) {
+            # First run or log rotated: start at EOF so old log entries never trigger kicks
+            $script:PhantomLogOffsetByProfile[$ProfileId] = $len
+            return 0
+        }
+        $prevOffset = [int64]$script:PhantomLogOffsetByProfile[$ProfileId]
+        if ($len -gt $prevOffset) {
+            $fs = [System.IO.FileStream]::new($logPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $chunk = ""
+            try {
+                [void]$fs.Seek($prevOffset, [System.IO.SeekOrigin]::Begin)
+                $toRead = [int][math]::Min(65536, ($len - $prevOffset))
+                $buf = New-Object byte[] $toRead
+                $read = $fs.Read($buf, 0, $toRead)
+                $chunk = [System.Text.Encoding]::UTF8.GetString($buf, 0, $read)
+                $script:PhantomLogOffsetByProfile[$ProfileId] = ($prevOffset + $read)
+            } finally {
+                $fs.Dispose()
+            }
+
+            foreach ($line in ($chunk -split "\r?\n")) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                $idMatch = [regex]::Match($line, '\b(7656119\d{10})\b')
+                if (-not $idMatch.Success) { continue }
+                $sid = $idMatch.Groups[1].Value
+                if ($line -match '(?i)(already connected|already logged in|join failure|duplicate|already exists)') {
+                    if (_TryKickPhantom -SteamId $sid -Reason "duplicate/already-connected phantom rejection") {
+                        $kicked++
+                    }
+                }
+                elseif ($line -match '(?i)(Connection TIMED OUT|UNetConnection::Close)') {
+                    $timeoutMap[$sid] = $now
+                }
+            }
+        }
+    } catch { }
+
+    # Check any timed-out players still stuck as phantoms in online list after 15s (up to 180s)
+    foreach ($tsid in @($timeoutMap.Keys)) {
+        $seenAt = $timeoutMap[$tsid]
+        $ageSec = ($now - $seenAt).TotalSeconds
+        if ($ageSec -gt 180 -or -not $onlineIds.Contains($tsid)) {
+            $timeoutMap.Remove($tsid)
+            continue
+        }
+        if ($ageSec -ge 15) {
+            if (_TryKickPhantom -SteamId $tsid -Reason "stuck phantom after connection timeout") {
+                $kicked++
+            }
+        }
+    }
+
+    return $kicked
+}
 
 function Get-ServerBootStage {
     param(

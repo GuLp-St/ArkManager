@@ -140,9 +140,10 @@
 
   @media (max-width: 820px) {
     .shell { flex-direction: column; }
-    .sidebar { width: 100%; height: auto; position: sticky; top: 0; z-index: 40; padding: 12px 12px 10px; border-right: none; border-bottom: 1px solid var(--border); }
-    .brand { padding: 0 2px 10px; margin-bottom: 8px; }
-    .nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 6px; padding-bottom: 2px; }
+    .sidebar { width: 100%; height: auto; position: sticky; top: 0; z-index: 40; padding: 9px 12px 8px; border-right: none; border-bottom: 1px solid var(--border); }
+    .brand { padding: 0 0 8px; margin-bottom: 7px; }
+    .brand-icon { width: 32px; height: 32px; }
+    .nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 6px; padding-bottom: 1px; }
     .nav button { white-space: nowrap; flex-shrink: 0; padding: 7px 11px; font-size: 12.5px; background: var(--card); border: 1px solid var(--border); }
     .main { padding: 14px 12px 54px; }
     .card { padding: 14px; }
@@ -251,12 +252,18 @@
   <!-- AUTHENTICATED PLAYER PORTAL -->
   <div class="shell" id="portalShell" style="display:none;">
     <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-icon"><img src="/icon.png" alt="ARK Player Portal"></div>
-        <div class="brand-text">
-          <h1 id="sideServerName">MyWorld</h1>
-          <span id="sideMapName">Caballus_P</span>
+      <div class="brand" style="justify-content:space-between; align-items:center; gap:8px;">
+        <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+          <div class="brand-icon"><img src="/icon.png" alt="ARK Player Portal"></div>
+          <div class="brand-text" style="min-width:0;">
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+              <h1 id="sideServerName" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:165px;">MyWorld</h1>
+              <span id="sideBadge" class="badge offline" style="padding:2px 8px; font-size:10px;"><span class="dot" style="width:6px;height:6px;"></span>OFFLINE</span>
+            </div>
+            <span id="sideMapName">Caballus_P</span>
+          </div>
         </div>
+        <button class="btn btn-sm" onclick="switchToDirectory()" style="padding:5px 10px; flex-shrink:0;" title="Back to Server Directory">Home</button>
       </div>
       <nav class="nav">
         <button class="active" data-tab="overview">Server Overview</button>
@@ -265,11 +272,6 @@
         <button data-tab="dododex">Dododex Calculator</button>
         <button data-tab="codex">Resource Codex</button>
       </nav>
-      <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; flex-direction:column; gap:8px;">
-        <span id="sideBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
-        <button class="btn btn-sm" onclick="openAdminKeyModal()">&#128274; Remote Admin</button>
-        <button class="btn btn-sm" onclick="switchToDirectory()">Switch Server</button>
-      </div>
     </aside>
 
     <main class="main">
