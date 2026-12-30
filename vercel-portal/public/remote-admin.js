@@ -116,6 +116,7 @@
   };
 
   window.signOutRemoteAdmin = function signOutRemoteAdmin() {
+    if (typeof window.closeRaDrawer === 'function') window.closeRaDrawer();
     localStorage.removeItem(LS_KEY);
     adminKey = '';
     adminData = null;
@@ -128,6 +129,7 @@
   };
 
   window.exitRemoteAdminToPortal = function exitRemoteAdminToPortal() {
+    if (typeof window.closeRaDrawer === 'function') window.closeRaDrawer();
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     const ra = document.getElementById('remoteAdminView');
     if (ra) ra.style.display = 'none';
@@ -137,8 +139,10 @@
   };
 
   window.switchRemoteAdminTab = function switchRemoteAdminTab(tab) {
+    if (typeof window.closeRaDrawer === 'function') window.closeRaDrawer();
     activeTab = tab;
     document.querySelectorAll('#raTabs button').forEach(b => b.classList.toggle('active', b.dataset.ratab === tab));
+    window.scrollTo({ top: 0, behavior: 'instant' });
     renderRemoteAdmin(true);
   };
 
