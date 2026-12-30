@@ -358,6 +358,10 @@
   .mod-col-diff.ok { background: var(--green-bg); border: 1px solid rgba(34,197,94,0.38); color: #bbf7d0; }
   .mod-col-diff.warn { background: var(--amber-bg); border: 1px solid rgba(245,158,11,0.42); color: #fde68a; }
   .mod-col-diff.err { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.42); color: #fecaca; }
+  .player-col-bar { background: #12151e; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .player-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 7px; }
+  .col-import-preview { margin-top: 9px; padding: 9px 11px; border-radius: 8px; background: #12151e; border: 1px solid rgba(56,189,248,0.35); font-size: 12px; line-height: 1.45; }
+  .col-import-preview.err { background: var(--red-bg); border-color: rgba(239,68,68,0.42); color: #fecaca; }
   .mod-status-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
   .mod-status-installed { background: var(--green-bg); color: var(--green); }
   .mod-status-outdated { background: var(--amber-bg); color: var(--amber); }
@@ -1390,21 +1394,18 @@
           </div>
         </div>
 
-        <div class="card" id="modCollectionCard">
-          <h3 style="margin:0 0 6px;">Steam Workshop Collection</h3>
+        <div class="card" id="modColImportCard">
+          <h3 style="margin:0 0 6px;">Import from Steam Collection <span class="muted" style="font-weight:400; font-size:11.5px;">(Admin tool)</span></h3>
+          <div class="muted" style="font-size:11.5px; margin-bottom:8px;">Fetch any Workshop Collection to merge, overwrite, or create a new global Mod Profile. Never modifies your Player Collection link.</div>
           <div class="inline-row" style="margin-bottom:8px;">
-            <input id="modCollectionInput" placeholder="Paste Collection URL or ID (e.g. 3865157426)" oninput="onModCollectionInputChange()">
-            <button type="button" class="btn btn-sm btn-primary" id="btnFetchModCol" onclick="fetchAndCheckCollection()">Fetch &amp; Check</button>
+            <input id="modColImportInput" placeholder="Paste any Collection URL or ID to import..." onkeydown="if(event.key==='Enter') fetchImportCollection()">
+            <button type="button" class="btn btn-sm btn-primary" id="btnFetchColImport" onclick="fetchImportCollection()">Fetch</button>
           </div>
           <div class="btn-row" style="justify-content:space-between;">
-            <div class="btn-row">
-              <a class="btn btn-green btn-sm" id="modColSteamBtn" href="#" style="display:none;text-decoration:none;">Open in Steam</a>
-              <a class="btn btn-sm" id="modColWebBtn" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;">Web</a>
-              <button type="button" class="btn btn-sm" id="btnClearModCol" onclick="clearModCollection()" style="display:none;">Clear</button>
-            </div>
-            <span class="chip" id="modColSuggestChip" onclick="applySuggestedCollection('3865157426')" title="Original 9-Mod Caballus + QoL Collection">Suggested: 3865157426</span>
+            <button type="button" class="btn btn-sm" id="btnClearColImport" onclick="clearImportCollection()" style="display:none;">Clear</button>
+            <span class="chip" onclick="quickFetchImportCollection('3865157426')" title="Original 9-Mod Caballus + QoL Collection">Try: 3865157426</span>
           </div>
-          <div id="modColDiffBox" style="display:none;"></div>
+          <div id="modColImportBox" style="display:none;"></div>
         </div>
       </div>
 
@@ -1419,6 +1420,27 @@
             <input type="text" id="modSearchInput" placeholder="Filter mods..." oninput="onModSearchChange(this.value)" style="background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:6px 10px; font-size:12.5px; width:190px;">
             <button type="button" class="btn btn-sm btn-red" onclick="clearAllModsPrompt()">Clear All</button>
           </div>
+        </div>
+
+        <!-- PINNED PLAYER SUBSCRIBE COLLECTION (SAVED WITH PROFILE & PORTAL) -->
+        <div class="player-col-bar" id="playerCollectionBar">
+          <div class="player-col-head">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:12.5px;">Player Subscribe Collection</strong>
+              <span class="muted" style="font-size:11.5px;">Saved with this profile &amp; synced to Player Portal</span>
+            </div>
+            <div class="btn-row">
+              <a class="btn btn-green btn-sm" id="modColSteamBtn" href="#" style="display:none;text-decoration:none; padding:4px 9px; font-size:11.5px;">Open in Steam</a>
+              <a class="btn btn-sm" id="modColWebBtn" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none; padding:4px 9px; font-size:11.5px;">Web</a>
+              <button type="button" class="btn btn-sm" id="btnClearModCol" onclick="clearModCollection()" style="display:none; padding:4px 9px; font-size:11.5px;">Clear</button>
+              <span class="chip" id="modColSuggestChip" onclick="applySuggestedCollection('3865157426')" title="Original 9-Mod Caballus + QoL Collection">Suggested: 3865157426</span>
+            </div>
+          </div>
+          <div class="inline-row">
+            <input id="modCollectionInput" placeholder="Paste your server's Steam Collection URL or ID for players to subscribe..." oninput="onModCollectionInputChange()" onkeydown="if(event.key==='Enter') validateAndSavePlayerCollection()">
+            <button type="button" class="btn btn-sm btn-primary" id="btnFetchModCol" onclick="validateAndSavePlayerCollection()">Validate &amp; Save</button>
+          </div>
+          <div id="modColDiffBox" style="display:none;"></div>
         </div>
 
         <div class="inline-row" style="margin-bottom:8px;">
@@ -4604,7 +4626,9 @@ let modsDirtyState = false;
 let currentMapMod = null; // { id, name, status }
 let modCatalogCache = [];
 let modProfilesState = { builtin: [], custom: [] };
-let fetchedCollectionState = null; // { collectionId, title, items }
+let fetchedCollectionState = null; // Player Subscribe Collection validation state: { collectionId, title, items }
+let importCollectionState = null;  // Admin Collection Importer state: { collectionId, title, items }
+let lastCollectionMissingIds = [];
 let selectedModIds = new Set();
 let lastClickedModId = null;
 let modSearchQuery = '';
@@ -4663,28 +4687,50 @@ function applySuggestedCollection(id) {
   updateModCollectionButtons(colId);
   modsDirtyState = true;
   updateModSyncUi();
-  fetchAndCheckCollection();
+  validateAndSavePlayerCollection();
 }
 
 function clearModCollection() {
   const inp = document.getElementById('modCollectionInput');
   if (inp) inp.value = '';
   fetchedCollectionState = null;
+  lastCollectionMissingIds = [];
   updateModCollectionButtons('');
   renderCollectionDiffBox();
   modsDirtyState = true;
   updateModSyncUi();
-  toast('Cleared collection link (click Save Config).', 'warn');
+  toast('Cleared Player Collection link (click Save Config).', 'warn');
 }
 
-async function fetchAndCheckCollection() {
+function getCollectionDiff(colItems) {
+  const items = asArr(colItems);
+  const colIds = new Set(items.map(i => i.id));
+  const mapId = currentMapMod ? currentMapMod.id : extractModId((document.getElementById('modMapInput') || {}).value);
+  const activeIds = new Set(currentMods.filter(m => m.enabled).map(m => m.id));
+  if (mapId) activeIds.add(mapId);
+
+  const missingFromServer = items.filter(i => !activeIds.has(i.id));
+  const extraOnServer = [];
+  if (mapId && !colIds.has(mapId)) extraOnServer.push(mapId);
+  currentMods.filter(m => m.enabled && !colIds.has(m.id)).forEach(m => extraOnServer.push(m.id));
+  return { missingFromServer, extraOnServer };
+}
+
+async function validateAndSavePlayerCollection() {
   const inp = document.getElementById('modCollectionInput');
   const colId = extractModId(inp ? inp.value : '');
-  if (!colId) return toast('Paste a Steam Collection URL or ID first.', 'warn');
+  if (!colId) {
+    // Empty input -> save cleared collection link directly
+    fetchedCollectionState = null;
+    lastCollectionMissingIds = [];
+    renderCollectionDiffBox();
+    await saveMods();
+    return;
+  }
   if (inp) inp.value = colId;
   updateModCollectionButtons(colId);
   const btn = document.getElementById('btnFetchModCol');
-  if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Validating...'; }
   try {
     const { data } = await api('/api/mods/collection/fetch', 'POST', { collectionId: colId });
     if (!data || !data.ok) {
@@ -4693,20 +4739,37 @@ async function fetchAndCheckCollection() {
       if (box) {
         box.style.display = 'block';
         box.className = 'mod-col-diff err';
-        box.textContent = (data && data.error) || 'Failed to fetch Steam Collection.';
+        box.innerHTML = `<div style="margin-bottom:6px;">${escHtml((data && data.error) || 'Failed to fetch Steam Collection.')}</div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-amber" onclick="savePlayerCollectionAnyway()">Save Link Anyway</button>
+            <button type="button" class="btn btn-sm" onclick="dismissPlayerCollectionDiff()">Cancel</button>
+          </div>`;
       }
-      return toast((data && data.error) || 'Collection fetch failed.', 'err');
+      return toast((data && data.error) || 'Collection validation failed.', 'err');
     }
     fetchedCollectionState = data;
     asArr(data.items).forEach(it => { if (it.id && it.name) knownMap[it.id] = it.name; });
-    renderCollectionDiffBox();
-    toast(`Fetched "${data.title}" (${asArr(data.items).length} mods).`, 'ok');
+    const diff = getCollectionDiff(data.items);
+    lastCollectionMissingIds = diff.extraOnServer;
+    if (diff.missingFromServer.length === 0 && diff.extraOnServer.length === 0) {
+      // Perfect match -> direct save!
+      await saveMods();
+      const box = document.getElementById('modColDiffBox');
+      if (box) {
+        box.style.display = 'block';
+        box.className = 'mod-col-diff ok';
+        box.innerHTML = `<strong>&#10003; Verified Match with "${escHtml(data.title)}" (${asArr(data.items).length}/${asArr(data.items).length}) &mdash; saved!</strong>`;
+      }
+    } else {
+      renderCollectionDiffBox(true);
+      toast('Collection mismatch detected — review options below before saving.', 'warn');
+    }
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Fetch & Check'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Validate & Save'; }
   }
 }
 
-function renderCollectionDiffBox() {
+function renderCollectionDiffBox(showSavePrompt = false) {
   const box = document.getElementById('modColDiffBox');
   if (!box) return;
   if (!fetchedCollectionState || !fetchedCollectionState.items) {
@@ -4715,15 +4778,8 @@ function renderCollectionDiffBox() {
     return;
   }
   const colItems = asArr(fetchedCollectionState.items);
-  const colIds = new Set(colItems.map(i => i.id));
-  const mapId = extractModId((document.getElementById('modMapInput') || {}).value);
-  const activeIds = new Set(currentMods.filter(m => m.enabled).map(m => m.id));
-  if (mapId) activeIds.add(mapId);
-
-  const missingFromServer = colItems.filter(i => !activeIds.has(i.id));
-  const extraOnServer = [];
-  if (mapId && !colIds.has(mapId)) extraOnServer.push(mapId);
-  currentMods.filter(m => m.enabled && !colIds.has(m.id)).forEach(m => extraOnServer.push(m.id));
+  const { missingFromServer, extraOnServer } = getCollectionDiff(colItems);
+  lastCollectionMissingIds = extraOnServer;
 
   box.style.display = 'block';
   if (missingFromServer.length === 0 && extraOnServer.length === 0) {
@@ -4731,20 +4787,35 @@ function renderCollectionDiffBox() {
     box.innerHTML = `<strong>&#10003; Matches "${escHtml(fetchedCollectionState.title)}" (${colItems.length}/${colItems.length})</strong>`;
   } else {
     box.className = 'mod-col-diff warn';
-    const parts = [];
-    if (missingFromServer.length > 0) parts.push(`${missingFromServer.length} in collection not active`);
-    if (extraOnServer.length > 0) parts.push(`${extraOnServer.length} active not in collection`);
-    box.innerHTML = `<div style="margin-bottom:6px;"><strong>Mismatch with "${escHtml(fetchedCollectionState.title)}":</strong> ${parts.join(' &bull; ')}</div>
-      <div class="btn-row">
-        ${missingFromServer.length > 0 ? `<button type="button" class="btn btn-sm btn-green" onclick="applyCollectionMissing()">Add ${missingFromServer.length} Missing</button>` : ''}
-        <button type="button" class="btn btn-sm btn-amber" onclick="replaceWithCollection()">Replace List with Collection (${colItems.length})</button>
-      </div>`;
+    const lines = [];
+    if (missingFromServer.length > 0) {
+      lines.push(`<div>&bull; <strong>${missingFromServer.length}</strong> mod(s) in this collection are not active on your server.</div>`);
+    }
+    if (extraOnServer.length > 0) {
+      lines.push(`<div>&bull; <strong>${extraOnServer.length}</strong> active server mod(s) are missing from this Steam Collection &mdash; players using this link won&rsquo;t get them.</div>`);
+    }
+    const btns = [];
+    if (missingFromServer.length > 0) {
+      btns.push(`<button type="button" class="btn btn-sm btn-green" onclick="addCollectionMissingAndSave()">Add ${missingFromServer.length} Missing &amp; Save Link</button>`);
+    }
+    if (extraOnServer.length > 0) {
+      btns.push(`<button type="button" class="btn btn-sm" onclick="copyMissingFromCollectionIds()">Copy Missing IDs</button>`);
+    }
+    if (showSavePrompt) {
+      btns.push(`<button type="button" class="btn btn-sm btn-amber" onclick="savePlayerCollectionAnyway()">Save Link Anyway</button>`);
+      btns.push(`<button type="button" class="btn btn-sm" onclick="dismissPlayerCollectionDiff()">Cancel</button>`);
+    } else {
+      btns.push(`<button type="button" class="btn btn-sm btn-amber" onclick="savePlayerCollectionAnyway()">Save Link Anyway</button>`);
+    }
+    box.innerHTML = `<div style="margin-bottom:5px;"><strong>Mismatch with "${escHtml(fetchedCollectionState.title)}" (${colItems.length} in collection):</strong></div>
+      <div style="margin-bottom:7px;">${lines.join('')}</div>
+      <div class="btn-row">${btns.join('')}</div>`;
   }
 }
 
-function applyCollectionMissing() {
+async function addCollectionMissingAndSave() {
   if (!fetchedCollectionState) return;
-  const mapId = extractModId((document.getElementById('modMapInput') || {}).value);
+  const mapId = currentMapMod ? currentMapMod.id : extractModId((document.getElementById('modMapInput') || {}).value);
   let added = 0, enabledExisting = 0;
   asArr(fetchedCollectionState.items).forEach(it => {
     if (it.id === mapId) return;
@@ -4759,14 +4830,132 @@ function applyCollectionMissing() {
   });
   modsDirtyState = true;
   renderModsTable();
-  toast(`Synced collection: added ${added}, re-enabled ${enabledExisting} (click Save Config).`, 'warn');
+  await saveMods();
+  toast(`Added ${added}, re-enabled ${enabledExisting}, and saved Player Collection link!`, 'ok');
 }
 
-function replaceWithCollection() {
-  if (!fetchedCollectionState) return;
-  const colItems = asArr(fetchedCollectionState.items);
-  if (!confirm(`Replace your current mod list with all ${colItems.length} item(s) from "${fetchedCollectionState.title}"?\n\nYou can still tweak or cancel before clicking Save Config.`)) return;
-  const curMapId = extractModId((document.getElementById('modMapInput') || {}).value);
+async function savePlayerCollectionAnyway() {
+  await saveMods();
+}
+
+function dismissPlayerCollectionDiff() {
+  fetchedCollectionState = null;
+  lastCollectionMissingIds = [];
+  renderCollectionDiffBox();
+}
+
+async function copyMissingFromCollectionIds() {
+  if (!lastCollectionMissingIds || lastCollectionMissingIds.length === 0) return toast('No missing IDs to copy.', 'warn');
+  const txt = lastCollectionMissingIds.join(',');
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast(`Copied ${lastCollectionMissingIds.length} ID(s) missing from Steam Collection.`, 'ok');
+  } catch (e) {
+    prompt('Copy these IDs and add them to your Steam Collection:', txt);
+  }
+}
+
+// --- ADMIN STEAM COLLECTION IMPORTER (SEPARATE FROM PLAYER LINK) ---
+function quickFetchImportCollection(id) {
+  const inp = document.getElementById('modColImportInput');
+  if (inp) inp.value = extractModId(id || SUGGESTED_COLLECTION_ID);
+  fetchImportCollection();
+}
+
+function clearImportCollection() {
+  const inp = document.getElementById('modColImportInput');
+  if (inp) inp.value = '';
+  importCollectionState = null;
+  const box = document.getElementById('modColImportBox');
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  const clr = document.getElementById('btnClearColImport');
+  if (clr) clr.style.display = 'none';
+}
+
+async function fetchImportCollection() {
+  const inp = document.getElementById('modColImportInput');
+  const colId = extractModId(inp ? inp.value : '');
+  if (!colId) return toast('Paste a Steam Collection URL or ID to import.', 'warn');
+  if (inp) inp.value = colId;
+  const btn = document.getElementById('btnFetchColImport');
+  if (btn) { btn.disabled = true; btn.textContent = 'Fetching...'; }
+  try {
+    const { data } = await api('/api/mods/collection/fetch', 'POST', { collectionId: colId });
+    const clr = document.getElementById('btnClearColImport');
+    if (clr) clr.style.display = 'inline-block';
+    const box = document.getElementById('modColImportBox');
+    if (!data || !data.ok) {
+      importCollectionState = null;
+      if (box) {
+        box.style.display = 'block';
+        box.className = 'col-import-preview err';
+        box.textContent = (data && data.error) || 'Failed to fetch Steam Collection.';
+      }
+      return toast((data && data.error) || 'Collection fetch failed.', 'err');
+    }
+    importCollectionState = data;
+    asArr(data.items).forEach(it => { if (it.id && it.name) knownMap[it.id] = it.name; });
+    renderImportCollectionBox();
+    toast(`Fetched "${data.title}" (${asArr(data.items).length} mods) — choose Merge, Overwrite, or New Profile.`, 'ok');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Fetch'; }
+  }
+}
+
+function renderImportCollectionBox() {
+  const box = document.getElementById('modColImportBox');
+  if (!box) return;
+  if (!importCollectionState || !importCollectionState.items) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  const items = asArr(importCollectionState.items);
+  const mapId = currentMapMod ? currentMapMod.id : '';
+  const activeSet = new Set(currentMods.filter(m => m.enabled).map(m => m.id));
+  if (mapId) activeSet.add(mapId);
+  const newCnt = items.filter(i => !activeSet.has(i.id)).length;
+  const alreadyCnt = items.length - newCnt;
+
+  box.style.display = 'block';
+  box.className = 'col-import-preview';
+  box.innerHTML = `<div style="margin-bottom:7px;">
+      <strong>${escHtml(importCollectionState.title)}</strong>
+      <div class="muted" style="font-size:11.5px; margin-top:2px;">${items.length} mod(s) &bull; ${newCnt} new/inactive &bull; ${alreadyCnt} already active</div>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-sm btn-green" onclick="importCollectionMerge()">Merge into Current</button>
+      <button type="button" class="btn btn-sm btn-amber" onclick="importCollectionOverwrite()">Overwrite Current</button>
+      <button type="button" class="btn btn-sm btn-primary" onclick="importCollectionAsNewProfile()">Create New Profile</button>
+    </div>`;
+}
+
+function importCollectionMerge() {
+  if (!importCollectionState) return;
+  const mapId = currentMapMod ? currentMapMod.id : extractModId((document.getElementById('modMapInput') || {}).value);
+  let added = 0, enabledExisting = 0;
+  asArr(importCollectionState.items).forEach(it => {
+    if (it.id === mapId) return;
+    const ex = currentMods.find(m => m.id === it.id);
+    if (ex) {
+      if (!ex.enabled) { ex.enabled = true; enabledExisting++; }
+      if (it.name) ex.name = it.name;
+    } else {
+      currentMods.push({ id: it.id, name: it.name || ('Workshop Mod ' + it.id), enabled: true, status: it.status || 'missing' });
+      added++;
+    }
+  });
+  modsDirtyState = true;
+  renderModsTable();
+  renderImportCollectionBox();
+  toast(`Merged "${importCollectionState.title}": added ${added}, re-enabled ${enabledExisting} (click Save Config).`, 'warn');
+}
+
+function importCollectionOverwrite() {
+  if (!importCollectionState) return;
+  const colItems = asArr(importCollectionState.items);
+  if (!confirm(`Replace your current mod list with all ${colItems.length} item(s) from "${importCollectionState.title}"?\n\nYour Player Collection link will NOT be changed. Click Save Config when ready.`)) return;
+  const curMapId = currentMapMod ? currentMapMod.id : extractModId((document.getElementById('modMapInput') || {}).value);
   const hasCurMap = curMapId && colItems.some(i => i.id === curMapId);
   const knownCaballus = colItems.find(i => i.id === '1679826889');
   let nextMapId = hasCurMap ? curMapId : (knownCaballus ? knownCaballus.id : '');
@@ -4777,7 +4966,34 @@ function replaceWithCollection() {
   selectedModIds.clear();
   modsDirtyState = true;
   renderModsTable();
-  toast(`Replaced mod list with collection (${colItems.length} item(s)) — click Save Config.`, 'warn');
+  renderImportCollectionBox();
+  toast(`Overwrote mod list with "${importCollectionState.title}" (${colItems.length} item(s)) — click Save Config.`, 'warn');
+}
+
+async function importCollectionAsNewProfile() {
+  if (!importCollectionState) return;
+  const colItems = asArr(importCollectionState.items);
+  const defaultName = String(importCollectionState.title || ('Collection ' + importCollectionState.collectionId)).trim();
+  const name = prompt('Name for the new global Mod Profile:', defaultName);
+  if (!name || !name.trim()) return;
+  const curMapId = currentMapMod ? currentMapMod.id : '';
+  const hasCurMap = curMapId && colItems.some(i => i.id === curMapId);
+  const knownCaballus = colItems.find(i => i.id === '1679826889');
+  const mapModId = hasCurMap ? curMapId : (knownCaballus ? knownCaballus.id : '');
+  const modIds = colItems.filter(i => i.id !== mapModId).map(i => i.id);
+  const payload = {
+    name: name.trim(),
+    description: `Imported from Steam Collection ${importCollectionState.collectionId}`,
+    mapModId,
+    collectionId: importCollectionState.collectionId,
+    mods: modIds,
+    disabledMods: []
+  };
+  const { data } = await api('/api/mods/profiles/save', 'POST', payload);
+  if (!data || !data.ok) return toast((data && data.error) || 'Failed to create mod profile.', 'err');
+  modProfilesState.custom = asArr(data.custom);
+  populateModProfilesSelect(data.profile ? data.profile.id : '');
+  toast(`Created global Mod Profile "${name.trim()}" (${colItems.length} mods) — active server unchanged!`, 'ok');
 }
 
 // --- MOD PROFILES (GLOBAL) ---
@@ -5168,6 +5384,7 @@ function renderModsTable() {
   updateModSyncUi();
   renderQuickAddChips();
   renderCollectionDiffBox();
+  if (importCollectionState) renderImportCollectionBox();
 
   const activeCount = currentMods.filter(m => m.enabled).length + (currentMapMod ? 1 : 0);
   const disabledCount = currentMods.filter(m => !m.enabled).length;

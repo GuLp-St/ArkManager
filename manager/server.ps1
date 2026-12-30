@@ -5205,6 +5205,12 @@ function Get-OnboardingStatus {
                 if (-not $man.ok) {
                     Send-Json -Response $res -Data @{ ok = $false; error = "Failed to inspect archive: $($man.error)" } -StatusCode 400; continue
                 }
+                try {
+                    $ccIdx = Read-CloudStorageConfig -RootDir $RootDir
+                    if ($ccIdx.enabled -and $ccIdx.endpoint -and $ccIdx.accessKey) {
+                        Update-CloudBackupsIndexEntry -Config $ccIdx -ProfileId $profId -ZipName $name -Manifest $man
+                    }
+                } catch { }
                 Send-Json -Response $res -Data @{
                     ok                 = $true
                     source             = "cloud"
@@ -5251,6 +5257,9 @@ function Get-OnboardingStatus {
                                 $mpCnt = [int]$manB.modProfileCount
                                 $entryCnt += [int]$manB.entryCount
                                 if ($manB.profileId) { $bProfId = [string]$manB.profileId }
+                                try {
+                                    Update-CloudBackupsIndexEntry -Config $cc -ProfileId $profId -ZipName $resolvedBackup -Manifest $manB
+                                } catch { }
                             }
                         }
                     }
@@ -5991,8 +6000,10 @@ function Get-OnboardingStatus {
             $profId = if ($req.QueryString["profileId"]) { Sanitize-ProfileId ([string]$req.QueryString["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
             $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
             $cloudList = @()
+            $cloudIdx = [hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
             if ($cc.enabled -and $cc.endpoint -and $cc.accessKey) {
                 try { $cloudList = @(Get-CloudProfileBackups -Config $cc -ProfileId $profId) } catch { $cloudList = @() }
+                try { $cloudIdx = Get-CloudBackupsIndex -Config $cc -ProfileId $profId } catch { $cloudIdx = [hashtable]::new([System.StringComparer]::OrdinalIgnoreCase) }
             }
             $localMap = @{}
             if (Test-Path -LiteralPath $pNow.BackupsDir) {
@@ -6014,6 +6025,7 @@ function Get-OnboardingStatus {
             foreach ($cb in $cloudList) {
                 $cloudNames[$cb.name] = $true
                 $hasLocal = $localMap.ContainsKey($cb.name)
+                $idxEntry = if (-not $hasLocal -and $cloudIdx.ContainsKey([string]$cb.name)) { $cloudIdx[[string]$cb.name] } else { $null }
                 $merged.Add(@{
                         name            = $cb.name
                         sizeBytes       = if ($hasLocal) { [int64]$localMap[$cb.name].sizeBytes } else { [int64]$cb.sizeBytes }
@@ -6022,9 +6034,9 @@ function Get-OnboardingStatus {
                         local           = $hasLocal
                         cloud           = $true
                         profileId       = $profId
-                        includes        = if ($hasLocal) { $localMap[$cb.name].includes } else { $null }
-                        hasManifest     = if ($hasLocal) { [bool]$localMap[$cb.name].hasManifest } else { $false }
-                        modProfileCount = if ($hasLocal) { [int]$localMap[$cb.name].modProfileCount } else { 0 }
+                        includes        = if ($hasLocal) { $localMap[$cb.name].includes } elseif ($null -ne $idxEntry) { $idxEntry.includes } else { $null }
+                        hasManifest     = if ($hasLocal) { [bool]$localMap[$cb.name].hasManifest } elseif ($null -ne $idxEntry) { [bool]$idxEntry.hasManifest } else { $false }
+                        modProfileCount = if ($hasLocal) { [int]$localMap[$cb.name].modProfileCount } elseif ($null -ne $idxEntry) { [int]$idxEntry.modProfileCount } else { 0 }
                     })
             }
             foreach ($lk in @($localMap.Keys)) {

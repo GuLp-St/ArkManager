@@ -1616,6 +1616,97 @@ function Sync-CloudProfileBundle {
     }
 }
 
+function Get-CloudBackupsIndex {
+    param([hashtable]$Config, [string]$ProfileId)
+    $map = [hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+    try {
+        Assert-CloudConfigReady -Config $Config
+        $pidClean = Sanitize-CloudSlug -Value $ProfileId -Fallback ""
+        if (-not $pidClean) { return $map }
+        $raw = Invoke-CloudDownloadStringRaw -Config $Config -SubKey "profiles/$pidClean/backups-index.json"
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $map }
+        $obj = ($raw -replace "^\uFEFF", "") | ConvertFrom-Json
+        if ($null -eq $obj) { return $map }
+        foreach ($prop in $obj.PSObject.Properties) {
+            $k = ([string]$prop.Name).Trim()
+            $v = $prop.Value
+            if (-not $k -or $null -eq $v -or $null -eq $v.includes) { continue }
+            $map[$k] = @{
+                includes        = @{
+                    managerConfig = [bool]$v.includes.managerConfig
+                    gameConfig    = [bool]$v.includes.gameConfig
+                    gameSave      = [bool]$v.includes.gameSave
+                }
+                hasManifest     = [bool]$v.hasManifest
+                modProfileCount = if ($null -ne $v.PSObject.Properties["modProfileCount"]) { [int]$v.modProfileCount } else { 0 }
+            }
+        }
+    } catch { }
+    return $map
+}
+
+function Save-CloudBackupsIndex {
+    param([hashtable]$Config, [string]$ProfileId, [hashtable]$Index)
+    Assert-CloudConfigReady -Config $Config
+    $pidClean = Sanitize-CloudSlug -Value $ProfileId -Fallback ""
+    if (-not $pidClean) { return }
+    $serial = @{}
+    foreach ($k in @($Index.Keys)) {
+        $entry = $Index[$k]
+        if ($null -eq $entry -or $null -eq $entry.includes) { continue }
+        $serial[[string]$k] = @{
+            includes        = @{
+                managerConfig = [bool]$entry.includes.managerConfig
+                gameConfig    = [bool]$entry.includes.gameConfig
+                gameSave      = [bool]$entry.includes.gameSave
+            }
+            hasManifest     = [bool]$entry.hasManifest
+            modProfileCount = [int]$entry.modProfileCount
+        }
+    }
+    $json = ConvertTo-Json -InputObject $serial -Depth 5 -Compress
+    if ([string]::IsNullOrWhiteSpace($json)) { $json = "{}" }
+    [void](Invoke-CloudUploadStringRaw -Config $Config -SubKey "profiles/$pidClean/backups-index.json" -Content $json -ContentType "application/json; charset=utf-8")
+}
+
+function Update-CloudBackupsIndexEntry {
+    param(
+        [hashtable]$Config,
+        [string]$ProfileId,
+        [string]$ZipName = "",
+        [hashtable]$Manifest = $null,
+        [string[]]$RemoveNames = @()
+    )
+    try {
+        $pidClean = Sanitize-CloudSlug -Value $ProfileId -Fallback ""
+        if (-not $pidClean) { return }
+        $idx = Get-CloudBackupsIndex -Config $Config -ProfileId $pidClean
+        $changed = $false
+        if ($ZipName -and $null -ne $Manifest -and $null -ne $Manifest.includes) {
+            $idx[$ZipName] = @{
+                includes        = @{
+                    managerConfig = [bool]$Manifest.includes.managerConfig
+                    gameConfig    = [bool]$Manifest.includes.gameConfig
+                    gameSave      = [bool]$Manifest.includes.gameSave
+                }
+                hasManifest     = [bool]$Manifest.hasManifest
+                modProfileCount = [int]$Manifest.modProfileCount
+            }
+            $changed = $true
+        }
+        foreach ($rm in @($RemoveNames)) {
+            $rmClean = ([string]$rm).Trim()
+            if ($rmClean -and $idx.ContainsKey($rmClean)) {
+                $idx.Remove($rmClean)
+                $changed = $true
+            }
+        }
+        if ($changed) {
+            Save-CloudBackupsIndex -Config $Config -ProfileId $pidClean -Index $idx
+        }
+    } catch { }
+}
+
 function Upload-CloudProfileBackupZip {
     param([string]$RootDir, [hashtable]$Config, [string]$ProfileId, [string]$LocalZipPath)
     Assert-CloudConfigReady -Config $Config
@@ -1672,6 +1763,15 @@ function Upload-CloudProfileBackupZip {
     }
 
     try {
+        $upManifest = Get-BackupZipManifest -ZipPath $LocalZipPath
+        if ($upManifest -and $upManifest.ok) {
+            Update-CloudBackupsIndexEntry -Config $Config -ProfileId $pidClean -ZipName $zipName -Manifest $upManifest -RemoveNames @($prunedNames)
+        } elseif ($prunedNames.Count -gt 0) {
+            Update-CloudBackupsIndexEntry -Config $Config -ProfileId $pidClean -RemoveNames @($prunedNames)
+        }
+    } catch { }
+
+    try {
         [void](Sync-CloudProfileBundle -RootDir $RootDir -Config $Config -ProfileId $pidClean -LatestBackupOverride $zipName)
     } catch { }
 
@@ -1711,6 +1811,7 @@ function Remove-CloudProfileBackupZip {
     if (-not $pidClean) { throw "Profile ID is required." }
     if ($ZipName -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $ZipName.Contains("..")) { throw "Invalid backup filename." }
     Invoke-CloudDeleteRaw -Config $Config -SubKey "profiles/$pidClean/backups/$ZipName"
+    Update-CloudBackupsIndexEntry -Config $Config -ProfileId $pidClean -RemoveNames @($ZipName)
     return @{ ok = $true; message = "Deleted $ZipName from cloud profile '$pidClean'." }
 }
 
