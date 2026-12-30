@@ -82,6 +82,8 @@ export default async function handler(req, res) {
       connectionType: String(body.connectionType || '').slice(0, 24),
       connectionLabel: String(body.connectionLabel || '').slice(0, 48),
       connectionNote: String(body.connectionNote || '').slice(0, 180),
+      crossplay: !!body.crossplay,
+      epicOnly: !!body.epicOnly,
       clusterEnabled: !!body.clusterEnabled,
       clusterId: body.clusterEnabled ? String(body.clusterId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) : '',
       hasPassword: !!body.hasPassword,
