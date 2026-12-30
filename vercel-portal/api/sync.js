@@ -69,6 +69,12 @@ export default async function handler(req, res) {
       playersOnline: Number(body.playersOnline || 0),
       maxPlayers: Number(body.maxPlayers || 20),
       players: Array.isArray(body.players) ? body.players.map(p => String(p).slice(0, 64)).slice(0, 128) : [],
+      recentActivity: Array.isArray(body.recentActivity)
+        ? body.recentActivity
+          .filter(ev => ev && (ev.type === 'join' || ev.type === 'leave') && ev.player)
+          .map(ev => ({ type: ev.type, player: String(ev.player).slice(0, 64), at: String(ev.at || '').slice(0, 40) }))
+          .slice(0, 25)
+        : [],
       joinHost: String(body.joinHost || '').slice(0, 128),
       gamePort: String(body.gamePort || '7777').replace(/[^\d]/g, ''),
       queryPort: String(body.queryPort || '27015').replace(/[^\d]/g, ''),

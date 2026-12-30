@@ -1,3 +1,7 @@
+param(
+    [switch]$AutoStartServers
+)
+
 $ErrorActionPreference = 'Stop'
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -168,6 +172,10 @@ function Write-MgrLog {
 $CloudStorageScript = Join-Path $ScriptsDir "cloud-storage.ps1"
 if (Test-Path $CloudStorageScript) {
     . $CloudStorageScript
+}
+$MonitoringLib = Join-Path $ScriptDir "lib\monitoring.ps1"
+if (Test-Path -LiteralPath $MonitoringLib) {
+    . $MonitoringLib
 }
 $UpdateBat = Join-Path $ScriptsDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
@@ -1321,6 +1329,7 @@ function Build-PortalSnapshot {
         playersOnline   = $playerNames.Count
         maxPlayers      = [int]($(if ($cfg["MAX_PLAYERS"] -match '^\d+$') { $cfg["MAX_PLAYERS"] } else { 20 }))
         players         = @($playerNames)
+        recentActivity  = @(if (Get-Command -Name "Get-PlayerActivityHistory" -ErrorAction SilentlyContinue) { Get-PlayerActivityHistory -ProfileId $script:CurrentProfileId } else { @() })
         joinHost        = $joinHost
         gamePort        = $gPort
         queryPort       = $qPort
@@ -3328,9 +3337,14 @@ function Invoke-ProfileMaintenance {
 
 function Invoke-Watchdog {
     $now = Get-Date
+    $script:LastWatchdogHeartbeatAt = $now
     $savedCtx = $script:CurrentProfileId
+    $doFast = (($now - $script:LastFastWatchdogCheck).TotalSeconds -ge 15)
+    $doMetrics = (($now - $script:LastMetricsSampleAt).TotalSeconds -ge 30)
     $doHeavy = (($now - $script:LastWatchdogCheck).TotalSeconds -ge 60)
     $isStartupRun = $false
+    if ($doFast) { $script:LastFastWatchdogCheck = $now }
+    if ($doMetrics) { $script:LastMetricsSampleAt = $now }
     if ($doHeavy) {
         $script:LastWatchdogCheck = $now
         $isStartupRun = (-not $script:StartupUpdateCheckDone)
@@ -3339,6 +3353,51 @@ function Invoke-Watchdog {
     foreach ($profId in @(Get-LocalProfileIds -RootDir $RootDir)) {
         try {
             [void](Set-ActiveProfileContext -ProfileId $profId)
+            $proc = $null
+            if ($doFast -or $doMetrics -or $doHeavy) {
+                $proc = Get-CurrentServerProc -ProfileId $profId
+            }
+
+            if ($doFast) {
+                $autoFast = Read-AutoSettings
+                $metaFast = Read-ProfileMeta -RootDir $RootDir -ProfileId $profId
+                if ($proc) {
+                    $script:WasRunningByProfile[$profId] = $true
+                    $cfgP = Read-ConfigBat
+                    if ($cfgP["ENABLE_RCON"] -ieq "true") {
+                        $prFast = Get-OnlinePlayersViaRcon -Cfg $cfgP
+                        if ($prFast.rconOnline) {
+                            $pNamesFast = @($prFast.players | ForEach-Object { [string]$_.name })
+                            $script:CachedPlayerCountByProfile[$profId] = $pNamesFast.Count
+                            if (Get-Command -Name "Update-PlayerActivityHistory" -ErrorAction SilentlyContinue) {
+                                Update-PlayerActivityHistory -ProfileId $profId -PlayerNames $pNamesFast
+                            }
+                        }
+                    }
+                }
+                else {
+                    $script:CachedPlayerCountByProfile[$profId] = 0
+                    if (Get-Command -Name "Update-PlayerActivityHistory" -ErrorAction SilentlyContinue) {
+                        Update-PlayerActivityHistory -ProfileId $profId -PlayerNames @()
+                    }
+                    $shouldRecover = ($script:WasRunningByProfile[$profId] -or ($isStartupRun -and [bool]$metaFast.expectedRunning))
+                    if ($autoFast.crashAutoRestart -and $shouldRecover -and -not $script:IntentionalStopByProfile[$profId]) {
+                        Write-Host ("[WATCHDOG {0}] Profile '$profId' exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
+                        Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Crash Auto-Restart" -Detail "Server exited unexpectedly; auto-restarting (24/7 watchdog)."
+                        $script:IntentionalStopByProfile[$profId] = $false
+                        if (Test-Path $LaunchScript) {
+                            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $profId) -WorkingDirectory $RootDir
+                        }
+                        $script:WasRunningByProfile[$profId] = $false
+                    }
+                }
+            }
+
+            if ($doMetrics -and (Get-Command -Name "Sample-ProfileMetrics" -ErrorAction SilentlyContinue)) {
+                $pCntMet = if ($proc -and $script:CachedPlayerCountByProfile.ContainsKey($profId)) { [int]$script:CachedPlayerCountByProfile[$profId] } else { 0 }
+                Sample-ProfileMetrics -ProfileId $profId -Proc $proc -PlayersOnline $pCntMet
+            }
+
             $lastStateCheck = if ($script:LastPortalStateCheckAtByProfile.ContainsKey($profId)) { $script:LastPortalStateCheckAtByProfile[$profId] } else { $now.AddMinutes(-5) }
             if (($now - $lastStateCheck).TotalSeconds -ge 15) {
                 $script:LastPortalStateCheckAtByProfile[$profId] = $now
@@ -3350,19 +3409,6 @@ function Invoke-Watchdog {
 
             if ($doHeavy) {
                 $auto = Read-AutoSettings
-                $proc = Get-CurrentServerProc -ProfileId $profId
-                if ($proc) {
-                    $script:WasRunningByProfile[$profId] = $true
-                }
-                elseif ($auto.crashAutoRestart -and $script:WasRunningByProfile[$profId] -and -not $script:IntentionalStopByProfile[$profId]) {
-                    Write-Host ("[WATCHDOG {0}] Profile '$profId' exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
-                    Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Crash Auto-Restart" -Detail "Server exited unexpectedly; auto-restarting."
-                    $script:IntentionalStopByProfile[$profId] = $false
-                    if (Test-Path $LaunchScript) {
-                        Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $profId) -WorkingDirectory $RootDir
-                    }
-                    $script:WasRunningByProfile[$profId] = $false
-                }
                 if ($auto.autoCheckUpdatesEnabled -and $auto.autoCheckUpdatesHours -gt 0) {
                     $needCheck = ($isStartupRun -and $auto.checkUpdatesOnStartup)
                     if (-not $needCheck) {
@@ -3504,7 +3550,27 @@ $Listener.Start()
 if (Get-Command -Name "Invoke-PruneManagerActivityLog" -ErrorAction SilentlyContinue) {
     [void](Invoke-PruneManagerActivityLog -RootDir $RootDir)
 }
-Write-MgrLog -Category "system" -Level "ok" -Action "Manager Started" -Detail "ARK Server Manager UI listening on $Prefix (active profile: $($script:CurrentProfileId))."
+Write-MgrLog -Category "system" -Level "ok" -Action "Manager Started" -Detail "ARK Server Manager UI listening on $Prefix (localhost-only; active profile: $($script:CurrentProfileId))."
+
+if ($AutoStartServers) {
+    try {
+        $stBoot = Read-ManagerState -RootDir $RootDir
+        $bootIds = @($stBoot.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        foreach ($bp in $bootIds) {
+            $bpClean = Sanitize-ProfileId -Value ([string]$bp) -Fallback ""
+            if (-not $bpClean) { continue }
+            if (-not (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $bpClean) -and (Test-Path -LiteralPath $LaunchScript)) {
+                [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $bpClean)
+                $script:IntentionalStopByProfile[$bpClean] = $false
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $bpClean -Meta @{ expectedRunning = $true })
+                Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $bpClean) -WorkingDirectory $RootDir
+                Write-MgrLog -Category "server" -Level "ok" -ProfileId $bpClean -Action "Boot Auto-Start" -Detail "Auto-started server profile '$bpClean' on Windows logon."
+            }
+        }
+    } catch {
+        Write-MgrLog -Category "system" -Level "error" -Action "Boot Auto-Start Error" -Detail $_.Exception.Message
+    }
+}
 
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "  ARK Server Manager UI v2 running at $Prefix" -ForegroundColor Green
@@ -3542,6 +3608,14 @@ while ($Running -and $Listener.IsListening) {
 
     $req = $ctx.Request
     $res = $ctx.Response
+    if (-not $req.IsLocal) {
+        try {
+            Send-Json -Response $res -Data @{ ok = $false; error = "Access denied: ArkManager is locked to localhost (127.0.0.1) only." } -StatusCode 403
+        } catch {
+            try { $res.Close() } catch { }
+        }
+        continue
+    }
     $path = $req.Url.AbsolutePath.TrimEnd('/')
     if ($path -eq "") { $path = "/" }
     $method = $req.HttpMethod.ToUpperInvariant()
@@ -3558,6 +3632,30 @@ while ($Running -and $Listener.IsListening) {
             }
             else {
                 Send-Text -Response $res -Text "manager/index.html not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/styles.css") {
+            $stylesPath = Join-Path $ScriptDir "styles.css"
+            if (Test-Path -LiteralPath $stylesPath) {
+                $css = [System.IO.File]::ReadAllText($stylesPath, [System.Text.Encoding]::UTF8)
+                Send-Text -Response $res -Text $css -ContentType "text/css; charset=utf-8"
+            }
+            else {
+                Send-Text -Response $res -Text "manager/styles.css not found" -StatusCode 404
+            }
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -match '^/js/([A-Za-z0-9._-]+\.js)$') {
+            $jsFile = Join-Path $ScriptDir ("js\" + $Matches[1])
+            if (Test-Path -LiteralPath $jsFile) {
+                $js = [System.IO.File]::ReadAllText($jsFile, [System.Text.Encoding]::UTF8)
+                Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
+            }
+            else {
+                Send-Text -Response $res -Text "JS asset not found" -StatusCode 404
             }
             continue
         }
@@ -3887,7 +3985,12 @@ function Get-OnboardingStatus {
                     startTime     = $startTimeStr
                     priority      = $priority
                     playersOnline = [int]$script:CachedPlayerCountByProfile[$activeId]
+                    bootStage     = $(if ($isRunning -and $srvState -eq "starting" -and (Get-Command -Name "Get-ServerBootStage" -ErrorAction SilentlyContinue)) { Get-ServerBootStage -ProfileId $activeId -Proc $proc -LogsDir $LogsDir } else { $null })
                 }
+                metricsHistory      = @(if (Get-Command -Name "Get-ProfileMetricsHistory" -ErrorAction SilentlyContinue) { Get-ProfileMetricsHistory -ProfileId $activeId } else { @() })
+                recentActivity      = @(if (Get-Command -Name "Get-PlayerActivityHistory" -ErrorAction SilentlyContinue) { Get-PlayerActivityHistory -ProfileId $activeId } else { @() })
+                localhostOnly       = $true
+                watchdogHeartbeatAt = $(if ($null -ne $script:LastWatchdogHeartbeatAt) { $script:LastWatchdogHeartbeatAt.ToString("o") } else { $null })
                 host              = @{
                     ramFreeGB            = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
                     ramTotalGB           = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
@@ -4217,6 +4320,7 @@ function Get-OnboardingStatus {
                 continue
             }
             $script:IntentionalStopByProfile[$targetId] = $false
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
             $script:LastPortalStateCheckAtByProfile[$targetId] = (Get-Date).AddMinutes(-5)
@@ -4233,6 +4337,7 @@ function Get-OnboardingStatus {
             $force = ($body["force"] -eq $true)
             $proc = Get-CurrentServerProc -ProfileId $targetId
             $script:IntentionalStopByProfile[$targetId] = $true
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $false })
             if (-not $proc) {
                 Send-Json -Response $res -Data @{ ok = $true; message = "Server '$targetId' is already stopped." }
                 continue
@@ -4313,6 +4418,7 @@ function Get-OnboardingStatus {
                 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $targetId -RetentionPolicy $bs.retentionPolicy -KeepDays $bs.keepDays -KeepCount $bs.keepCount -NoRconSave | Out-Null
             }
             $script:IntentionalStopByProfile[$targetId] = $false
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
             $script:LastPortalStateCheckAtByProfile[$targetId] = (Get-Date).AddMinutes(-5)
@@ -4464,12 +4570,30 @@ function Get-OnboardingStatus {
             continue
         }
 
+        if ($method -eq "GET" -and $path -eq "/api/system/boot-autostart") {
+            Send-Json -Response $res -Data @{ ok = $true; status = (Get-BootAutoStartStatus -RootDir $RootDir) }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/system/boot-autostart") {
+            $body = Read-RequestJson -Request $req
+            $en = [bool]$body["enabled"]
+            $profs = @(@($body["profiles"]) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ })
+            $baRes = Set-BootAutoStartTask -RootDir $RootDir -Enabled $en -AutoStartProfiles $profs
+            if ($baRes.ok) {
+                Write-MgrLog -Category "system" -Level "ok" -Action "Boot Auto-Start Updated" -Detail $baRes.message
+            }
+            Send-Json -Response $res -Data $baRes -StatusCode $(if ($baRes.ok) { 200 } else { 500 })
+            continue
+        }
+
         if ($method -eq "GET" -and $path -eq "/api/automation") {
             $mTxt = if ($script:MaintStatusTextByProfile.ContainsKey($script:CurrentProfileId)) { [string]$script:MaintStatusTextByProfile[$script:CurrentProfileId] } else { "" }
             Send-Json -Response $res -Data @{
-                ok                = $true
-                settings          = (Read-AutoSettings)
-                maintenanceStatus = @{
+                ok                  = $true
+                settings            = (Read-AutoSettings)
+                watchdogHeartbeatAt = $(if ($null -ne $script:LastWatchdogHeartbeatAt) { $script:LastWatchdogHeartbeatAt.ToString("o") } else { $null })
+                bootAutoStart       = $(if (Get-Command -Name "Get-BootAutoStartStatus" -ErrorAction SilentlyContinue) { Get-BootAutoStartStatus -RootDir $RootDir } else { $null })
+                maintenanceStatus   = @{
                     stateText   = $mTxt
                     pendingWipe = [bool]($script:PendingPostRestartWipeByProfile.ContainsKey($script:CurrentProfileId))
                 }
@@ -5203,6 +5327,7 @@ function Get-OnboardingStatus {
                     profileId          = $man.profileId
                     modProfileCount    = [int]$man.modProfileCount
                     entryCount         = [int]$man.entryCount
+                    details            = $man.details
                 }
                 continue
             }
@@ -5243,6 +5368,7 @@ function Get-OnboardingStatus {
                     profileId          = $man.profileId
                     modProfileCount    = [int]$man.modProfileCount
                     entryCount         = [int]$man.entryCount
+                    details            = $man.details
                 }
                 continue
             }
@@ -5315,6 +5441,7 @@ function Get-OnboardingStatus {
                     profileId          = $bProfId
                     modProfileCount    = $mpCnt
                     entryCount         = $entryCnt
+                    details            = $(if ($manB -and $manB.details) { $manB.details } else { @{ worldFile = ""; worldSizeMB = 0; playerProfileCount = 0; tribeCount = 0; iniCount = 0 } })
                 }
                 continue
             }
@@ -5343,6 +5470,7 @@ function Get-OnboardingStatus {
                     profileId       = $man.profileId
                     modProfileCount = [int]$man.modProfileCount
                     entryCount      = [int]$man.entryCount
+                    details         = $man.details
                 }
             } finally {
                 if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }

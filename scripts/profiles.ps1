@@ -1388,6 +1388,7 @@ function Get-BackupZipManifest {
             modProfileCount = 0
             entryCount      = 0
             includes        = @{ managerConfig = $false; gameConfig = $false; gameSave = $false }
+            details         = @{ worldFile = ""; worldSizeMB = 0; playerProfileCount = 0; tribeCount = 0; iniCount = 0 }
         }
     }
 
@@ -1404,6 +1405,12 @@ function Get-BackupZipManifest {
         $entryCount = 0
         $manifestEntry = $null
         $modProfilesEntry = $null
+        $worldFile = ""
+        $worldSizeMB = 0.0
+        $worldIsExactLive = $false
+        $playerProfileCount = 0
+        $tribeCount = 0
+        $iniCount = 0
 
         foreach ($entry in $zip.Entries) {
             $norm = ([string]$entry.FullName).Replace('\', '/')
@@ -1420,9 +1427,24 @@ function Get-BackupZipManifest {
             }
             if ($norm -imatch '^(config\.bat|WindowsServerConfig/.+|PlayerLists/.+)$') {
                 $incGame = $true
+                if ($norm -imatch '^WindowsServerConfig/[^/]+\.ini$') { $iniCount++ }
             }
             if ($norm -imatch '^SavedArks/.+$') {
                 $incSave = $true
+                $baseName = [System.IO.Path]::GetFileName($norm)
+                if ($baseName -imatch '\.arkprofile$') { $playerProfileCount++ }
+                elseif ($baseName -imatch '\.arktribe$') { $tribeCount++ }
+                elseif ($baseName -imatch '\.ark$') {
+                    $isSnap = ($baseName -imatch '_\d{2}\.\d{2}\.\d{4}_\d{2}\.\d{2}\.\d{2}\.ark$')
+                    if ((-not $isSnap) -and (-not $worldIsExactLive -or $entry.Length -gt ($worldSizeMB * 1MB))) {
+                        $worldFile = $baseName
+                        $worldSizeMB = [math]::Round($entry.Length / 1MB, 2)
+                        $worldIsExactLive = $true
+                    } elseif (-not $worldFile) {
+                        $worldFile = $baseName
+                        $worldSizeMB = [math]::Round($entry.Length / 1MB, 2)
+                    }
+                }
             }
         }
 
@@ -1483,6 +1505,13 @@ function Get-BackupZipManifest {
                 gameConfig    = [bool]$incGame
                 gameSave      = [bool]$incSave
             }
+            details         = @{
+                worldFile          = $worldFile
+                worldSizeMB        = $worldSizeMB
+                playerProfileCount = $playerProfileCount
+                tribeCount         = $tribeCount
+                iniCount           = $iniCount
+            }
         }
     } catch {
         return @{
@@ -1494,6 +1523,7 @@ function Get-BackupZipManifest {
             modProfileCount = 0
             entryCount      = 0
             includes        = @{ managerConfig = $false; gameConfig = $false; gameSave = $false }
+            details         = @{ worldFile = ""; worldSizeMB = 0; playerProfileCount = 0; tribeCount = 0; iniCount = 0 }
         }
     } finally {
         if ($null -ne $zip) { $zip.Dispose() }

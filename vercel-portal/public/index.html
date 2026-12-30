@@ -237,6 +237,10 @@
           <div class="card">
             <h3>Online Players</h3>
             <div id="ovPlayerList" class="chip-list"></div>
+            <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+              <div class="stat-label" style="margin-bottom:6px;">Recent Join / Leave Activity</div>
+              <div id="ovRecentActivity" class="muted" style="font-size:12px; line-height:1.55;">No recent activity yet.</div>
+            </div>
           </div>
         </div>
 
@@ -713,6 +717,28 @@ function populatePortal() {
   pl.innerHTML = (s.players || []).length
     ? s.players.map(n => `<span class="pill ok">${n}</span>`).join('')
     : '<span class="muted">No players online right now.</span>';
+
+  const actEl = document.getElementById('ovRecentActivity');
+  if (actEl) {
+    const acts = Array.isArray(s.recentActivity) ? s.recentActivity.slice(0, 8) : [];
+    if (!acts.length) {
+      actEl.innerHTML = '<span class="muted">No recent join/leave events yet.</span>';
+    } else {
+      actEl.innerHTML = acts.map(ev => {
+        const isJoin = ev.type === 'join';
+        const clr = isJoin ? '#86efac' : '#fca5a5';
+        const sym = isJoin ? '+' : '&minus;';
+        const verb = isJoin ? 'joined' : 'left';
+        let tStr = '';
+        if (ev.at) {
+          const d = new Date(ev.at);
+          if (!isNaN(d.getTime())) tStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+        const pName = String(ev.player || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `<div style="display:flex; justify-content:space-between; gap:8px; padding:2px 0;"><span><strong style="color:${clr};">${sym}</strong> ${pName} <span class="muted">${verb}</span></span><span class="muted" style="font-size:11px;">${tStr}</span></div>`;
+      }).join('');
+    }
+  }
 
   const nightMin = r.DayCycleSpeedScale && r.NightTimeSpeedScale
     ? Math.max(0.5, (15 / parseFloat(r.DayCycleSpeedScale)) / parseFloat(r.NightTimeSpeedScale)).toFixed(1) + ' min'
