@@ -1,6 +1,7 @@
 param(
     [string]$ProfileId = "",
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$SkipModUpdates
 )
 
 $ErrorActionPreference = 'Stop'
@@ -372,7 +373,7 @@ if ($allModsList.Count -gt 0) {
         foreach ($mid in $missingMods) {
             if (-not $modsToSync.Contains($mid)) { $modsToSync.Add($mid) }
         }
-        if (Test-Path -LiteralPath $p.UpdateCache) {
+        if (-not $SkipModUpdates -and (Test-Path -LiteralPath $p.UpdateCache)) {
             try {
                 $ucRaw = ([System.IO.File]::ReadAllText($p.UpdateCache, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
                 $ucObj = $ucRaw | ConvertFrom-Json

@@ -203,6 +203,7 @@ $UpdateManagerScript = Join-Path $ScriptsDir "update-manager.ps1"
 $ManagerUpdateCachePath = Join-Path $ScriptDir "manager-update-cache.json"
 $LastSelfUpdatePath = Join-Path $ScriptDir "last-self-update.json"
 $ManagerVersionPath = Join-Path $ScriptDir "version.json"
+$ModProfilesPath = Join-Path $ScriptDir "mod-profiles.json"
 $BackupTaskName = "ARK Server Auto-Backup"
 $TailscaleExe = "C:\Program Files\Tailscale\tailscale.exe"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -237,6 +238,192 @@ function Resolve-ModTitles {
         else { $out[$id] = "Workshop Mod $id" }
     }
     return $out
+}
+
+function Get-PopularModCatalog {
+    return @(
+        @{ id = "731604991";  name = "Structures Plus (S+)" },
+        @{ id = "1609138312"; name = "Dino Storage v2" },
+        @{ id = "1404697612"; name = "Awesome SpyGlass!" },
+        @{ id = "761535755";  name = "Ultra Stacks" },
+        @{ id = "1967741708"; name = "Dino Tracker" },
+        @{ id = "1428596566"; name = "Auto Engrams!" },
+        @{ id = "2859999627"; name = "Awesome Teleporters!" },
+        @{ id = "566885854";  name = "Death Helper" },
+        @{ id = "889745138";  name = "Awesome Teleporters Classic" },
+        @{ id = "821530042";  name = "Upgrade Station v1.8i" },
+        @{ id = "2127326898"; name = "Super Spyglass Plus" },
+        @{ id = "1679826889"; name = "Caballus Custom Map" }
+    )
+}
+
+function Get-BuiltinModProfiles {
+    return @(
+        @{
+            id           = "builtin-caballus-qol"
+            name         = "Original Caballus + QoL Pack"
+            description  = "Caballus custom map + 8 original QoL mods"
+            builtin      = $true
+            mapModId     = "1679826889"
+            collectionId = "3865157426"
+            mods         = @("731604991", "1609138312", "1404697612", "1967741708", "1428596566", "2859999627", "566885854", "761535755")
+            disabledMods = @()
+        },
+        @{
+            id           = "builtin-qol-pack"
+            name         = "Original QoL Pack (8 Mods)"
+            description  = "8 QoL mods (keeps your current map)"
+            builtin      = $true
+            mapModId     = ""
+            collectionId = ""
+            mods         = @("731604991", "1609138312", "1404697612", "1967741708", "1428596566", "2859999627", "566885854", "761535755")
+            disabledMods = @()
+        },
+        @{
+            id           = "builtin-qol-lite"
+            name         = "QoL Lite (4 Core Mods)"
+            description  = "S+, Dino Storage v2, Awesome SpyGlass!, Ultra Stacks"
+            builtin      = $true
+            mapModId     = ""
+            collectionId = ""
+            mods         = @("731604991", "1609138312", "1404697612", "761535755")
+            disabledMods = @()
+        },
+        @{
+            id           = "builtin-vanilla"
+            name         = "Vanilla (No Mods)"
+            description  = "Clears all mods and collection link"
+            builtin      = $true
+            mapModId     = ""
+            collectionId = ""
+            mods         = @()
+            disabledMods = @()
+        }
+    )
+}
+
+function Read-CustomModProfiles {
+    if (-not (Test-Path -LiteralPath $ModProfilesPath)) { return @() }
+    try {
+        $raw = ([System.IO.File]::ReadAllText($ModProfilesPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
+        $parsed = $raw | ConvertFrom-Json
+        $out = [System.Collections.Generic.List[object]]::new()
+        foreach ($p in @($parsed)) {
+            if ($null -eq $p -or -not $p.id -or -not $p.name) { continue }
+            $idStr = ([string]$p.id).Trim().ToLowerInvariant()
+            if (-not $idStr -or $idStr.StartsWith("builtin-")) { continue }
+            $modsArr = @(@($p.mods) | ForEach-Object { Sanitize-ModId ([string]$_) } | Where-Object { $_ -match '^\d+$' })
+            $disArr = @(@($p.disabledMods) | ForEach-Object { Sanitize-ModId ([string]$_) } | Where-Object { $_ -match '^\d+$' })
+            $out.Add(@{
+                id           = $idStr
+                name         = ([string]$p.name).Trim()
+                description  = if ($p.description) { ([string]$p.description).Trim() } else { "" }
+                builtin      = $false
+                mapModId     = Sanitize-ModId ([string]$p.mapModId)
+                collectionId = Sanitize-ModId ([string]$p.collectionId)
+                mods         = @($modsArr)
+                disabledMods = @($disArr)
+                updatedAt    = if ($p.updatedAt) { [string]$p.updatedAt } else { "" }
+            })
+        }
+        return @($out)
+    }
+    catch {
+        return @()
+    }
+}
+
+function Write-CustomModProfiles {
+    param([object[]]$Profiles)
+    $clean = @($Profiles)
+    $json = ConvertTo-Json -InputObject $clean -Depth 5
+    if (-not $json) { $json = "[]" }
+    Write-TextNoBom -Path $ModProfilesPath -Content ($json + "`r`n")
+}
+
+function Get-ModLocalStatusMap {
+    param([string[]]$ModIds)
+    $cacheOutdated = @{}
+    if (Test-Path -LiteralPath $UpdateCachePath) {
+        try {
+            $ucRaw = ([System.IO.File]::ReadAllText($UpdateCachePath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+            $ucObj = $ucRaw | ConvertFrom-Json
+            if ($ucObj -and $ucObj.mods) {
+                foreach ($um in @($ucObj.mods)) {
+                    $uid = [string]$um.id
+                    if ($uid -and [bool]$um.updateAvailable) {
+                        $cacheOutdated[$uid] = $true
+                    }
+                }
+            }
+        }
+        catch { }
+    }
+    $map = @{}
+    foreach ($id in @($ModIds)) {
+        if (-not ($id -match '^\d+$')) { continue }
+        $modFile = Join-Path $ModsDir ($id + ".mod")
+        if (-not (Test-Path -LiteralPath $modFile)) {
+            $map[$id] = "missing"
+        }
+        elseif ($cacheOutdated.ContainsKey($id)) {
+            $map[$id] = "outdated"
+        }
+        else {
+            $map[$id] = "installed"
+        }
+    }
+    return $map
+}
+
+function Get-SteamCollectionDetails {
+    param([string]$CollectionId)
+    $cleanCol = Sanitize-ModId $CollectionId
+    if (-not ($cleanCol -match '^\d+$')) {
+        return @{ ok = $false; error = "Enter a valid Steam Collection ID or URL." }
+    }
+    try {
+        $body = "collectioncount=1&publishedfileids[0]=$cleanCol"
+        $resp = Invoke-RestMethod -Uri "https://api.steampowered.com/ISteamRemoteStorage/GetCollectionDetails/v1/" -Method POST -Body $body -ContentType "application/x-www-form-urlencoded" -TimeoutSec 10
+        $details = if ($resp.response -and $resp.response.collectiondetails) { @($resp.response.collectiondetails)[0] } else { $null }
+        if (-not $details -or [int]$details.result -ne 1) {
+            return @{ ok = $false; error = "Steam collection '$cleanCol' not found or is private." }
+        }
+        $childIds = [System.Collections.Generic.List[string]]::new()
+        foreach ($ch in @($details.children)) {
+            if ($null -eq $ch -or -not $ch.publishedfileid) { continue }
+            $cid = Sanitize-ModId ([string]$ch.publishedfileid)
+            if ($cid -match '^\d+$' -and -not $childIds.Contains($cid)) {
+                $childIds.Add($cid)
+            }
+        }
+        $lookupIds = @(@($cleanCol) + @($childIds))
+        $titles = Resolve-ModTitles -ModIds $lookupIds
+        $statusMap = Get-ModLocalStatusMap -ModIds @($childIds)
+        $colTitle = if ($titles.ContainsKey($cleanCol)) { $titles[$cleanCol] } else { "Steam Collection $cleanCol" }
+        $items = [System.Collections.Generic.List[object]]::new()
+        foreach ($cid in $childIds) {
+            $items.Add(@{
+                id       = $cid
+                name     = if ($titles.ContainsKey($cid)) { $titles[$cid] } else { "Workshop Mod $cid" }
+                status   = if ($statusMap.ContainsKey($cid)) { $statusMap[$cid] } else { "missing" }
+                url      = "https://steamcommunity.com/sharedfiles/filedetails/?id=$cid"
+                steamUrl = "steam://url/CommunityFilePage/$cid"
+            })
+        }
+        return @{
+            ok           = $true
+            collectionId = $cleanCol
+            title        = $colTitle
+            webUrl       = "https://steamcommunity.com/sharedfiles/filedetails/?id=$cleanCol"
+            steamUrl     = "steam://url/CommunityFilePage/$cleanCol"
+            items        = @($items)
+        }
+    }
+    catch {
+        return @{ ok = $false; error = "Failed to query Steam Workshop: $($_.Exception.Message)" }
+    }
 }
 
 $GusRateKeys = @(
@@ -823,6 +1010,11 @@ function Read-AutoSettings {
         maintRestartServer       = $true
         maintBackupBeforeRestart = $true
         maintWildDinoWipe        = $true
+        maintUpdateMods          = $true
+        maintUpdateServer        = $true
+        maintUpdateSteamCmd      = $true
+        maintUpdateManager       = $true
+        maintPendingWipeAt       = ""
         maintLastRunAt           = ""
     }
     if (-not (Test-Path $AutoSettingsPath)) { return $defaults }
@@ -891,6 +1083,11 @@ function Read-AutoSettings {
         if ($null -ne $obj.PSObject.Properties["maintRestartServer"]) { $defaults.maintRestartServer = [bool]$obj.maintRestartServer }
         if ($null -ne $obj.PSObject.Properties["maintBackupBeforeRestart"]) { $defaults.maintBackupBeforeRestart = [bool]$obj.maintBackupBeforeRestart }
         if ($null -ne $obj.PSObject.Properties["maintWildDinoWipe"]) { $defaults.maintWildDinoWipe = [bool]$obj.maintWildDinoWipe }
+        if ($null -ne $obj.PSObject.Properties["maintUpdateMods"]) { $defaults.maintUpdateMods = [bool]$obj.maintUpdateMods }
+        if ($null -ne $obj.PSObject.Properties["maintUpdateServer"]) { $defaults.maintUpdateServer = [bool]$obj.maintUpdateServer }
+        if ($null -ne $obj.PSObject.Properties["maintUpdateSteamCmd"]) { $defaults.maintUpdateSteamCmd = [bool]$obj.maintUpdateSteamCmd }
+        if ($null -ne $obj.PSObject.Properties["maintUpdateManager"]) { $defaults.maintUpdateManager = [bool]$obj.maintUpdateManager }
+        if ($null -ne $obj.PSObject.Properties["maintPendingWipeAt"]) { $defaults.maintPendingWipeAt = [string]$obj.maintPendingWipeAt }
         if ($null -ne $obj.PSObject.Properties["maintLastRunAt"]) { $defaults.maintLastRunAt = [string]$obj.maintLastRunAt }
     }
     catch { }
@@ -2868,8 +3065,73 @@ function Invoke-ProfileMaintenance {
         $pw = $cfg["ADMIN_PASSWORD"]
 
         if ($Auto.maintRestartServer) {
+            $updMods = [bool]$Auto.maintUpdateMods
+            $updServer = [bool]$Auto.maintUpdateServer
+            $updSteamCmd = [bool]$Auto.maintUpdateSteamCmd
+            $updManager = [bool]$Auto.maintUpdateManager
+
+            # Pre-check phase (while server is still online so downtime is minimized)
+            $needServerUpdate = $false
+            $srvFromBuild = ""
+            $srvToBuild = ""
+            $outdatedModCount = 0
+            $needManagerUpdate = $false
+            $mgrUpdInfo = $null
+            $appliedNotes = [System.Collections.Generic.List[string]]::new()
+            $warnNotes = [System.Collections.Generic.List[string]]::new()
+
+            if ($updMods -or $updServer) {
+                try {
+                    $chk = Invoke-UpdateCheck
+                    if ($chk -and $chk.ok) {
+                        if ($updServer -and $chk.server -and [bool]$chk.server.updateAvailable) {
+                            $needServerUpdate = $true
+                            $srvFromBuild = [string]$chk.server.installedBuild
+                            $srvToBuild = [string]$chk.server.latestBuild
+                        }
+                        if ($updMods) {
+                            $outdatedModCount = [int]$chk.modUpdatesCount + [int]$chk.missingModsCount
+                        }
+                    }
+                }
+                catch {
+                    $warnNotes.Add("Update check failed: $($_.Exception.Message)")
+                }
+            }
+
+            if ($updManager) {
+                try {
+                    $mgrChk = Invoke-ManagerUpdateCheck
+                    if ($mgrChk -and $mgrChk.ok -and [bool]$mgrChk.updateAvailable) {
+                        if ([bool]$mgrChk.dirty) {
+                            $warnNotes.Add("Manager update skipped (local uncommitted git edits)")
+                            Write-MgrLog -Category "updates" -Level "warn" -ProfileId $ProfileId -Action "Maintenance Manager Update Skipped" -Detail "Local uncommitted git changes detected; resolve them to enable auto self-update."
+                        }
+                        else {
+                            $needManagerUpdate = $true
+                            $mgrUpdInfo = Get-ManagerRepoInfo
+                        }
+                    }
+                }
+                catch {
+                    $warnNotes.Add("Manager update check failed: $($_.Exception.Message)")
+                }
+            }
+
             $script:IntentionalStopByProfile[$ProfileId] = $true
-            $rLabel = if ($Auto.maintBackupBeforeRestart) { "Scheduled server maintenance restart (saving & backing up)" } else { "Scheduled server maintenance restart (saving world)" }
+            $hasPendingUpd = ($updSteamCmd -or $needServerUpdate -or ($updMods -and $outdatedModCount -gt 0) -or $needManagerUpdate)
+            $rLabel = if ($Auto.maintBackupBeforeRestart -and $hasPendingUpd) {
+                "Scheduled server maintenance restart (saving, backing up & updating)"
+            }
+            elseif ($Auto.maintBackupBeforeRestart) {
+                "Scheduled server maintenance restart (saving & backing up)"
+            }
+            elseif ($hasPendingUpd) {
+                "Scheduled server maintenance restart (saving & updating)"
+            }
+            else {
+                "Scheduled server maintenance restart (saving world)"
+            }
             try {
                 [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel $rLabel -NowLabel "$rLabel now!" -ActionKey "maintenance")
                 [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
@@ -2893,25 +3155,146 @@ function Invoke-ProfileMaintenance {
                 return @{ ok = $false; error = "Server did not exit within 25s." }
             }
             if ($Auto.maintBackupBeforeRestart -and (Test-Path $BackupScript)) {
-                $bs = Read-BackupSettings
-                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $ProfileId -RetentionPolicy $bs.retentionPolicy -KeepDays $bs.keepDays -KeepCount $bs.keepCount -NoRconSave | Out-Null
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $ProfileId -NoRconSave | Out-Null
             }
+
+            # Apply updates while server is stopped
+            # 1) SteamCMD self-update
+            if ($updSteamCmd) {
+                $scPaths = @(
+                    (Join-Path $RootDir "steamcmd\steamcmd.exe"),
+                    (Join-Path $RootDir "server\Engine\Binaries\ThirdParty\SteamCMD\Win64\steamcmd.exe")
+                ) | Where-Object { Test-Path -LiteralPath $_ }
+                $scUpdated = 0
+                foreach ($scExe in $scPaths) {
+                    try {
+                        $scDir = Split-Path -Parent $scExe
+                        $scProc = Start-Process -FilePath $scExe -ArgumentList "+quit" -WorkingDirectory $scDir -NoNewWindow -PassThru
+                        if ($scProc.WaitForExit(120000)) {
+                            $scUpdated++
+                        }
+                        else {
+                            try { $scProc.Kill() } catch { }
+                            $warnNotes.Add("SteamCMD update timed out ($scDir)")
+                            Write-MgrLog -Category "updates" -Level "warn" -ProfileId $ProfileId -Action "Maintenance SteamCMD Timeout" -Detail "Timed out after 120s at $scExe"
+                        }
+                    }
+                    catch {
+                        $warnNotes.Add("SteamCMD update error: $($_.Exception.Message)")
+                        Write-MgrLog -Category "updates" -Level "error" -ProfileId $ProfileId -Action "Maintenance SteamCMD Failed" -Detail $_.Exception.Message
+                    }
+                }
+                if ($scUpdated -gt 0) {
+                    $appliedNotes.Add("SteamCMD checked/updated ($scUpdated)")
+                    Write-MgrLog -Category "updates" -Level "ok" -ProfileId $ProfileId -Action "Maintenance SteamCMD Update" -Detail "Checked/updated $scUpdated SteamCMD installation(s)."
+                }
+            }
+
+            # 2) ARK Dedicated Server update (App 376030)
+            if ($updServer -and $needServerUpdate) {
+                $otherRunning = @(Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)
+                if ($otherRunning.Count -gt 0) {
+                    $warnNotes.Add("ARK Server update skipped (another profile is running)")
+                    Write-MgrLog -Category "updates" -Level "warn" -ProfileId $ProfileId -Action "Maintenance Server Update Skipped" -Detail "Another ShooterGameServer.exe process is still running."
+                }
+                else {
+                    $rootScExe = Join-Path $RootDir "steamcmd\steamcmd.exe"
+                    $serverRootDir = Join-Path $RootDir "server"
+                    if (-not (Test-Path -LiteralPath $rootScExe)) {
+                        $warnNotes.Add("ARK Server update skipped (steamcmd.exe not found)")
+                        Write-MgrLog -Category "updates" -Level "warn" -ProfileId $ProfileId -Action "Maintenance Server Update Skipped" -Detail "steamcmd\steamcmd.exe not found."
+                    }
+                    else {
+                        try {
+                            $branch = if ([string]::IsNullOrWhiteSpace($cfg["STEAM_BRANCH"])) { "" } else { $cfg["STEAM_BRANCH"].Trim() }
+                            $betaArg = if ($branch -and $branch -ine "public") { "-beta $branch " } else { "" }
+                            $updArgs = "+force_install_dir `"$serverRootDir`" +login anonymous +app_update 376030 ${betaArg}validate +quit"
+                            $srvUpdProc = Start-Process -FilePath $rootScExe -ArgumentList $updArgs -WorkingDirectory (Split-Path -Parent $rootScExe) -NoNewWindow -PassThru
+                            if ($srvUpdProc.WaitForExit(1200000)) {
+                                if ($srvUpdProc.ExitCode -eq 0) {
+                                    [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $ProfileId)
+                                    $appliedNotes.Add("ARK Server ($srvFromBuild -> $srvToBuild)")
+                                    Write-MgrLog -Category "updates" -Level "ok" -ProfileId $ProfileId -Action "Maintenance Server Update" -Detail "Updated ARK Server ($srvFromBuild -> $srvToBuild) and synced profile links."
+                                }
+                                else {
+                                    $warnNotes.Add("ARK Server update exited with code $($srvUpdProc.ExitCode)")
+                                    Write-MgrLog -Category "updates" -Level "error" -ProfileId $ProfileId -Action "Maintenance Server Update Failed" -Detail "SteamCMD exited with code $($srvUpdProc.ExitCode)."
+                                }
+                            }
+                            else {
+                                try { $srvUpdProc.Kill() } catch { }
+                                $warnNotes.Add("ARK Server update timed out (20m)")
+                                Write-MgrLog -Category "updates" -Level "error" -ProfileId $ProfileId -Action "Maintenance Server Update Timeout" -Detail "Timed out after 20 minutes; proceeding to restart server."
+                            }
+                        }
+                        catch {
+                            $warnNotes.Add("ARK Server update error: $($_.Exception.Message)")
+                            Write-MgrLog -Category "updates" -Level "error" -ProfileId $ProfileId -Action "Maintenance Server Update Failed" -Detail $_.Exception.Message
+                        }
+                    }
+                }
+            }
+
+            # 3) Workshop Mods (handled automatically on launch-server.ps1 unless skipped)
+            if ($updMods -and $outdatedModCount -gt 0) {
+                $appliedNotes.Add("Mods ($outdatedModCount updating on launch)")
+            }
+
             $script:IntentionalStopByProfile[$ProfileId] = $false
-            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $ProfileId) -WorkingDirectory $RootDir
+            $launchArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $ProfileId)
+            if (-not $updMods) { $launchArgs += "-SkipModUpdates" }
+            Start-Process -FilePath "powershell.exe" -ArgumentList $launchArgs -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$ProfileId] = (Get-Date).AddMinutes(-5)
             $script:LastPortalStateCheckAtByProfile[$ProfileId] = (Get-Date).AddMinutes(-5)
             [void]$script:LastPortalSnapshotHashByProfile.Remove($ProfileId)
+
             $mActPrefix = if ($ForceImmediate) { "Manual Maintenance" } else { "Scheduled Maintenance" }
             $mBkTxt = if ($Auto.maintBackupBeforeRestart) { " + Backup" } else { "" }
             if ($Auto.maintWildDinoWipe) {
-                $script:PendingPostRestartWipeByProfile[$ProfileId] = Get-Date
+                $wipeAt = Get-Date
+                $script:PendingPostRestartWipeByProfile[$ProfileId] = $wipeAt
+                $autoSave["maintPendingWipeAt"] = $wipeAt.ToString("o")
+                Write-AutoSettings -Settings $autoSave
+            }
+
+            # 4) ArkManager GitHub self-update (LAST, after ARK server is already launching)
+            $managerUpdating = $false
+            if ($needManagerUpdate -and $mgrUpdInfo -and (Test-Path -LiteralPath $UpdateManagerScript)) {
+                $uArgs = @(
+                    "-NoProfile",
+                    "-ExecutionPolicy", "Bypass",
+                    "-File", ('"' + $UpdateManagerScript + '"'),
+                    "-Repo", ('"' + $mgrUpdInfo.repo + '"'),
+                    "-Branch", ('"' + $mgrUpdInfo.branch + '"'),
+                    "-WaitPid", "$PID",
+                    "-Relaunch"
+                )
+                Start-Process -FilePath "powershell.exe" -ArgumentList $uArgs -WorkingDirectory $RootDir | Out-Null
+                $managerUpdating = $true
+                $appliedNotes.Add("ArkManager self-update ($($mgrUpdInfo.branch))")
+                Write-MgrLog -Category "updates" -Level "info" -ProfileId $ProfileId -Action "Maintenance Manager Self-Update" -Detail "Launched update-manager.ps1 ($($mgrUpdInfo.repo)@$($mgrUpdInfo.branch)) after server relaunch."
+            }
+
+            $updDetail = if ($appliedNotes.Count -gt 0) { " | Updates: " + ($appliedNotes -join ", ") } else { "" }
+            $warnDetail = if ($warnNotes.Count -gt 0) { " | Warnings: " + ($warnNotes -join "; ") } else { "" }
+            $logLevel = if ($warnNotes.Count -gt 0) { "warn" } else { "ok" }
+
+            if ($Auto.maintWildDinoWipe) {
                 $script:MaintStatusTextByProfile[$ProfileId] = "Restarted - waiting for server boot to run wild dino wipe"
-                Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $ProfileId -Action $mActPrefix -Detail "Restart$mBkTxt initiated; wild dino wipe queued for post-boot."
-                return @{ ok = $true; message = "Maintenance restart started! Wild dino wipe will run automatically once the server is online." }
+                Write-MgrLog -Category "maintenance" -Level $logLevel -ProfileId $ProfileId -Action $mActPrefix -Detail "Restart$mBkTxt initiated; wild dino wipe queued for post-boot$updDetail$warnDetail."
+                return @{
+                    ok              = $true
+                    managerUpdating = $managerUpdating
+                    message         = "Maintenance restart started$updDetail! Wild dino wipe will run automatically once the server is online." + $(if ($managerUpdating) { " ArkManager UI is updating and restarting..." } else { "" })
+                }
             }
             $script:MaintStatusTextByProfile[$ProfileId] = "Last restart completed at " + (Get-Date -Format "HH:mm")
-            Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $ProfileId -Action $mActPrefix -Detail "Restart$mBkTxt completed."
-            return @{ ok = $true; message = "Scheduled maintenance restart started!" }
+            Write-MgrLog -Category "maintenance" -Level $logLevel -ProfileId $ProfileId -Action $mActPrefix -Detail "Restart$mBkTxt completed$updDetail$warnDetail."
+            return @{
+                ok              = $true
+                managerUpdating = $managerUpdating
+                message         = "Scheduled maintenance restart started$updDetail!" + $(if ($managerUpdating) { " ArkManager UI is updating and restarting..." } else { "" })
+            }
         }
         else {
             [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Scheduled wild dino wipe" -NowLabel "Refreshing wild dinosaurs across the map..." -ActionKey "dinoWipe")
@@ -2984,11 +3367,28 @@ function Invoke-Watchdog {
                     }
                 }
 
-                # Check 1: Pending post-restart wild dino wipe
+                # Check 1: Pending post-restart wild dino wipe (restores persisted timestamp after Manager self-update)
+                if (-not $script:PendingPostRestartWipeByProfile.ContainsKey($profId) -and -not [string]::IsNullOrWhiteSpace([string]$auto.maintPendingWipeAt)) {
+                    try {
+                        $script:PendingPostRestartWipeByProfile[$profId] = [datetime]::Parse([string]$auto.maintPendingWipeAt)
+                    }
+                    catch {
+                        $clrBad = @{}
+                        foreach ($k in @($auto.Keys)) { $clrBad[$k] = $auto[$k] }
+                        $clrBad["maintPendingWipeAt"] = ""
+                        Write-AutoSettings -Settings $clrBad
+                    }
+                }
                 if ($script:PendingPostRestartWipeByProfile.ContainsKey($profId)) {
                     $queuedAt = $script:PendingPostRestartWipeByProfile[$profId]
                     if (($now - $queuedAt).TotalMinutes -gt 30) {
                         $script:PendingPostRestartWipeByProfile.Remove($profId)
+                        if (-not [string]::IsNullOrWhiteSpace([string]$auto.maintPendingWipeAt)) {
+                            $clrT = @{}
+                            foreach ($k in @($auto.Keys)) { $clrT[$k] = $auto[$k] }
+                            $clrT["maintPendingWipeAt"] = ""
+                            Write-AutoSettings -Settings $clrT
+                        }
                         $script:MaintStatusTextByProfile[$profId] = "Pending wild dino wipe timed out (30m)"
                         Write-MgrLog -Category "maintenance" -Level "warn" -ProfileId $profId -Action "Post-Restart Dino Wipe Timeout" -Detail "Timed out after 30 minutes waiting for server boot."
                     }
@@ -3005,6 +3405,12 @@ function Invoke-Watchdog {
                                     Send-SafeBroadcast -Cfg $cfgW -Message "Post-restart wild dino refresh complete!"
                                 }
                                 $script:PendingPostRestartWipeByProfile.Remove($profId)
+                                if (-not [string]::IsNullOrWhiteSpace([string]$auto.maintPendingWipeAt)) {
+                                    $clrOk = @{}
+                                    foreach ($k in @($auto.Keys)) { $clrOk[$k] = $auto[$k] }
+                                    $clrOk["maintPendingWipeAt"] = ""
+                                    Write-AutoSettings -Settings $clrOk
+                                }
                                 $script:MaintStatusTextByProfile[$profId] = "Restart + wild dino wipe completed at " + $now.ToString("HH:mm")
                                 Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $profId -Action "Post-Restart Dino Wipe" -Detail "Executed DestroyWildDinos after maintenance restart."
                                 Write-Host ("[WATCHDOG {0}] Profile '$profId' post-restart DestroyWildDinos completed." -f $now.ToString("HH:mm:ss")) -ForegroundColor Green
@@ -3043,7 +3449,13 @@ function Invoke-Watchdog {
                         }
                         else {
                             Write-Host ("[WATCHDOG {0}] Running scheduled maintenance for '$profId'..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Cyan
-                            try { [void](Invoke-ProfileMaintenance -ProfileId $profId -Auto $auto) } catch { }
+                            try {
+                                $mRes = Invoke-ProfileMaintenance -ProfileId $profId -Auto $auto
+                                if ($mRes -and $mRes.managerUpdating) {
+                                    $script:Running = $false
+                                    break
+                                }
+                            } catch { }
                         }
                     }
                     elseif (-not $win.inWindow -and ($script:MaintStatusTextByProfile[$profId] -like "Delayed*")) {
@@ -4081,6 +4493,10 @@ function Get-OnboardingStatus {
             $mRestart = if ($body.ContainsKey("maintRestartServer")) { [bool]$body["maintRestartServer"] } else { $cur.maintRestartServer }
             $mBackup = if ($body.ContainsKey("maintBackupBeforeRestart")) { [bool]$body["maintBackupBeforeRestart"] } else { $cur.maintBackupBeforeRestart }
             $mWipe = if ($body.ContainsKey("maintWildDinoWipe")) { [bool]$body["maintWildDinoWipe"] } else { $cur.maintWildDinoWipe }
+            $mUpdMods = if ($body.ContainsKey("maintUpdateMods")) { [bool]$body["maintUpdateMods"] } else { $cur.maintUpdateMods }
+            $mUpdSrv = if ($body.ContainsKey("maintUpdateServer")) { [bool]$body["maintUpdateServer"] } else { $cur.maintUpdateServer }
+            $mUpdSc = if ($body.ContainsKey("maintUpdateSteamCmd")) { [bool]$body["maintUpdateSteamCmd"] } else { $cur.maintUpdateSteamCmd }
+            $mUpdMgr = if ($body.ContainsKey("maintUpdateManager")) { [bool]$body["maintUpdateManager"] } else { $cur.maintUpdateManager }
 
             if ($hours -lt 1 -or $hours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Update check interval must be 1-168 hours." } -StatusCode 400
@@ -4119,6 +4535,11 @@ function Get-OnboardingStatus {
                 maintRestartServer       = $mRestart
                 maintBackupBeforeRestart = $mBackup
                 maintWildDinoWipe        = $mWipe
+                maintUpdateMods          = $mUpdMods
+                maintUpdateServer        = $mUpdSrv
+                maintUpdateSteamCmd      = $mUpdSc
+                maintUpdateManager       = $mUpdMgr
+                maintPendingWipeAt       = [string]$cur.maintPendingWipeAt
                 maintLastRunAt           = [string]$cur.maintLastRunAt
             }
             Write-AutoSettings -Settings $s
@@ -4127,7 +4548,7 @@ function Get-OnboardingStatus {
             $hasAct = (@($body.Keys | Where-Object { $_ -like 'action*' }).Count -gt 0)
             if ($hasMaint) {
                 $mWinTxt = if ($mStart -eq $mEnd) { "at $mStart" } else { "$mStart-$mEnd" }
-                Write-MgrLog -Category "maintenance" -Level "info" -Action "Maintenance Settings Updated" -Detail "Enabled=$mEn; $mWinTxt every ${mDays}d; restart=$mRestart; backup=$mBackup; wipe=$mWipe; delayIfPlayers=$mDelayP; forceEnd=$mForceE."
+                Write-MgrLog -Category "maintenance" -Level "info" -Action "Maintenance Settings Updated" -Detail "Enabled=$mEn; $mWinTxt every ${mDays}d; restart=$mRestart; backup=$mBackup; wipe=$mWipe; updMods=$mUpdMods; updServer=$mUpdSrv; updSteamCmd=$mUpdSc; updManager=$mUpdMgr; delayIfPlayers=$mDelayP; forceEnd=$mForceE."
             }
             if ($hasUpd) {
                 Write-MgrLog -Category "updates" -Level "info" -Action "Automation Settings Updated" -Detail "AutoCheck=$autoChkEn (every ${hours}h, onStartup=$chkStartup); crashAutoRestart=$crash."
@@ -4141,6 +4562,10 @@ function Get-OnboardingStatus {
         if ($method -eq "POST" -and $path -eq "/api/maintenance/run-now") {
             $resMaint = Invoke-ProfileMaintenance -ProfileId $script:CurrentProfileId -Auto (Read-AutoSettings) -ForceImmediate
             Send-Json -Response $res -Data $resMaint
+            if ($resMaint -and $resMaint.managerUpdating) {
+                Start-Sleep -Milliseconds 450
+                $Running = $false
+            }
             continue
         }
 
@@ -4458,9 +4883,10 @@ function Get-OnboardingStatus {
             continue
         }
 
-        # --- Mods GET/POST ---
+        # --- Mods GET/POST & Profiles / Collection / Lookup ---
         if ($method -eq "GET" -and $path -eq "/api/mods") {
             $cfg = Read-ConfigBat
+            $profMeta = Read-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId
             $mapModId = Sanitize-ModId $cfg["MAP_MOD_ID"]
             $allLookup = [System.Collections.Generic.List[string]]::new()
             if ($mapModId) { $allLookup.Add($mapModId) }
@@ -4468,17 +4894,47 @@ function Get-OnboardingStatus {
             if ($cfg["MOD_IDS"]) {
                 foreach ($id in @($cfg["MOD_IDS"] -split ',')) {
                     $clean = Sanitize-ModId $id
-                    if ($clean -and -not $rawIds.Contains($clean)) {
+                    if ($clean -and $clean -ne $mapModId -and -not $rawIds.Contains($clean)) {
                         $rawIds.Add($clean)
                         if (-not $allLookup.Contains($clean)) { $allLookup.Add($clean) }
                     }
                 }
             }
+            $disabledIds = [System.Collections.Generic.List[string]]::new()
+            if ($profMeta.disabledMods) {
+                foreach ($dm in @($profMeta.disabledMods)) {
+                    $clean = Sanitize-ModId ([string]$dm)
+                    if ($clean -and $clean -ne $mapModId -and -not $rawIds.Contains($clean) -and -not $disabledIds.Contains($clean)) {
+                        $disabledIds.Add($clean)
+                        if (-not $allLookup.Contains($clean)) { $allLookup.Add($clean) }
+                    }
+                }
+            }
             $titles = if ($allLookup.Count -gt 0) { Resolve-ModTitles -ModIds @($allLookup) } else { @{} }
+            $statusMap = if ($allLookup.Count -gt 0) { Get-ModLocalStatusMap -ModIds @($allLookup) } else { @{} }
             $modList = [System.Collections.Generic.List[object]]::new()
             foreach ($clean in $rawIds) {
                 $name = if ($titles.ContainsKey($clean)) { $titles[$clean] } else { "Workshop Mod $clean" }
-                $modList.Add(@{ id = $clean; name = $name; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean"; steamUrl = "steam://url/CommunityFilePage/$clean" })
+                $modList.Add(@{
+                    id       = $clean
+                    name     = $name
+                    enabled  = $true
+                    status   = if ($statusMap.ContainsKey($clean)) { $statusMap[$clean] } else { "missing" }
+                    url      = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean"
+                    steamUrl = "steam://url/CommunityFilePage/$clean"
+                })
+            }
+            $disabledList = [System.Collections.Generic.List[object]]::new()
+            foreach ($clean in $disabledIds) {
+                $name = if ($titles.ContainsKey($clean)) { $titles[$clean] } else { "Workshop Mod $clean" }
+                $disabledList.Add(@{
+                    id       = $clean
+                    name     = $name
+                    enabled  = $false
+                    status   = if ($statusMap.ContainsKey($clean)) { $statusMap[$clean] } else { "missing" }
+                    url      = "https://steamcommunity.com/sharedfiles/filedetails/?id=$clean"
+                    steamUrl = "steam://url/CommunityFilePage/$clean"
+                })
             }
             $expected = @()
             if ($mapModId) { $expected += $mapModId }
@@ -4489,16 +4945,26 @@ function Get-OnboardingStatus {
             $inSync = ($gusActive -eq $expectedStr) -and ($gameModIds -eq $expectedStr)
             $mapObj = if ($mapModId) {
                 $mn = if ($titles.ContainsKey($mapModId)) { $titles[$mapModId] } else { "Workshop Map $mapModId" }
-                @{ id = $mapModId; name = $mn; url = "https://steamcommunity.com/sharedfiles/filedetails/?id=$mapModId"; steamUrl = "steam://url/CommunityFilePage/$mapModId" }
+                @{
+                    id       = $mapModId
+                    name     = $mn
+                    status   = if ($statusMap.ContainsKey($mapModId)) { $statusMap[$mapModId] } else { "missing" }
+                    url      = "https://steamcommunity.com/sharedfiles/filedetails/?id=$mapModId"
+                    steamUrl = "steam://url/CommunityFilePage/$mapModId"
+                }
             }
             else { $null }
             $colId = Sanitize-ModId $cfg["MOD_COLLECTION_ID"]
             Send-Json -Response $res -Data @{
-                ok = $true; mapMod = $mapObj; mods = @($modList); inSync = $inSync
-                collectionId = $colId
-                collectionWebUrl = if ($colId) { "https://steamcommunity.com/sharedfiles/filedetails/?id=$colId" } else { "" }
+                ok                 = $true
+                mapMod             = $mapObj
+                mods               = @($modList)
+                disabledMods       = @($disabledList)
+                inSync             = $inSync
+                collectionId       = $colId
+                collectionWebUrl   = if ($colId) { "https://steamcommunity.com/sharedfiles/filedetails/?id=$colId" } else { "" }
                 collectionSteamUrl = if ($colId) { "steam://url/CommunityFilePage/$colId" } else { "" }
-                knownCatalog = @()
+                knownCatalog       = @(Get-PopularModCatalog)
             }
             continue
         }
@@ -4512,6 +4978,15 @@ function Get-OnboardingStatus {
                     if ($c -and $c -ne $mapModId -and -not $cleanMods.Contains($c)) { $cleanMods.Add($c) }
                 }
             }
+            $cleanDisabled = [System.Collections.Generic.List[string]]::new()
+            if ($body.ContainsKey("disabledMods") -and $body["disabledMods"]) {
+                foreach ($dm in @($body["disabledMods"])) {
+                    $c = Sanitize-ModId ([string]$dm)
+                    if ($c -and $c -ne $mapModId -and -not $cleanMods.Contains($c) -and -not $cleanDisabled.Contains($c)) {
+                        $cleanDisabled.Add($c)
+                    }
+                }
+            }
             $allIds = [System.Collections.Generic.List[string]]::new()
             if ($mapModId) { $allIds.Add($mapModId) }
             foreach ($c in $cleanMods) { $allIds.Add($c) }
@@ -4519,10 +4994,133 @@ function Get-OnboardingStatus {
             Write-ConfigBat -Updates @{ MAP_MOD_ID = $mapModId; MOD_IDS = ($cleanMods -join ","); MOD_COLLECTION_ID = $colId }
             Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues @{ ActiveMods = ($allIds -join ",") }
             Set-ModInstallerSection -Ids @($allIds)
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta @{ disabledMods = @($cleanDisabled) })
             [void](Sync-UpdateCacheToConfiguredMods)
             $cloudSync = Invoke-AutoCloudConfigSync
-            Write-MgrLog -Category "config" -Level "info" -Action "Saved Mods" -Detail "Synced $($allIds.Count) mod(s) across all 3 configs."
-            Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) mod(s) across all 3 configs."; total = $allIds.Count; cloudSync = $cloudSync }
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved Mods" -Detail "Synced $($allIds.Count) active mod(s) ($($cleanDisabled.Count) disabled) across all 3 configs."
+            Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) active mod(s)" + $(if ($cleanDisabled.Count -gt 0) { " ($($cleanDisabled.Count) disabled)" } else { "" }) + " across all 3 configs."; total = $allIds.Count; cloudSync = $cloudSync }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/mods/lookup") {
+            $body = Read-RequestJson -Request $req
+            $ids = [System.Collections.Generic.List[string]]::new()
+            foreach ($raw in @($body["ids"])) {
+                $c = Sanitize-ModId ([string]$raw)
+                if ($c -match '^\d+$' -and -not $ids.Contains($c)) { $ids.Add($c) }
+            }
+            $titles = if ($ids.Count -gt 0) { Resolve-ModTitles -ModIds @($ids) } else { @{} }
+            $statusMap = if ($ids.Count -gt 0) { Get-ModLocalStatusMap -ModIds @($ids) } else { @{} }
+            $items = [System.Collections.Generic.List[object]]::new()
+            foreach ($id in $ids) {
+                $items.Add(@{
+                    id       = $id
+                    name     = if ($titles.ContainsKey($id)) { $titles[$id] } else { "Workshop Mod $id" }
+                    status   = if ($statusMap.ContainsKey($id)) { $statusMap[$id] } else { "missing" }
+                    url      = "https://steamcommunity.com/sharedfiles/filedetails/?id=$id"
+                    steamUrl = "steam://url/CommunityFilePage/$id"
+                })
+            }
+            Send-Json -Response $res -Data @{ ok = $true; items = @($items) }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/mods/collection/fetch") {
+            $body = Read-RequestJson -Request $req
+            $colId = [string]$body["collectionId"]
+            $colRes = Get-SteamCollectionDetails -CollectionId $colId
+            Send-Json -Response $res -Data $colRes -StatusCode $(if ($colRes.ok) { 200 } else { 400 })
+            continue
+        }
+        if ($method -eq "GET" -and $path -eq "/api/mods/profiles") {
+            Send-Json -Response $res -Data @{
+                ok      = $true
+                builtin = @(Get-BuiltinModProfiles)
+                custom  = @(Read-CustomModProfiles)
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/mods/profiles/save") {
+            $body = Read-RequestJson -Request $req
+            $name = ([string]$body["name"]).Trim()
+            if ([string]::IsNullOrWhiteSpace($name) -or $name.Length -gt 60) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile name must be 1-60 characters." } -StatusCode 400
+                continue
+            }
+            $reqId = ([string]$body["id"]).Trim().ToLowerInvariant()
+            if ($reqId.StartsWith("builtin-")) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Cannot overwrite a built-in preset. Save as a new profile." } -StatusCode 400
+                continue
+            }
+            $profId = if ($reqId -and $reqId -match '^[a-z0-9-]{2,48}$') {
+                $reqId
+            }
+            else {
+                $slug = ($name.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+                if (-not $slug) { $slug = "modpack" }
+                if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).TrimEnd('-') }
+                $slug + "-" + (New-RandomHex -ByteCount 2)
+            }
+            $mapModId = Sanitize-ModId ([string]$body["mapModId"])
+            $colId = Sanitize-ModId ([string]$body["collectionId"])
+            $modsArr = [System.Collections.Generic.List[string]]::new()
+            foreach ($m in @($body["mods"])) {
+                $c = Sanitize-ModId ([string]$m)
+                if ($c -match '^\d+$' -and $c -ne $mapModId -and -not $modsArr.Contains($c)) { $modsArr.Add($c) }
+            }
+            $disArr = [System.Collections.Generic.List[string]]::new()
+            foreach ($dm in @($body["disabledMods"])) {
+                $c = Sanitize-ModId ([string]$dm)
+                if ($c -match '^\d+$' -and $c -ne $mapModId -and -not $modsArr.Contains($c) -and -not $disArr.Contains($c)) { $disArr.Add($c) }
+            }
+            $desc = if ($body.ContainsKey("description") -and $body["description"]) { ([string]$body["description"]).Trim() } else { "$($modsArr.Count) active mod(s)" }
+            if ($desc.Length -gt 120) { $desc = $desc.Substring(0, 120) }
+            $entry = @{
+                id           = $profId
+                name         = $name
+                description  = $desc
+                builtin      = $false
+                mapModId     = $mapModId
+                collectionId = $colId
+                mods         = @($modsArr)
+                disabledMods = @($disArr)
+                updatedAt    = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+            }
+            $all = [System.Collections.Generic.List[object]]::new()
+            $replaced = $false
+            foreach ($ex in @(Read-CustomModProfiles)) {
+                if ([string]$ex.id -eq $profId) {
+                    $all.Add($entry)
+                    $replaced = $true
+                }
+                else {
+                    $all.Add($ex)
+                }
+            }
+            if (-not $replaced) { $all.Add($entry) }
+            Write-CustomModProfiles -Profiles @($all)
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved Mod Profile" -Detail "Saved global mod profile '$name' ($($modsArr.Count) active, $($disArr.Count) disabled)."
+            Send-Json -Response $res -Data @{ ok = $true; profile = $entry; custom = @($all); message = "Saved mod profile '$name'." }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/mods/profiles/delete") {
+            $body = Read-RequestJson -Request $req
+            $delId = ([string]$body["id"]).Trim().ToLowerInvariant()
+            if (-not $delId -or $delId.StartsWith("builtin-")) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Cannot delete a built-in preset." } -StatusCode 400
+                continue
+            }
+            $kept = [System.Collections.Generic.List[object]]::new()
+            $found = $false
+            foreach ($ex in @(Read-CustomModProfiles)) {
+                if ([string]$ex.id -eq $delId) { $found = $true; continue }
+                $kept.Add($ex)
+            }
+            if (-not $found) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Mod profile not found." } -StatusCode 404
+                continue
+            }
+            Write-CustomModProfiles -Profiles @($kept)
+            Write-MgrLog -Category "config" -Level "warn" -Action "Deleted Mod Profile" -Detail "Deleted global mod profile '$delId'."
+            Send-Json -Response $res -Data @{ ok = $true; custom = @($kept); message = "Deleted mod profile." }
             continue
         }
 

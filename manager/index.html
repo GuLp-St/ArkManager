@@ -315,6 +315,31 @@
   .bkp-alloc-alert.err { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; }
   .bkp-banner-wrap { padding: 12px 18px 0; }
   .bkp-banner-wrap .alert { margin-bottom: 0; }
+  .ret-dyn-lbl strong { color: var(--text); font-weight: 700; }
+  .ret-live-preview { margin-top: 9px; padding: 7px 10px; border-radius: 7px; background: #161b26; border: 1px solid rgba(56,189,248,0.28); font-size: 12px; color: var(--muted); }
+  .ret-live-preview strong { color: var(--accent); }
+  /* Mods Manager Overhaul */
+  .mod-top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .mod-scroll-window { max-height: 500px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: #12151e; }
+  .mod-scroll-window table { width: 100%; border-collapse: separate; border-spacing: 0; }
+  .mod-scroll-window thead th { position: sticky; top: 0; z-index: 3; background: #181d2a; border-bottom: 1px solid var(--border); padding: 9px 10px; }
+  .mod-scroll-window td { border-bottom: 1px solid rgba(44,51,71,0.65); padding: 8px 10px; vertical-align: middle; }
+  .mod-scroll-window tbody tr:last-child td { border-bottom: none; }
+  .mod-row-map td { background: rgba(56,189,248,0.08); }
+  .mod-row-disabled td { opacity: 0.56; }
+  .mod-row-selected td { background: rgba(56,189,248,0.11); }
+  .mod-drag-over td { border-top: 2px solid var(--accent) !important; }
+  .mod-grip { cursor: grab; color: var(--muted); font-size: 13px; margin-right: 4px; user-select: none; }
+  .mod-grip:active { cursor: grabbing; }
+  .mod-col-diff { margin-top: 9px; padding: 8px 11px; border-radius: 8px; font-size: 12px; line-height: 1.4; }
+  .mod-col-diff.ok { background: var(--green-bg); border: 1px solid rgba(34,197,94,0.38); color: #bbf7d0; }
+  .mod-col-diff.warn { background: var(--amber-bg); border: 1px solid rgba(245,158,11,0.42); color: #fde68a; }
+  .mod-col-diff.err { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.42); color: #fecaca; }
+  .mod-status-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
+  .mod-status-installed { background: var(--green-bg); color: var(--green); }
+  .mod-status-outdated { background: var(--amber-bg); color: var(--amber); }
+  .mod-status-missing { background: rgba(148,163,184,0.16); color: #cbd5e1; }
+  .mod-status-disabled { background: rgba(100,116,139,0.2); color: var(--muted); }
 </style>
 </head>
 <body>
@@ -810,6 +835,19 @@
             <label class="toggle-item" id="lblMaintForceEnd"><span>Force at End of Window if Still Online</span><input type="checkbox" id="maintForceAtWindowEnd"></label>
           </div>
 
+          <div id="maintUpdateOptionsBox" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+              <strong style="font-size:12.5px;">Pre-Restart Auto-Updates</strong>
+              <span class="muted" style="font-size:11.5px;">Checks before stopping, applies updates while stopped, then restarts (ON by default).</span>
+            </div>
+            <div class="toggle-grid">
+              <label class="toggle-item"><span>Update Workshop Mods</span><input type="checkbox" id="maintUpdateMods" checked></label>
+              <label class="toggle-item"><span>Update ARK Server (App 376030)</span><input type="checkbox" id="maintUpdateServer" checked></label>
+              <label class="toggle-item"><span>Update SteamCMD</span><input type="checkbox" id="maintUpdateSteamCmd" checked></label>
+              <label class="toggle-item"><span>Update ArkManager (GitHub)</span><input type="checkbox" id="maintUpdateManager" checked></label>
+            </div>
+          </div>
+
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div class="muted" style="font-size:12px; flex:1;" id="maintStatusLine">Runs while Manager UI is open. Uses your Action Broadcast &amp; Delay settings from Players &rarr; RCON.</div>
             <div class="btn-row">
@@ -1297,49 +1335,105 @@
     <!-- MODS MANAGER -->
     <section class="page" id="tab-mods">
       <div class="page-header">
-        <div><h2>Mods Manager</h2><p>Manages load order across <code>config.bat</code>, <code>GameUserSettings.ini</code>, and <code>Game.ini</code>.</p></div>
+        <div>
+          <h2>Mods Manager</h2>
+          <p>Reusable mod profiles, live Steam Collection sync, load order, and enable/disable across <code>config.bat</code>, <code>GameUserSettings.ini</code>, and <code>Game.ini</code>.</p>
+        </div>
         <div class="btn-row">
           <span id="modSyncPill" class="badge online" style="font-size:11.5px;">&#10003; Synced</span>
+          <button class="btn btn-sm" onclick="copyActiveModIds()" title="Copy comma-separated active mod IDs">Copy Active IDs</button>
           <button class="btn btn-primary" onclick="saveMods()">Save Config</button>
         </div>
       </div>
-      <div class="card mb" id="modPresetsCard">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <div>
-            <h3 style="margin:0;">Quick Mod Presets</h3>
-            <p class="muted" style="margin:2px 0 0; font-size:12px;">Fresh installs start empty (vanilla). Apply a preset below to populate the load order, then click <strong>Save Config</strong>.</p>
+
+      <!-- TOP ROW: GLOBAL MOD PROFILES + STEAM COLLECTION SYNC -->
+      <div class="mod-top-grid">
+        <div class="card" id="modProfilesCard">
+          <h3 style="margin:0 0 6px;">Mod Profiles <span class="muted" style="font-weight:400; font-size:11.5px;">(Shared across all servers)</span></h3>
+          <div class="field" style="margin-bottom:8px;">
+            <select id="modProfileSelect" onchange="onModProfileSelectChange()" style="width:100%;">
+              <option value="">Select a mod profile or preset...</option>
+            </select>
+          </div>
+          <div class="muted" style="font-size:11.5px; margin-bottom:8px; min-height:16px;" id="modProfilePreviewText">Save your current modpack to reuse it on any server profile.</div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-bottom:10px;">
+            <input type="checkbox" id="modProfileIncludeMap" checked> Include Map Mod when loading
+          </label>
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-green" id="btnLoadModProfile" onclick="loadSelectedModProfile()">Load Profile</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick="saveNewModProfile()">Save Current As&hellip;</button>
+            <button type="button" class="btn btn-sm" id="btnUpdateModProfile" onclick="updateSelectedModProfile()" disabled>Update</button>
+            <button type="button" class="btn btn-sm btn-red" id="btnDeleteModProfile" onclick="deleteSelectedModProfile()" disabled>Delete</button>
           </div>
         </div>
-        <div class="btn-row">
-          <button class="btn btn-primary btn-sm" onclick="applyModPreset('caballus_qol')">Original Caballus + QoL Pack (Map + 8 Mods)</button>
-          <button class="btn btn-sm btn-green" onclick="applyModPreset('qol_only')">Original QoL Pack (Keep Current Map)</button>
-          <button class="btn btn-sm" onclick="applyModPreset('qol_lite')">QoL Lite (4 Core Mods)</button>
-          <button class="btn btn-sm btn-red" onclick="applyModPreset('clear')">Clear All Mods (Vanilla)</button>
+
+        <div class="card" id="modCollectionCard">
+          <h3 style="margin:0 0 6px;">Steam Workshop Collection</h3>
+          <div class="inline-row" style="margin-bottom:8px;">
+            <input id="modCollectionInput" placeholder="Paste Collection URL or ID (e.g. 3865157426)" oninput="onModCollectionInputChange()">
+            <button type="button" class="btn btn-sm btn-primary" id="btnFetchModCol" onclick="fetchAndCheckCollection()">Fetch &amp; Check</button>
+          </div>
+          <div class="btn-row" style="justify-content:space-between;">
+            <div class="btn-row">
+              <a class="btn btn-green btn-sm" id="modColSteamBtn" href="#" style="display:none;text-decoration:none;">Open in Steam</a>
+              <a class="btn btn-sm" id="modColWebBtn" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;">Web</a>
+              <button type="button" class="btn btn-sm" id="btnClearModCol" onclick="clearModCollection()" style="display:none;">Clear</button>
+            </div>
+            <span class="chip" id="modColSuggestChip" onclick="applySuggestedCollection('3865157426')" title="Original 9-Mod Caballus + QoL Collection">Suggested: 3865157426</span>
+          </div>
+          <div id="modColDiffBox" style="display:none;"></div>
         </div>
       </div>
-      <div class="card mb">
-        <h3>Steam Workshop Collection (Optional 1-Click Subscribe All)</h3>
-        <div class="inline-row">
-          <input id="modCollectionInput" placeholder="Paste Steam Collection URL or numeric ID (e.g. https://steamcommunity.com/sharedfiles/filedetails/?id=123456789)">
-          <a class="btn btn-green btn-sm" id="modColSteamBtn" href="#" style="display:none;text-decoration:none;">Open in Steam</a>
-          <a class="btn btn-sm" id="modColWebBtn" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;">Web</a>
+
+      <!-- UNIFIED LOAD ORDER WORKSPACE -->
+      <div class="card" id="modWorkspaceCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;">Mod Load Order</h3>
+            <span class="muted" style="font-size:12px;" id="modsSummaryLine">0 active mods</span>
+          </div>
+          <div class="btn-row">
+            <input type="text" id="modSearchInput" placeholder="Filter mods..." oninput="onModSearchChange(this.value)" style="background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:6px 10px; font-size:12.5px; width:190px;">
+            <button type="button" class="btn btn-sm btn-red" onclick="clearAllModsPrompt()">Clear All</button>
+          </div>
         </div>
-        <div class="chip-list">
-          <span class="chip" onclick="applySuggestedCollection('3865157426')">Suggested: Original 9-Mod Caballus + QoL Collection (3865157426)</span>
+
+        <div class="inline-row" style="margin-bottom:8px;">
+          <input id="newModInput" placeholder="Add 1 mod or paste multiple IDs / Steam URLs (comma, space, or semicolon separated)..." onkeydown="if(event.key==='Enter') addModFromInput()">
+          <button type="button" class="btn btn-green" id="btnAddMods" onclick="addModFromInput()">Add Mod(s)</button>
         </div>
-      </div>
-      <div class="card mb">
-        <h3>Map Mod (always loads first)</h3>
-        <div class="inline-row"><input id="modMapInput" placeholder="Workshop ID or Steam URL"><span id="modMapLabel" class="muted"></span></div>
-      </div>
-      <div class="card mb">
-        <h3>Add Steam Workshop Mod</h3>
-        <div class="inline-row"><input id="newModInput" placeholder="Paste Mod ID or Steam Workshop URL..."><button class="btn btn-green" onclick="addModFromInput()">Add Mod</button></div>
-        <div class="chip-list" id="quickAddMods"></div>
-      </div>
-      <div class="card">
-        <h3>Active Mod Load Order</h3>
-        <table><thead><tr><th style="width:50px;">#</th><th>Mod</th><th style="width:140px;">ID</th><th style="width:180px;">Actions</th></tr></thead><tbody id="modsTableBody"></tbody></table>
+
+        <details id="quickAddModsDetails" style="margin-bottom:10px;">
+          <summary style="cursor:pointer; color:var(--accent); font-size:12px; font-weight:600; margin-bottom:6px;">Quick-Add Popular QoL Mods</summary>
+          <div class="chip-list" id="quickAddMods" style="margin-top:4px;"></div>
+        </details>
+
+        <div class="bkp-bulk-bar" id="modBulkBar">
+          <div><strong id="modBulkCount">0 selected</strong></div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-green" onclick="bulkToggleMods(true)">Enable</button>
+            <button type="button" class="btn btn-sm btn-amber" onclick="bulkToggleMods(false)">Disable</button>
+            <button type="button" class="btn btn-sm btn-red" onclick="bulkRemoveMods()">Remove</button>
+            <button type="button" class="btn btn-sm" onclick="clearModSelection()">Clear</button>
+          </div>
+        </div>
+
+        <div class="mod-scroll-window">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:34px;"><input type="checkbox" class="bkp-chk" id="modSelectAllChk" onchange="toggleSelectAllMods(this.checked)" title="Select all visible mods"></th>
+                <th style="width:66px;">Order</th>
+                <th style="width:64px;">Active</th>
+                <th>Mod</th>
+                <th style="width:128px;">Status</th>
+                <th style="width:205px;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="modsTableBody"></tbody>
+          </table>
+        </div>
+        <div class="muted" style="font-size:11px; margin-top:7px;">Tip: Drag the <span class="mono">&#8942;&#8942;</span> handle to reorder, toggle switches to disable mods temporarily without deleting them, or <kbd style="background:#1e2536; border:1px solid var(--border); border-radius:4px; padding:0 4px;">Shift</kbd>+click checkboxes for bulk actions. Click <strong>Save Config</strong> when done.</div>
       </div>
     </section>
 
@@ -1561,34 +1655,36 @@
 
             <!-- Per-Mode Customizable Retention Numbers -->
             <div id="schedFixedRow" style="display:none; background:#12151e; border:1px solid var(--border); border-radius:9px; padding:11px 12px; margin-bottom:12px;">
-              <div class="field" style="margin-bottom:0; max-width:260px;">
-                <label>Keep Latest N Backups (0 = unlimited)</label>
-                <input id="schedKeep" type="number" min="0" max="500" value="12" oninput="highlightActiveRetentionTier()">
+              <div class="field" style="margin-bottom:0; max-width:300px;">
+                <label class="ret-dyn-lbl" id="lblSchedKeep">Keep the latest <strong>12</strong> backups (0 = unlimited)</label>
+                <input id="schedKeep" type="number" min="0" max="500" value="12" oninput="onRetentionValueInput()">
               </div>
+              <div class="ret-live-preview" id="schedRetentionLivePreviewFixed"></div>
             </div>
             <div id="schedSmartRow" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:11px 12px; margin-bottom:12px;">
-              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:10px;">
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(165px, 1fr)); gap:10px;">
                 <div class="field" style="margin-bottom:0;">
-                  <label>Keep Today (0 = all)</label>
-                  <input id="schedKeepToday" type="number" min="0" max="100" value="0" oninput="highlightActiveRetentionTier()">
+                  <label class="ret-dyn-lbl" id="lblSchedKeepToday">Keep <strong>all</strong> of today (0 = all)</label>
+                  <input id="schedKeepToday" type="number" min="0" max="100" value="0" oninput="onRetentionValueInput()">
                 </div>
                 <div class="field" style="margin-bottom:0;">
-                  <label>Keep / Past Day</label>
-                  <input id="schedKeepPerDay" type="number" min="1" max="24" value="1" oninput="highlightActiveRetentionTier()">
+                  <label class="ret-dyn-lbl" id="lblSchedKeepPerDay">Keep <strong>1</strong> for each past day</label>
+                  <input id="schedKeepPerDay" type="number" min="1" max="24" value="1" oninput="onRetentionValueInput()">
                 </div>
                 <div class="field" style="margin-bottom:0;">
-                  <label>For Past Days</label>
-                  <input id="schedKeepDays" type="number" min="1" max="90" value="7" oninput="highlightActiveRetentionTier()">
+                  <label class="ret-dyn-lbl" id="lblSchedKeepDays">Keep the last <strong>7</strong> days</label>
+                  <input id="schedKeepDays" type="number" min="1" max="90" value="7" oninput="onRetentionValueInput()">
                 </div>
                 <div class="field" id="schedKeepPerWeekWrap" style="margin-bottom:0; display:none;">
-                  <label>Keep / Past Week</label>
-                  <input id="schedKeepPerWeek" type="number" min="1" max="10" value="1" oninput="highlightActiveRetentionTier()">
+                  <label class="ret-dyn-lbl" id="lblSchedKeepPerWeek">Keep <strong>1</strong> for each past week</label>
+                  <input id="schedKeepPerWeek" type="number" min="1" max="10" value="1" oninput="onRetentionValueInput()">
                 </div>
                 <div class="field" id="schedKeepWeeksWrap" style="margin-bottom:0; display:none;">
-                  <label>For Past Weeks</label>
-                  <input id="schedKeepWeeks" type="number" min="0" max="52" value="4" oninput="highlightActiveRetentionTier()">
+                  <label class="ret-dyn-lbl" id="lblSchedKeepWeeks">Keep the last <strong>4</strong> weeks</label>
+                  <input id="schedKeepWeeks" type="number" min="0" max="52" value="4" oninput="onRetentionValueInput()">
                 </div>
               </div>
+              <div class="ret-live-preview" id="schedRetentionLivePreview"></div>
             </div>
 
             <label class="toggle-item mb" style="max-width:340px;"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
@@ -2782,6 +2878,72 @@ function isCloudReady() {
   return !!(cfg.enabled && cfg.verified && cfg.endpoint && cfg.accessKey);
 }
 
+function updateRetentionFieldLabels() {
+  const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
+  const rawCnt = parseInt((document.getElementById('schedKeep') || {}).value, 10);
+  const cnt = isNaN(rawCnt) ? 0 : Math.max(0, rawCnt);
+  const rawToday = parseInt((document.getElementById('schedKeepToday') || {}).value, 10);
+  const today = isNaN(rawToday) ? 0 : Math.max(0, rawToday);
+  const rawPerDay = parseInt((document.getElementById('schedKeepPerDay') || {}).value, 10);
+  const perDay = isNaN(rawPerDay) ? 1 : Math.max(1, rawPerDay);
+  const rawDays = parseInt((document.getElementById('schedKeepDays') || {}).value, 10);
+  const days = isNaN(rawDays) ? 7 : Math.max(1, rawDays);
+  const rawPerWk = parseInt((document.getElementById('schedKeepPerWeek') || {}).value, 10);
+  const perWk = isNaN(rawPerWk) ? 1 : Math.max(1, rawPerWk);
+  const rawWks = parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10);
+  const wks = isNaN(rawWks) ? 0 : Math.max(0, rawWks);
+
+  const lKeep = document.getElementById('lblSchedKeep');
+  if (lKeep) {
+    lKeep.innerHTML = cnt === 0
+      ? 'Keep <strong>unlimited</strong> backups (0 = unlimited)'
+      : `Keep the latest <strong>${cnt}</strong> ${cnt === 1 ? 'backup' : 'backups'} (0 = unlimited)`;
+  }
+  const lToday = document.getElementById('lblSchedKeepToday');
+  if (lToday) {
+    lToday.innerHTML = today === 0
+      ? 'Keep <strong>all</strong> of today (0 = all)'
+      : `Keep <strong>${today}</strong> of today (0 = all)`;
+  }
+  const lPerDay = document.getElementById('lblSchedKeepPerDay');
+  if (lPerDay) lPerDay.innerHTML = `Keep <strong>${perDay}</strong> for each past day`;
+  const lDays = document.getElementById('lblSchedKeepDays');
+  if (lDays) lDays.innerHTML = `Keep the last <strong>${days}</strong> ${days === 1 ? 'day' : 'days'}`;
+  const lPerWk = document.getElementById('lblSchedKeepPerWeek');
+  if (lPerWk) lPerWk.innerHTML = `Keep <strong>${perWk}</strong> for each past week`;
+  const lWks = document.getElementById('lblSchedKeepWeeks');
+  if (lWks) {
+    lWks.innerHTML = wks === 0
+      ? 'Skip past <strong>weeks</strong> (0 = off)'
+      : `Keep the last <strong>${wks}</strong> ${wks === 1 ? 'week' : 'weeks'}`;
+  }
+
+  const prevFixed = document.getElementById('schedRetentionLivePreviewFixed');
+  if (prevFixed) {
+    prevFixed.innerHTML = cnt === 0
+      ? 'Rule: Keep <strong>all backups</strong> (no count limit; storage % budget still applies if enabled).'
+      : `Rule: Keep the latest <strong>${cnt}</strong> ${cnt === 1 ? 'backup' : 'backups'} and prune older ones.`;
+  }
+  const prevSmart = document.getElementById('schedRetentionLivePreview');
+  if (prevSmart) {
+    const todayPart = today === 0 ? '<strong>all</strong> of today' : `the latest <strong>${today}</strong> of today`;
+    const dayPart = `<strong>${perDay}</strong> per day for the last <strong>${days}</strong> ${days === 1 ? 'day' : 'days'}`;
+    if (pol === 'tiered' && wks > 0) {
+      const wkPart = `<strong>${perWk}</strong> per week for the last <strong>${wks}</strong> ${wks === 1 ? 'week' : 'weeks'}`;
+      prevSmart.innerHTML = `Rule: Keep ${todayPart}, then ${dayPart}, then ${wkPart}.`;
+    } else if (pol === 'tiered') {
+      prevSmart.innerHTML = `Rule: Keep ${todayPart}, then ${dayPart} (weekly tier off).`;
+    } else {
+      prevSmart.innerHTML = `Rule: Keep ${todayPart}, then ${dayPart}.`;
+    }
+  }
+}
+
+function onRetentionValueInput() {
+  updateRetentionFieldLabels();
+  highlightActiveRetentionTier();
+}
+
 function onSchedRetentionUiChange() {
   const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
   const fr = document.getElementById('schedFixedRow');
@@ -2792,6 +2954,7 @@ function onSchedRetentionUiChange() {
   if (sr) sr.style.display = (pol === 'smart' || pol === 'tiered') ? 'block' : 'none';
   if (pww) pww.style.display = (pol === 'tiered') ? 'flex' : 'none';
   if (ww) ww.style.display = (pol === 'tiered') ? 'flex' : 'none';
+  updateRetentionFieldLabels();
   highlightActiveRetentionTier();
 }
 
@@ -3293,11 +3456,17 @@ function onMaintUiChange() {
   const bkLbl = document.getElementById('lblMaintBackup');
   const fe = document.getElementById('maintForceAtWindowEnd');
   const feLbl = document.getElementById('lblMaintForceEnd');
+  const updBox = document.getElementById('maintUpdateOptionsBox');
   if (body) body.style.display = en ? 'block' : 'none';
   if (bk) bk.disabled = !rs;
   if (bkLbl) bkLbl.style.opacity = rs ? '1' : '0.55';
   if (fe) fe.disabled = !dl;
   if (feLbl) feLbl.style.opacity = dl ? '1' : '0.55';
+  if (updBox) updBox.style.opacity = rs ? '1' : '0.5';
+  ['maintUpdateMods', 'maintUpdateServer', 'maintUpdateSteamCmd', 'maintUpdateManager'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !rs;
+  });
 }
 function updateMaintSummaryUi(s, ms) {
   const badge = document.getElementById('maintBadge');
@@ -3318,7 +3487,15 @@ function updateMaintSummaryUi(s, ms) {
     if (badge) { badge.className = 'badge online'; badge.innerHTML = '<span class="dot"></span>SCHEDULED'; }
     const freqTxt = (s.maintIntervalDays || 1) === 1 ? 'Daily' : `Every ${s.maintIntervalDays}d`;
     const acts = [];
-    if (s.maintRestartServer !== false) acts.push('Restart');
+    if (s.maintRestartServer !== false) {
+      acts.push('Restart');
+      const upds = [];
+      if (s.maintUpdateMods !== false) upds.push('Mods');
+      if (s.maintUpdateServer !== false) upds.push('Server');
+      if (s.maintUpdateSteamCmd !== false) upds.push('SteamCMD');
+      if (s.maintUpdateManager !== false) upds.push('Manager');
+      if (upds.length) acts.push(`Auto-Update (${upds.join(', ')})`);
+    }
     if (s.maintWildDinoWipe !== false) acts.push('Wild Dino Wipe');
     const mStart = s.maintWindowStart || '04:00';
     const mEnd = s.maintWindowEnd || '06:00';
@@ -3354,19 +3531,29 @@ async function saveMaintenanceSettings() {
     maintBackupBeforeRestart: !!(document.getElementById('maintBackupBeforeRestart') || {}).checked,
     maintWildDinoWipe: !!(document.getElementById('maintWildDinoWipe') || {}).checked,
     maintDelayIfPlayers: !!(document.getElementById('maintDelayIfPlayers') || {}).checked,
-    maintForceAtWindowEnd: !!(document.getElementById('maintForceAtWindowEnd') || {}).checked
+    maintForceAtWindowEnd: !!(document.getElementById('maintForceAtWindowEnd') || {}).checked,
+    maintUpdateMods: !!(document.getElementById('maintUpdateMods') || {}).checked,
+    maintUpdateServer: !!(document.getElementById('maintUpdateServer') || {}).checked,
+    maintUpdateSteamCmd: !!(document.getElementById('maintUpdateSteamCmd') || {}).checked,
+    maintUpdateManager: !!(document.getElementById('maintUpdateManager') || {}).checked
   };
   const { data } = await api('/api/automation', 'POST', payload);
   toast(data.ok ? 'Saved scheduled maintenance settings!' : (data.error || 'Failed to save maintenance.'), data.ok ? 'ok' : 'err');
   if (data.ok) await loadAutomation();
 }
 async function runMaintenanceNow(btn = null) {
-  if (!confirm('Run maintenance now using the saved actions (Restart / Backup / Wild Dino Wipe)?\n\nUses your Action Broadcast & Delay settings from Players -> RCON.')) return;
+  if (!confirm('Run maintenance now using the saved actions (Restart / Backup / Pre-Restart Updates / Wild Dino Wipe)?\n\nUses your Action Broadcast & Delay settings from Players -> RCON.')) return;
   toast('Running maintenance...', 'warn');
+  let mgrUpdating = false;
   await runWithActionCountdown(btn, 'Running', lastServerRunningState, async () => {
     const { data } = await api('/api/maintenance/run-now', 'POST', {});
     toast(data.ok ? data.message : (data.error || 'Maintenance failed.'), data.ok ? 'ok' : 'err');
+    if (data.ok && data.managerUpdating) mgrUpdating = true;
   });
+  if (mgrUpdating) {
+    startManagerReconnectPoll('Applying ArkManager update after maintenance restart...');
+    return;
+  }
   loadAutomation();
   setTimeout(refreshStatus, 2500);
 }
@@ -3407,6 +3594,10 @@ async function loadAutomation() {
   const mWp = document.getElementById('maintWildDinoWipe');
   const mDp = document.getElementById('maintDelayIfPlayers');
   const mFe = document.getElementById('maintForceAtWindowEnd');
+  const mUm = document.getElementById('maintUpdateMods');
+  const mUs = document.getElementById('maintUpdateServer');
+  const mUsc = document.getElementById('maintUpdateSteamCmd');
+  const mUmgr = document.getElementById('maintUpdateManager');
   if (mEn) mEn.checked = !!s.maintEnabled;
   if (mWs) mWs.value = s.maintWindowStart || '04:00';
   if (mWe) mWe.value = s.maintWindowEnd || '06:00';
@@ -3416,6 +3607,10 @@ async function loadAutomation() {
   if (mWp) mWp.checked = s.maintWildDinoWipe !== false;
   if (mDp) mDp.checked = s.maintDelayIfPlayers !== false;
   if (mFe) mFe.checked = !!s.maintForceAtWindowEnd;
+  if (mUm) mUm.checked = s.maintUpdateMods !== false;
+  if (mUs) mUs.checked = s.maintUpdateServer !== false;
+  if (mUsc) mUsc.checked = s.maintUpdateSteamCmd !== false;
+  if (mUmgr) mUmgr.checked = s.maintUpdateManager !== false;
   onMaintUiChange();
   updateMaintSummaryUi(s, data.maintenanceStatus || {});
 }
@@ -3561,35 +3756,18 @@ async function checkManagerUpdate(cached = false) {
   }
 }
 
-async function runManagerSelfUpdate() {
-  const targetDesc = (mgrUpdateCache && mgrUpdateCache.remoteShort) ? `to ${mgrUpdateCache.remoteShort}` : 'from GitHub';
-  if (!confirm(`Update ArkManager UI ${targetDesc} and restart the Manager?\n\nRunning ARK game servers will NOT be stopped or affected.`)) return;
-
+function startManagerReconnectPoll(initialStatusText) {
   const overlay = document.getElementById('mgrUpdateOverlay');
   const stEl = document.getElementById('mgrOverlayStatus');
   const actEl = document.getElementById('mgrOverlayActions');
   if (actEl) actEl.style.display = 'none';
   if (overlay) overlay.classList.add('open');
-  if (stEl) stEl.textContent = 'Starting updater script...';
-
+  if (stEl) stEl.textContent = initialStatusText || 'Waiting for Manager UI to come back online...';
   const startedAt = Date.now();
-  try {
-    const { status, data } = await api('/api/manager/self-update', 'POST', {});
-    if (status >= 400 && data && data.ok === false && data.error) {
-      if (overlay) overlay.classList.remove('open');
-      toast(data.error || 'Failed to launch self-updater.', 'err');
-      return;
-    }
-  } catch (e) {
-    // Connection reset/closed while Manager UI is already restarting is expected
-    if (stEl) stEl.textContent = 'Manager UI is restarting...';
-  }
-
   let sawDown = false;
   let attempts = 0;
   const maxAttempts = 30;
   const showActionsTimer = setTimeout(() => { if (actEl) actEl.style.display = 'flex'; }, 10000);
-
   const pollBack = async () => {
     attempts++;
     const elapsed = Date.now() - startedAt;
@@ -3613,6 +3791,30 @@ async function runManagerSelfUpdate() {
     setTimeout(pollBack, 1500);
   };
   setTimeout(pollBack, 2500);
+}
+
+async function runManagerSelfUpdate() {
+  const targetDesc = (mgrUpdateCache && mgrUpdateCache.remoteShort) ? `to ${mgrUpdateCache.remoteShort}` : 'from GitHub';
+  if (!confirm(`Update ArkManager UI ${targetDesc} and restart the Manager?\n\nRunning ARK game servers will NOT be stopped or affected.`)) return;
+
+  const overlay = document.getElementById('mgrUpdateOverlay');
+  const stEl = document.getElementById('mgrOverlayStatus');
+  const actEl = document.getElementById('mgrOverlayActions');
+  if (actEl) actEl.style.display = 'none';
+  if (overlay) overlay.classList.add('open');
+  if (stEl) stEl.textContent = 'Starting updater script...';
+
+  try {
+    const { status, data } = await api('/api/manager/self-update', 'POST', {});
+    if (status >= 400 && data && data.ok === false && data.error) {
+      if (overlay) overlay.classList.remove('open');
+      toast(data.error || 'Failed to launch self-updater.', 'err');
+      return;
+    }
+  } catch (e) {
+    if (stEl) stEl.textContent = 'Manager UI is restarting...';
+  }
+  startManagerReconnectPoll('Reconnecting to Manager UI...');
 }
 
 // --- NETWORK & CONNECTION (MODE-ADAPTIVE) ---
@@ -4208,16 +4410,61 @@ const QOL_LITE_MODS = [
 
 const SUGGESTED_COLLECTION_ID = '3865157426';
 
+let modsInSyncState = true;
+let modsDirtyState = false;
+let currentMapMod = null; // { id, name, status }
+let modCatalogCache = [];
+let modProfilesState = { builtin: [], custom: [] };
+let fetchedCollectionState = null; // { collectionId, title, items }
+let selectedModIds = new Set();
+let lastClickedModId = null;
+let modSearchQuery = '';
+let draggedModId = null;
+
+function parseMultipleModIds(raw) {
+  const text = String(raw || '');
+  const found = [];
+  const seen = new Set();
+  const urlRe = /[?&]id=(\d{6,})/g;
+  let m;
+  while ((m = urlRe.exec(text)) !== null) {
+    if (!seen.has(m[1])) { seen.add(m[1]); found.push(m[1]); }
+  }
+  const stripped = text.replace(/https?:\/\/\S+/g, ' ');
+  const numRe = /\b(\d{6,})\b/g;
+  while ((m = numRe.exec(stripped)) !== null) {
+    if (!seen.has(m[1])) { seen.add(m[1]); found.push(m[1]); }
+  }
+  return found;
+}
+
 function updateModCollectionButtons(colId) {
   const csb = document.getElementById('modColSteamBtn');
   const cwb = document.getElementById('modColWebBtn');
+  const clr = document.getElementById('btnClearModCol');
+  const sug = document.getElementById('modColSuggestChip');
   if (colId) {
     if (csb) { csb.href = `steam://url/CommunityFilePage/${colId}`; csb.style.display = 'inline-block'; }
     if (cwb) { cwb.href = `https://steamcommunity.com/sharedfiles/filedetails/?id=${colId}`; cwb.style.display = 'inline-block'; }
+    if (clr) clr.style.display = 'inline-block';
+    if (sug) sug.style.display = 'none';
   } else {
     if (csb) csb.style.display = 'none';
     if (cwb) cwb.style.display = 'none';
+    if (clr) clr.style.display = 'none';
+    if (sug) sug.style.display = 'inline-flex';
   }
+}
+
+function onModCollectionInputChange() {
+  const colId = extractModId((document.getElementById('modCollectionInput') || {}).value);
+  updateModCollectionButtons(colId);
+  if (fetchedCollectionState && fetchedCollectionState.collectionId !== colId) {
+    fetchedCollectionState = null;
+    renderCollectionDiffBox();
+  }
+  modsDirtyState = true;
+  updateModSyncUi();
 }
 
 function applySuggestedCollection(id) {
@@ -4225,11 +4472,278 @@ function applySuggestedCollection(id) {
   if (!colId) return;
   document.getElementById('modCollectionInput').value = colId;
   updateModCollectionButtons(colId);
-  toast(`Set suggested collection ${colId} — click Save & Sync All 3 Configs.`, 'warn');
+  modsDirtyState = true;
+  updateModSyncUi();
+  fetchAndCheckCollection();
 }
 
-let modsInSyncState = true;
-let modsDirtyState = false;
+function clearModCollection() {
+  const inp = document.getElementById('modCollectionInput');
+  if (inp) inp.value = '';
+  fetchedCollectionState = null;
+  updateModCollectionButtons('');
+  renderCollectionDiffBox();
+  modsDirtyState = true;
+  updateModSyncUi();
+  toast('Cleared collection link (click Save Config).', 'warn');
+}
+
+async function fetchAndCheckCollection() {
+  const inp = document.getElementById('modCollectionInput');
+  const colId = extractModId(inp ? inp.value : '');
+  if (!colId) return toast('Paste a Steam Collection URL or ID first.', 'warn');
+  if (inp) inp.value = colId;
+  updateModCollectionButtons(colId);
+  const btn = document.getElementById('btnFetchModCol');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  try {
+    const { data } = await api('/api/mods/collection/fetch', 'POST', { collectionId: colId });
+    if (!data || !data.ok) {
+      fetchedCollectionState = null;
+      const box = document.getElementById('modColDiffBox');
+      if (box) {
+        box.style.display = 'block';
+        box.className = 'mod-col-diff err';
+        box.textContent = (data && data.error) || 'Failed to fetch Steam Collection.';
+      }
+      return toast((data && data.error) || 'Collection fetch failed.', 'err');
+    }
+    fetchedCollectionState = data;
+    asArr(data.items).forEach(it => { if (it.id && it.name) knownMap[it.id] = it.name; });
+    renderCollectionDiffBox();
+    toast(`Fetched "${data.title}" (${asArr(data.items).length} mods).`, 'ok');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Fetch & Check'; }
+  }
+}
+
+function renderCollectionDiffBox() {
+  const box = document.getElementById('modColDiffBox');
+  if (!box) return;
+  if (!fetchedCollectionState || !fetchedCollectionState.items) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  const colItems = asArr(fetchedCollectionState.items);
+  const colIds = new Set(colItems.map(i => i.id));
+  const mapId = extractModId((document.getElementById('modMapInput') || {}).value);
+  const activeIds = new Set(currentMods.filter(m => m.enabled).map(m => m.id));
+  if (mapId) activeIds.add(mapId);
+
+  const missingFromServer = colItems.filter(i => !activeIds.has(i.id));
+  const extraOnServer = [];
+  if (mapId && !colIds.has(mapId)) extraOnServer.push(mapId);
+  currentMods.filter(m => m.enabled && !colIds.has(m.id)).forEach(m => extraOnServer.push(m.id));
+
+  box.style.display = 'block';
+  if (missingFromServer.length === 0 && extraOnServer.length === 0) {
+    box.className = 'mod-col-diff ok';
+    box.innerHTML = `<strong>&#10003; Matches "${escHtml(fetchedCollectionState.title)}" (${colItems.length}/${colItems.length})</strong>`;
+  } else {
+    box.className = 'mod-col-diff warn';
+    const parts = [];
+    if (missingFromServer.length > 0) parts.push(`${missingFromServer.length} in collection not active`);
+    if (extraOnServer.length > 0) parts.push(`${extraOnServer.length} active not in collection`);
+    box.innerHTML = `<div style="margin-bottom:6px;"><strong>Mismatch with "${escHtml(fetchedCollectionState.title)}":</strong> ${parts.join(' &bull; ')}</div>
+      <div class="btn-row">
+        ${missingFromServer.length > 0 ? `<button type="button" class="btn btn-sm btn-green" onclick="applyCollectionMissing()">Add ${missingFromServer.length} Missing</button>` : ''}
+        <button type="button" class="btn btn-sm btn-amber" onclick="replaceWithCollection()">Replace List with Collection (${colItems.length})</button>
+      </div>`;
+  }
+}
+
+function applyCollectionMissing() {
+  if (!fetchedCollectionState) return;
+  const mapId = extractModId((document.getElementById('modMapInput') || {}).value);
+  let added = 0, enabledExisting = 0;
+  asArr(fetchedCollectionState.items).forEach(it => {
+    if (it.id === mapId) return;
+    const ex = currentMods.find(m => m.id === it.id);
+    if (ex) {
+      if (!ex.enabled) { ex.enabled = true; enabledExisting++; }
+      if (it.name) ex.name = it.name;
+    } else {
+      currentMods.push({ id: it.id, name: it.name || ('Workshop Mod ' + it.id), enabled: true, status: it.status || 'missing' });
+      added++;
+    }
+  });
+  modsDirtyState = true;
+  renderModsTable();
+  toast(`Synced collection: added ${added}, re-enabled ${enabledExisting} (click Save Config).`, 'warn');
+}
+
+function replaceWithCollection() {
+  if (!fetchedCollectionState) return;
+  const colItems = asArr(fetchedCollectionState.items);
+  if (!confirm(`Replace your current mod list with all ${colItems.length} item(s) from "${fetchedCollectionState.title}"?\n\nYou can still tweak or cancel before clicking Save Config.`)) return;
+  const curMapId = extractModId((document.getElementById('modMapInput') || {}).value);
+  const hasCurMap = curMapId && colItems.some(i => i.id === curMapId);
+  const knownCaballus = colItems.find(i => i.id === '1679826889');
+  let nextMapId = hasCurMap ? curMapId : (knownCaballus ? knownCaballus.id : '');
+  currentMapMod = nextMapId ? (colItems.find(i => i.id === nextMapId) || { id: nextMapId, name: knownMap[nextMapId] || ('Workshop Map ' + nextMapId), status: 'missing' }) : null;
+  currentMods = colItems
+    .filter(i => i.id !== nextMapId)
+    .map(i => ({ id: i.id, name: i.name || ('Workshop Mod ' + i.id), enabled: true, status: i.status || 'missing' }));
+  selectedModIds.clear();
+  modsDirtyState = true;
+  renderModsTable();
+  toast(`Replaced mod list with collection (${colItems.length} item(s)) — click Save Config.`, 'warn');
+}
+
+// --- MOD PROFILES (GLOBAL) ---
+function getAllModProfiles() {
+  return [...asArr(modProfilesState.custom), ...asArr(modProfilesState.builtin)];
+}
+
+function populateModProfilesSelect(selectId) {
+  const sel = document.getElementById(selectId || 'modProfileSelect');
+  if (!sel) return;
+  const prev = selectId ? '' : sel.value;
+  const custom = asArr(modProfilesState.custom);
+  const builtin = asArr(modProfilesState.builtin);
+  let html = '<option value="">Select a mod profile or preset...</option>';
+  if (custom.length > 0) {
+    html += '<optgroup label="Your Saved Profiles">';
+    custom.forEach(p => {
+      html += `<option value="${escAttr(p.id)}">${escHtml(p.name)} (${asArr(p.mods).length} mods)</option>`;
+    });
+    html += '</optgroup>';
+  }
+  if (builtin.length > 0) {
+    html += '<optgroup label="Built-in Presets">';
+    builtin.forEach(p => {
+      html += `<option value="${escAttr(p.id)}">${escHtml(p.name)} (${asArr(p.mods).length} mods)</option>`;
+    });
+    html += '</optgroup>';
+  }
+  sel.innerHTML = html;
+  const target = selectId || prev;
+  if (target && getAllModProfiles().some(p => p.id === target)) sel.value = target;
+  onModProfileSelectChange();
+}
+
+function onModProfileSelectChange() {
+  const sel = document.getElementById('modProfileSelect');
+  const id = sel ? sel.value : '';
+  const prof = getAllModProfiles().find(p => p.id === id) || null;
+  const btnLoad = document.getElementById('btnLoadModProfile');
+  const btnUpd = document.getElementById('btnUpdateModProfile');
+  const btnDel = document.getElementById('btnDeleteModProfile');
+  const prev = document.getElementById('modProfilePreviewText');
+  if (btnLoad) btnLoad.disabled = !prof;
+  if (btnUpd) btnUpd.disabled = (!prof || !!prof.builtin);
+  if (btnDel) btnDel.disabled = (!prof || !!prof.builtin);
+  if (prev) {
+    if (!prof) {
+      prev.textContent = 'Save your current modpack to reuse it on any server profile.';
+    } else {
+      const mCnt = asArr(prof.mods).length;
+      const dCnt = asArr(prof.disabledMods).length;
+      const mapTxt = prof.mapModId ? ` • Map: ${knownMap[prof.mapModId] || prof.mapModId}` : '';
+      prev.textContent = `${prof.description || (mCnt + ' active mods')}${dCnt ? ` • ${dCnt} disabled` : ''}${mapTxt}`;
+    }
+  }
+}
+
+async function loadSelectedModProfile() {
+  const id = (document.getElementById('modProfileSelect') || {}).value;
+  const prof = getAllModProfiles().find(p => p.id === id);
+  if (!prof) return;
+  const incMap = !!(document.getElementById('modProfileIncludeMap') || {}).checked;
+  const lookupIds = [...asArr(prof.mods), ...asArr(prof.disabledMods)];
+  if (incMap && prof.mapModId) lookupIds.push(prof.mapModId);
+
+  let infoMap = {};
+  if (lookupIds.length > 0) {
+    const { data } = await api('/api/mods/lookup', 'POST', { ids: lookupIds });
+    if (data && data.ok) {
+      asArr(data.items).forEach(it => { infoMap[it.id] = it; knownMap[it.id] = it.name; });
+    }
+  }
+
+  if (incMap) {
+    if (prof.mapModId) {
+      const info = infoMap[prof.mapModId];
+      currentMapMod = { id: prof.mapModId, name: (info && info.name) || knownMap[prof.mapModId] || ('Workshop Map ' + prof.mapModId), status: (info && info.status) || 'missing' };
+    } else {
+      currentMapMod = null;
+    }
+  }
+  const curMapId = currentMapMod ? currentMapMod.id : '';
+  const colInp = document.getElementById('modCollectionInput');
+  if (prof.collectionId !== undefined && (incMap || prof.collectionId || prof.id === 'builtin-vanilla')) {
+    if (colInp) colInp.value = prof.collectionId || '';
+    updateModCollectionButtons(prof.collectionId || '');
+    fetchedCollectionState = null;
+  }
+
+  const nextMods = [];
+  asArr(prof.mods).forEach(mid => {
+    if (mid === curMapId) return;
+    const info = infoMap[mid];
+    nextMods.push({ id: mid, name: (info && info.name) || knownMap[mid] || ('Workshop Mod ' + mid), enabled: true, status: (info && info.status) || 'missing' });
+  });
+  asArr(prof.disabledMods).forEach(mid => {
+    if (mid === curMapId || nextMods.some(m => m.id === mid)) return;
+    const info = infoMap[mid];
+    nextMods.push({ id: mid, name: (info && info.name) || knownMap[mid] || ('Workshop Mod ' + mid), enabled: false, status: (info && info.status) || 'missing' });
+  });
+  currentMods = nextMods;
+  selectedModIds.clear();
+  modsDirtyState = true;
+  renderModsTable();
+  toast(`Loaded "${prof.name}" — click Save Config to apply.`, 'warn');
+}
+
+async function saveNewModProfile() {
+  const name = prompt('Name for this global Mod Profile (reusable across all server profiles):', '');
+  if (!name || !name.trim()) return;
+  const payload = {
+    name: name.trim(),
+    mapModId: currentMapMod ? currentMapMod.id : '',
+    collectionId: extractModId((document.getElementById('modCollectionInput') || {}).value),
+    mods: currentMods.filter(m => m.enabled).map(m => m.id),
+    disabledMods: currentMods.filter(m => !m.enabled).map(m => m.id)
+  };
+  const { data } = await api('/api/mods/profiles/save', 'POST', payload);
+  if (!data || !data.ok) return toast((data && data.error) || 'Failed to save mod profile.', 'err');
+  modProfilesState.custom = asArr(data.custom);
+  populateModProfilesSelect(data.profile ? data.profile.id : '');
+  toast(data.message, 'ok');
+}
+
+async function updateSelectedModProfile() {
+  const id = (document.getElementById('modProfileSelect') || {}).value;
+  const prof = asArr(modProfilesState.custom).find(p => p.id === id);
+  if (!prof) return;
+  if (!confirm(`Overwrite saved mod profile "${prof.name}" with the current load order?`)) return;
+  const payload = {
+    id: prof.id,
+    name: prof.name,
+    mapModId: currentMapMod ? currentMapMod.id : '',
+    collectionId: extractModId((document.getElementById('modCollectionInput') || {}).value),
+    mods: currentMods.filter(m => m.enabled).map(m => m.id),
+    disabledMods: currentMods.filter(m => !m.enabled).map(m => m.id)
+  };
+  const { data } = await api('/api/mods/profiles/save', 'POST', payload);
+  if (!data || !data.ok) return toast((data && data.error) || 'Failed to update mod profile.', 'err');
+  modProfilesState.custom = asArr(data.custom);
+  populateModProfilesSelect(prof.id);
+  toast(`Updated mod profile "${prof.name}".`, 'ok');
+}
+
+async function deleteSelectedModProfile() {
+  const id = (document.getElementById('modProfileSelect') || {}).value;
+  const prof = asArr(modProfilesState.custom).find(p => p.id === id);
+  if (!prof) return;
+  if (!confirm(`Delete global mod profile "${prof.name}"?\n\nYour server's active mods will NOT be changed.`)) return;
+  const { data } = await api('/api/mods/profiles/delete', 'POST', { id: prof.id });
+  if (!data || !data.ok) return toast((data && data.error) || 'Failed to delete mod profile.', 'err');
+  modProfilesState.custom = asArr(data.custom);
+  populateModProfilesSelect('');
+  toast('Deleted mod profile.', 'ok');
+}
 
 function updateModSyncUi() {
   const pill = document.getElementById('modSyncPill');
@@ -4245,71 +4759,354 @@ function updateModSyncUi() {
       pill.innerHTML = '&#10003; Synced';
     }
   }
-  const mapVal = document.getElementById('modMapInput') ? extractModId(document.getElementById('modMapInput').value) : '';
-  const totalMods = currentMods.length + (mapVal ? 1 : 0);
-  const presetsCard = document.getElementById('modPresetsCard');
-  if (presetsCard) presetsCard.style.display = totalMods > 1 ? 'none' : 'block';
 }
 
-function applyModPreset(preset) {
-  if (preset === 'caballus_qol') {
-    document.getElementById('modMapInput').value = '1679826889';
-    document.getElementById('modMapLabel').textContent = 'Caballus Custom Map (set Map Name to Caballus_P in Server Settings)';
-    document.getElementById('modCollectionInput').value = SUGGESTED_COLLECTION_ID;
-    updateModCollectionButtons(SUGGESTED_COLLECTION_ID);
-    currentMods = ORIGINAL_QOL_MODS.map(m => ({ ...m }));
-    toast('Loaded Original Caballus + 8 QoL mods — click Save Config.', 'warn');
-  } else if (preset === 'qol_only') {
-    currentMods = ORIGINAL_QOL_MODS.map(m => ({ ...m }));
-    toast('Loaded 8 Original QoL mods (map unchanged) — click Save Config.', 'warn');
-  } else if (preset === 'qol_lite') {
-    currentMods = QOL_LITE_MODS.map(m => ({ ...m }));
-    toast('Loaded 4 QoL Lite mods — click Save Config.', 'warn');
-  } else if (preset === 'clear') {
-    document.getElementById('modMapInput').value = '';
-    document.getElementById('modMapLabel').textContent = '(Official map)';
-    document.getElementById('modCollectionInput').value = '';
-    updateModCollectionButtons('');
-    currentMods = [];
-    toast('Cleared all mods & collection — click Save Config.', 'warn');
+function extractModId(input) { const s = (input || '').trim(); const m = s.match(/[?&]id=(\d+)/); return m ? m[1] : s.replace(/[^\d]/g, ''); }
+
+async function loadMods() {
+  const [modsRes, profRes] = await Promise.all([
+    api('/api/mods'),
+    api('/api/mods/profiles')
+  ]);
+  if (profRes && profRes.data && profRes.data.ok) {
+    modProfilesState = { builtin: asArr(profRes.data.builtin), custom: asArr(profRes.data.custom) };
   }
+  const data = modsRes && modsRes.data;
+  if (!data || !data.ok) return;
+  knownMap = {};
+  modCatalogCache = asArr(data.knownCatalog);
+  modCatalogCache.forEach(c => { knownMap[c.id] = c.name; });
+  currentMapMod = data.mapMod ? { id: data.mapMod.id, name: data.mapMod.name || knownMap[data.mapMod.id] || ('Workshop Map ' + data.mapMod.id), status: data.mapMod.status || 'missing' } : null;
+  if (currentMapMod) knownMap[currentMapMod.id] = currentMapMod.name;
+
+  const activeArr = asArr(data.mods).map(m => {
+    const nm = m.name || knownMap[m.id] || ('Workshop Mod ' + m.id);
+    knownMap[m.id] = nm;
+    return { id: m.id, name: nm, enabled: true, status: m.status || 'missing' };
+  });
+  const disArr = asArr(data.disabledMods).map(m => {
+    const nm = m.name || knownMap[m.id] || ('Workshop Mod ' + m.id);
+    knownMap[m.id] = nm;
+    return { id: m.id, name: nm, enabled: false, status: m.status || 'missing' };
+  });
+  currentMods = [...activeArr, ...disArr];
+  const validIds = new Set(currentMods.map(m => m.id));
+  selectedModIds.forEach(id => { if (!validIds.has(id)) selectedModIds.delete(id); });
+
+  const colId = data.collectionId || '';
+  const colInp = document.getElementById('modCollectionInput');
+  if (colInp) colInp.value = colId;
+  updateModCollectionButtons(colId);
+  modsInSyncState = !!data.inSync;
+  modsDirtyState = false;
+  populateModProfilesSelect();
+  renderModsTable();
+}
+
+function renderQuickAddChips() {
+  const wrap = document.getElementById('quickAddMods');
+  if (!wrap) return;
+  const mapId = currentMapMod ? currentMapMod.id : '';
+  const avail = modCatalogCache.filter(c => c.id !== mapId && !currentMods.some(m => m.id === c.id));
+  wrap.innerHTML = avail.length
+    ? avail.map(c => `<span class="chip" onclick="quickAddMod('${escAttr(c.id)}','${escAttr(c.name)}')">+ ${escHtml(c.name)}</span>`).join('')
+    : '<span class="muted" style="font-size:12px;">All popular QoL mods are already in your list.</span>';
+}
+
+function modStatusPillHtml(status, enabled) {
+  if (!enabled) return '<span class="mod-status-pill mod-status-disabled">Disabled</span>';
+  if (status === 'installed') return '<span class="mod-status-pill mod-status-installed">Installed</span>';
+  if (status === 'outdated') return '<span class="mod-status-pill mod-status-outdated">Update Avail</span>';
+  return '<span class="mod-status-pill mod-status-missing">Not Downloaded</span>';
+}
+
+function onModSearchChange(val) {
+  modSearchQuery = String(val || '').trim().toLowerCase();
+  renderModsTable();
+}
+
+function onMapModInputApply() {
+  const inp = document.getElementById('modMapInput');
+  const id = extractModId(inp ? inp.value : '');
+  if (!id) {
+    currentMapMod = null;
+    modsDirtyState = true;
+    renderModsTable();
+    return;
+  }
+  api('/api/mods/lookup', 'POST', { ids: [id] }).then(({ data }) => {
+    const it = data && data.ok && asArr(data.items)[0];
+    currentMapMod = { id, name: (it && it.name) || knownMap[id] || ('Workshop Map ' + id), status: (it && it.status) || 'missing' };
+    if (currentMapMod.name) knownMap[id] = currentMapMod.name;
+    // Remove duplicate from regular list if promoted to map slot
+    currentMods = currentMods.filter(m => m.id !== id);
+    modsDirtyState = true;
+    renderModsTable();
+    toast(`Set map mod to ${currentMapMod.name} (click Save Config).`, 'warn');
+  });
+}
+
+function clearMapMod() {
+  currentMapMod = null;
   modsDirtyState = true;
   renderModsTable();
 }
 
-function extractModId(input) { const s = (input || '').trim(); const m = s.match(/[?&]id=(\d+)/); return m ? m[1] : s.replace(/[^\d]/g, ''); }
-async function loadMods() {
-  const { data } = await api('/api/mods');
-  if (!data.ok) return;
-  knownMap = {};
-  const catalog = asArr(data.knownCatalog);
-  catalog.forEach(c => knownMap[c.id] = c.name);
-  currentMods = asArr(data.mods).map(m => ({ id: m.id, name: m.name || knownMap[m.id] || ('Workshop Mod ' + m.id) }));
-  document.getElementById('modMapInput').value = data.mapMod ? data.mapMod.id : '';
-  document.getElementById('modMapLabel').textContent = data.mapMod ? data.mapMod.name : '(Official map)';
-  const colId = data.collectionId || '';
-  document.getElementById('modCollectionInput').value = colId;
-  const csb = document.getElementById('modColSteamBtn'), cwb = document.getElementById('modColWebBtn');
-  if (colId) {
-    csb.href = data.collectionSteamUrl; csb.style.display = 'inline-block';
-    cwb.href = data.collectionWebUrl; cwb.style.display = 'inline-block';
-  } else { csb.style.display = 'none'; cwb.style.display = 'none'; }
-  modsInSyncState = !!data.inSync;
-  modsDirtyState = false;
-  document.getElementById('quickAddMods').innerHTML = catalog.filter(c => !currentMods.some(m => m.id === c.id)).map(c => `<span class="chip" onclick="quickAddMod('${c.id}','${c.name.replace(/'/g,"\\'")}')">+ ${c.name}</span>`).join('');
+function toggleModEnabled(id, enabled) {
+  const m = currentMods.find(x => x.id === id);
+  if (!m) return;
+  m.enabled = !!enabled;
+  modsDirtyState = true;
   renderModsTable();
 }
+
+function onModRowCheck(id, checked, ev) {
+  const vis = getVisibleMods();
+  if (ev && ev.shiftKey && lastClickedModId && lastClickedModId !== id) {
+    const ids = vis.map(m => m.id);
+    const a = ids.indexOf(lastClickedModId);
+    const b = ids.indexOf(id);
+    if (a >= 0 && b >= 0) {
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      for (let i = lo; i <= hi; i++) {
+        if (checked) selectedModIds.add(ids[i]);
+        else selectedModIds.delete(ids[i]);
+      }
+    }
+  } else {
+    if (checked) selectedModIds.add(id);
+    else selectedModIds.delete(id);
+  }
+  lastClickedModId = id;
+  renderModsTable();
+}
+
+function getVisibleMods() {
+  if (!modSearchQuery) return currentMods;
+  return currentMods.filter(m => (`${m.name} ${m.id}`).toLowerCase().includes(modSearchQuery));
+}
+
+function toggleSelectAllMods(checked) {
+  getVisibleMods().forEach(m => {
+    if (checked) selectedModIds.add(m.id);
+    else selectedModIds.delete(m.id);
+  });
+  renderModsTable();
+}
+
+function clearModSelection() {
+  selectedModIds.clear();
+  lastClickedModId = null;
+  renderModsTable();
+}
+
+function updateModBulkBar() {
+  const bar = document.getElementById('modBulkBar');
+  if (!bar) return;
+  const cnt = selectedModIds.size;
+  if (cnt === 0) { bar.classList.remove('open'); return; }
+  bar.classList.add('open');
+  const lbl = document.getElementById('modBulkCount');
+  if (lbl) lbl.textContent = `${cnt} selected`;
+}
+
+function bulkToggleMods(enabled) {
+  currentMods.forEach(m => { if (selectedModIds.has(m.id)) m.enabled = !!enabled; });
+  modsDirtyState = true;
+  renderModsTable();
+}
+
+function bulkRemoveMods() {
+  const cnt = selectedModIds.size;
+  if (!cnt) return;
+  if (!confirm(`Remove ${cnt} selected mod(s) from this server? (Click Save Config to apply.)`)) return;
+  currentMods = currentMods.filter(m => !selectedModIds.has(m.id));
+  selectedModIds.clear();
+  modsDirtyState = true;
+  renderModsTable();
+}
+
+function clearAllModsPrompt() {
+  if (!currentMapMod && currentMods.length === 0) return;
+  if (!confirm('Clear the map mod and ALL mods from this server? (Click Save Config to apply.)')) return;
+  currentMapMod = null;
+  currentMods = [];
+  selectedModIds.clear();
+  modsDirtyState = true;
+  renderModsTable();
+  toast('Cleared all mods — click Save Config.', 'warn');
+}
+
+function copyActiveModIds() {
+  const ids = [];
+  if (currentMapMod && currentMapMod.id) ids.push(currentMapMod.id);
+  currentMods.filter(m => m.enabled).forEach(m => ids.push(m.id));
+  if (!ids.length) return toast('No active mods to copy.', 'warn');
+  navigator.clipboard.writeText(ids.join(',')).then(() => toast(`Copied ${ids.length} active mod ID(s)!`, 'ok'));
+}
+
+function onModDragStart(id, ev) {
+  draggedModId = id;
+  if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', id); }
+}
+function onModDragOver(ev) {
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+  const tr = ev.currentTarget;
+  if (tr) tr.classList.add('mod-drag-over');
+}
+function onModDragLeave(ev) {
+  const tr = ev.currentTarget;
+  if (tr) tr.classList.remove('mod-drag-over');
+}
+function onModDrop(targetId, ev) {
+  ev.preventDefault();
+  const tr = ev.currentTarget;
+  if (tr) tr.classList.remove('mod-drag-over');
+  if (!draggedModId || draggedModId === targetId) return;
+  const fromIdx = currentMods.findIndex(m => m.id === draggedModId);
+  const toIdx = currentMods.findIndex(m => m.id === targetId);
+  if (fromIdx < 0 || toIdx < 0) return;
+  const [moved] = currentMods.splice(fromIdx, 1);
+  currentMods.splice(toIdx, 0, moved);
+  draggedModId = null;
+  modsDirtyState = true;
+  renderModsTable();
+}
+
 function renderModsTable() {
   const tbody = document.getElementById('modsTableBody');
   updateModSyncUi();
-  if (currentMods.length === 0) { tbody.innerHTML = '<tr><td colspan="4" class="muted">No extra mods.</td></tr>'; return; }
-  tbody.innerHTML = currentMods.map((m, i) => `<tr><td class="muted">${i+1}</td><td><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${m.id}" target="_blank" rel="noopener">${m.name}</a></td><td class="mono">${m.id}</td><td><div class="btn-row"><a class="btn btn-sm btn-green" href="steam://url/CommunityFilePage/${m.id}" title="Open in Steam client" style="text-decoration:none;">Steam</a><button class="btn btn-sm" onclick="moveMod(${i},-1)" ${i===0?'disabled':''}>&uarr;</button><button class="btn btn-sm" onclick="moveMod(${i},1)" ${i===currentMods.length-1?'disabled':''}>&darr;</button><button class="btn btn-sm btn-red" onclick="removeMod(${i})">Remove</button></div></td></tr>`).join('');
+  renderQuickAddChips();
+  renderCollectionDiffBox();
+
+  const activeCount = currentMods.filter(m => m.enabled).length + (currentMapMod ? 1 : 0);
+  const disabledCount = currentMods.filter(m => !m.enabled).length;
+  const sumEl = document.getElementById('modsSummaryLine');
+  if (sumEl) {
+    sumEl.textContent = `${activeCount} active mod${activeCount === 1 ? '' : 's'}` + (disabledCount > 0 ? ` • ${disabledCount} disabled` : '') + (currentMapMod ? ' (includes Map Mod)' : ' (Official Map)');
+  }
+
+  const rows = [];
+  // Pinned Slot #0: Map Mod
+  rows.push(`<tr class="mod-row-map">
+    <td></td>
+    <td class="mono" style="font-size:11.5px; color:var(--accent); font-weight:700;">#0 Map</td>
+    <td><span class="mod-status-pill" style="background:rgba(56,189,248,0.16); color:var(--accent);">1st</span></td>
+    <td>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <input id="modMapInput" value="${escAttr(currentMapMod ? currentMapMod.id : '')}" placeholder="Official map (or paste Map Mod ID / URL)" onkeydown="if(event.key==='Enter') onMapModInputApply()" style="width:205px; background:#0a0d12; border:1px solid var(--border); border-radius:6px; color:var(--text); padding:4px 8px; font-family:var(--mono); font-size:12px;">
+        <span id="modMapLabel" class="muted" style="font-size:12px;">${currentMapMod ? escHtml(currentMapMod.name) : '(Official map)'}</span>
+      </div>
+    </td>
+    <td>${currentMapMod ? modStatusPillHtml(currentMapMod.status, true) : '<span class="muted" style="font-size:11.5px;">&mdash;</span>'}</td>
+    <td>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sm" onclick="onMapModInputApply()">Set</button>
+        ${currentMapMod ? `<a class="btn btn-sm btn-green" href="steam://url/CommunityFilePage/${escAttr(currentMapMod.id)}" style="text-decoration:none;">Steam</a><button type="button" class="btn btn-sm btn-red" onclick="clearMapMod()">Clear</button>` : ''}
+      </div>
+    </td>
+  </tr>`);
+
+  const visible = getVisibleMods();
+  let activeSlot = 0;
+  const activeSlotById = {};
+  currentMods.forEach(m => { if (m.enabled) { activeSlot++; activeSlotById[m.id] = activeSlot; } });
+
+  if (visible.length === 0) {
+    const emptyMsg = currentMods.length === 0 ? 'No extra mods yet. Paste IDs/URLs above, use Quick-Add, or load a Mod Profile.' : 'No mods match your filter.';
+    rows.push(`<tr><td colspan="6" class="muted" style="text-align:center; padding:18px;">${emptyMsg}</td></tr>`);
+  } else {
+    visible.forEach(m => {
+      const idx = currentMods.findIndex(x => x.id === m.id);
+      const checked = selectedModIds.has(m.id);
+      const slotTxt = m.enabled ? `#${activeSlotById[m.id]}` : '—';
+      const rowCls = [m.enabled ? '' : 'mod-row-disabled', checked ? 'mod-row-selected' : ''].filter(Boolean).join(' ');
+      rows.push(`<tr class="${rowCls}" draggable="true" ondragstart="onModDragStart('${escAttr(m.id)}', event)" ondragover="onModDragOver(event)" ondragleave="onModDragLeave(event)" ondrop="onModDrop('${escAttr(m.id)}', event)">
+        <td><input type="checkbox" class="bkp-chk" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); onModRowCheck('${escAttr(m.id)}', this.checked, event)"></td>
+        <td class="mono" style="font-size:12px; white-space:nowrap;"><span class="mod-grip" title="Drag to reorder">&#8942;&#8942;</span>${slotTxt}</td>
+        <td>
+          <label class="switch-toggle" style="width:38px; height:20px;" title="${m.enabled ? 'Disable mod (keeps ID in list)' : 'Enable mod'}">
+            <input type="checkbox" ${m.enabled ? 'checked' : ''} onchange="toggleModEnabled('${escAttr(m.id)}', this.checked)">
+            <span class="switch-slider"></span>
+          </label>
+        </td>
+        <td>
+          <div><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=${escAttr(m.id)}" target="_blank" rel="noopener" style="font-weight:600;">${escHtml(m.name)}</a></div>
+          <div class="mono muted" style="font-size:11px;">${escHtml(m.id)}</div>
+        </td>
+        <td>${modStatusPillHtml(m.status, m.enabled)}</td>
+        <td>
+          <div class="btn-row">
+            <a class="btn btn-sm btn-green" href="steam://url/CommunityFilePage/${escAttr(m.id)}" title="Open in Steam client" style="text-decoration:none;">Steam</a>
+            <button type="button" class="btn btn-sm" onclick="moveMod(${idx},-1)" ${idx === 0 ? 'disabled' : ''} title="Move up">&uarr;</button>
+            <button type="button" class="btn btn-sm" onclick="moveMod(${idx},1)" ${idx === currentMods.length - 1 ? 'disabled' : ''} title="Move down">&darr;</button>
+            <button type="button" class="btn btn-sm btn-red" onclick="removeMod(${idx})">Remove</button>
+          </div>
+        </td>
+      </tr>`);
+    });
+  }
+
+  tbody.innerHTML = rows.join('');
+
+  const mChk = document.getElementById('modSelectAllChk');
+  if (mChk) {
+    const selVis = visible.filter(m => selectedModIds.has(m.id)).length;
+    mChk.checked = (visible.length > 0 && selVis === visible.length);
+    mChk.indeterminate = (selVis > 0 && selVis < visible.length);
+  }
+  updateModBulkBar();
 }
-function addModFromInput() { const inp = document.getElementById('newModInput'); const id = extractModId(inp.value); if (!id) return toast('Enter valid ID/URL', 'err'); if (currentMods.some(m => m.id === id)) return toast('Already added', 'warn'); currentMods.push({ id, name: knownMap[id] || ('Workshop Mod ' + id) }); inp.value = ''; modsDirtyState = true; renderModsTable(); toast('Added ' + id + ' (click Save Config)', 'warn'); }
-function quickAddMod(id, name) { if (currentMods.some(m => m.id === id)) return; currentMods.push({ id, name }); modsDirtyState = true; renderModsTable(); toast('Added ' + name + ' (click Save Config)', 'warn'); }
+
+async function addModFromInput() {
+  const inp = document.getElementById('newModInput');
+  const raw = inp ? inp.value : '';
+  const ids = parseMultipleModIds(raw);
+  if (!ids.length) return toast('Enter a valid Mod ID, Steam URL, or comma-separated list.', 'err');
+  const mapId = currentMapMod ? currentMapMod.id : '';
+  const toAdd = ids.filter(id => id !== mapId && !currentMods.some(m => m.id === id));
+  if (!toAdd.length) return toast('All entered mod(s) are already in your list.', 'warn');
+
+  const btn = document.getElementById('btnAddMods');
+  if (btn) { btn.disabled = true; btn.textContent = 'Looking up...'; }
+  try {
+    let infoMap = {};
+    const { data } = await api('/api/mods/lookup', 'POST', { ids: toAdd });
+    if (data && data.ok) {
+      asArr(data.items).forEach(it => { infoMap[it.id] = it; knownMap[it.id] = it.name; });
+    }
+    toAdd.forEach(id => {
+      const it = infoMap[id];
+      currentMods.push({ id, name: (it && it.name) || knownMap[id] || ('Workshop Mod ' + id), enabled: true, status: (it && it.status) || 'missing' });
+    });
+    if (inp) inp.value = '';
+    modsDirtyState = true;
+    renderModsTable();
+    toast(`Added ${toAdd.length} mod(s) — click Save Config.`, 'warn');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Add Mod(s)'; }
+  }
+}
+
+function quickAddMod(id, name) {
+  if ((currentMapMod && currentMapMod.id === id) || currentMods.some(m => m.id === id)) return;
+  currentMods.push({ id, name, enabled: true, status: 'missing' });
+  modsDirtyState = true;
+  renderModsTable();
+  toast('Added ' + name + ' (click Save Config)', 'warn');
+}
 function moveMod(i, d) { const j = i + d; if (j < 0 || j >= currentMods.length) return; [currentMods[i], currentMods[j]] = [currentMods[j], currentMods[i]]; modsDirtyState = true; renderModsTable(); }
-function removeMod(i) { currentMods.splice(i, 1); modsDirtyState = true; renderModsTable(); }
-async function saveMods() { const { data } = await api('/api/mods', 'POST', { mapModId: extractModId(document.getElementById('modMapInput').value), collectionId: extractModId(document.getElementById('modCollectionInput').value), mods: currentMods.map(m => m.id) }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadMods(); refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat(); }
+function removeMod(i) { const rm = currentMods[i]; if (rm) selectedModIds.delete(rm.id); currentMods.splice(i, 1); modsDirtyState = true; renderModsTable(); }
+async function saveMods() {
+  const mapModId = currentMapMod ? currentMapMod.id : extractModId((document.getElementById('modMapInput') || {}).value);
+  const collectionId = extractModId((document.getElementById('modCollectionInput') || {}).value);
+  const activeIds = currentMods.filter(m => m.enabled).map(m => m.id);
+  const disabledIds = currentMods.filter(m => !m.enabled).map(m => m.id);
+  const { data } = await api('/api/mods', 'POST', { mapModId, collectionId, mods: activeIds, disabledMods: disabledIds });
+  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  loadMods(); refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
+}
 
 // --- LAUNCH OPTIONS (ALL CLI FLAGS & URL PARAMS) ---
 let launchState = { flags: {}, urlParams: {}, customFlags: [], customUrlParams: [] };

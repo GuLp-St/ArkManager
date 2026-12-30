@@ -501,6 +501,7 @@ function Read-ProfileMeta {
         networkMode          = "auto"
         vpnProvider          = "auto"
         customHost           = ""
+        disabledMods         = @()
     }
     if (-not (Test-Path $p.ProfileJson)) { return $defaults }
     try {
@@ -570,6 +571,16 @@ function Read-ProfileMeta {
             $defaults.vpnProvider = ([string]$obj.vpnProvider).ToLowerInvariant()
         }
         if ($null -ne $obj.customHost) { $defaults.customHost = ([string]$obj.customHost).Trim() }
+        if ($null -ne $obj.PSObject.Properties["disabledMods"] -and $null -ne $obj.disabledMods) {
+            $dmList = [System.Collections.Generic.List[string]]::new()
+            foreach ($dm in @($obj.disabledMods)) {
+                $dmClean = ([string]$dm).Trim() -replace '[^\d]', ''
+                if ($dmClean -match '^\d+$' -and -not $dmList.Contains($dmClean)) {
+                    $dmList.Add($dmClean)
+                }
+            }
+            $defaults.disabledMods = @($dmList)
+        }
     } catch { }
     return $defaults
 }
@@ -582,7 +593,12 @@ function Write-ProfileMeta {
     $hasBackupMode = $Meta.ContainsKey("backupMode") -and $null -ne $Meta["backupMode"]
     $hasCloudAuto = $Meta.ContainsKey("cloudAutoSync") -and $null -ne $Meta["cloudAutoSync"]
     foreach ($k in @($Meta.Keys)) {
-        if ($null -ne $Meta[$k]) { $cur[$k] = $Meta[$k] }
+        if ($k -eq "disabledMods" -and $null -ne $Meta[$k]) {
+            $cur[$k] = @($Meta[$k])
+        }
+        elseif ($null -ne $Meta[$k]) {
+            $cur[$k] = $Meta[$k]
+        }
     }
     if ($hasBackupMode) {
         $bm = ([string]$cur.backupMode).Trim().ToLowerInvariant()

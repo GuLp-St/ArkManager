@@ -14,6 +14,7 @@ manager/cloud-storage.json
 manager/manager-state.json
 manager/activity-log.jsonl
 manager/portal-sync.json
+manager/mod-profiles.json
 manager/last-update-check.json
 manager/manager-update-cache.json
 manager/last-self-update.json
