@@ -27,16 +27,18 @@ function Sanitize-ProfileId {
 function Read-ManagerState {
     param([string]$RootDir)
     $defaults = @{
-        activeProfileId      = ""
-        defaultClusterId     = "ArkManagerCluster"
-        steamCmdSkipped      = $false
-        serverInstallSkipped = $false
-        firewallSkipped      = $false
-        tourActive           = $false
-        tourStep             = 0
-        tourCompleted        = $false
-        logRetentionDays     = 14
-        logMaxEntries        = 2000
+        activeProfileId       = ""
+        defaultClusterId      = "ArkManagerCluster"
+        steamCmdSkipped       = $false
+        serverInstallSkipped  = $false
+        firewallSkipped       = $false
+        tourActive            = $false
+        tourStep              = 0
+        tourCompleted         = $false
+        logRetentionDays      = 14
+        logMaxEntries         = 2000
+        bootAutoStartEnabled  = $false
+        bootAutoStartProfiles = @()
     }
     $path = Get-ManagerStatePath -RootDir $RootDir
     if (-not (Test-Path $path)) { return $defaults }
@@ -62,6 +64,10 @@ function Read-ManagerState {
             $me = [int]$obj.logMaxEntries
             if ($me -eq 0 -or ($me -ge 50 -and $me -le 20000)) { $defaults.logMaxEntries = $me }
         }
+        if ($null -ne $obj.PSObject.Properties["bootAutoStartEnabled"]) { $defaults.bootAutoStartEnabled = [bool]$obj.bootAutoStartEnabled }
+        if ($null -ne $obj.PSObject.Properties["bootAutoStartProfiles"] -and $null -ne $obj.bootAutoStartProfiles) {
+            $defaults.bootAutoStartProfiles = @(@($obj.bootAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
+        }
     } catch { }
     return $defaults
 }
@@ -72,16 +78,18 @@ function Write-ManagerState {
     $parent = Split-Path -Parent $path
     if ($parent -and -not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     $clean = @{
-        activeProfileId      = Sanitize-ProfileId ([string]$State.activeProfileId) ""
-        defaultClusterId     = if ([string]::IsNullOrWhiteSpace([string]$State.defaultClusterId)) { "ArkManagerCluster" } else { ([string]$State.defaultClusterId).Trim() }
-        steamCmdSkipped      = [bool]$State.steamCmdSkipped
-        serverInstallSkipped = [bool]$State.serverInstallSkipped
-        firewallSkipped      = [bool]$State.firewallSkipped
-        tourActive           = [bool]$State.tourActive
-        tourStep             = if ($null -ne $State.tourStep) { [int]$State.tourStep } else { 0 }
-        tourCompleted        = [bool]$State.tourCompleted
-        logRetentionDays     = if ($null -ne $State.logRetentionDays) { [int]$State.logRetentionDays } else { 14 }
-        logMaxEntries        = if ($null -ne $State.logMaxEntries) { [int]$State.logMaxEntries } else { 2000 }
+        activeProfileId       = Sanitize-ProfileId ([string]$State.activeProfileId) ""
+        defaultClusterId      = if ([string]::IsNullOrWhiteSpace([string]$State.defaultClusterId)) { "ArkManagerCluster" } else { ([string]$State.defaultClusterId).Trim() }
+        steamCmdSkipped       = [bool]$State.steamCmdSkipped
+        serverInstallSkipped  = [bool]$State.serverInstallSkipped
+        firewallSkipped       = [bool]$State.firewallSkipped
+        tourActive            = [bool]$State.tourActive
+        tourStep              = if ($null -ne $State.tourStep) { [int]$State.tourStep } else { 0 }
+        tourCompleted         = [bool]$State.tourCompleted
+        logRetentionDays      = if ($null -ne $State.logRetentionDays) { [int]$State.logRetentionDays } else { 14 }
+        logMaxEntries         = if ($null -ne $State.logMaxEntries) { [int]$State.logMaxEntries } else { 2000 }
+        bootAutoStartEnabled  = [bool]$State.bootAutoStartEnabled
+        bootAutoStartProfiles = @(@($State.bootAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
     }
     [System.IO.File]::WriteAllText($path, (($clean | ConvertTo-Json -Depth 4) + "`r`n"), $script:ArkProfilesUtf8NoBom)
     return $clean

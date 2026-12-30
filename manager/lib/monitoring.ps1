@@ -339,11 +339,6 @@ function Set-BootAutoStartTask {
         [string[]]$AutoStartProfiles = @()
     )
     $cleanProfiles = @($AutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { Sanitize-ProfileId -Value ([string]$_) -Fallback "" } | Where-Object { $_ } | Select-Object -Unique)
-    $st = Read-ManagerState -RootDir $RootDir
-    $st["bootAutoStartEnabled"] = $Enabled
-    $st["bootAutoStartProfiles"] = $cleanProfiles
-    [void](Write-ManagerState -RootDir $RootDir -State $st)
-
     $serverScript = Join-Path $RootDir "manager\server.ps1"
     $taskName = $script:BootAutoStartTaskName
 
@@ -368,6 +363,11 @@ function Set-BootAutoStartTask {
             return @{ ok = $false; error = "Failed to remove Windows Scheduled Task: $($_.Exception.Message)" }
         }
     }
+
+    $st = Read-ManagerState -RootDir $RootDir
+    $st["bootAutoStartEnabled"] = $Enabled
+    $st["bootAutoStartProfiles"] = $cleanProfiles
+    [void](Write-ManagerState -RootDir $RootDir -State $st)
 
     $status = Get-BootAutoStartStatus -RootDir $RootDir
     return @{
