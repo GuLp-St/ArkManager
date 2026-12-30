@@ -9,6 +9,9 @@
   let activeTab = 'control';
   let pollTimer = null;
   let pendingCmdIds = new Map(); // id -> action label
+  let activeAccessList = 'banned'; // 'banned' | 'whitelist' | 'admins'
+  let settingsDraftByProfile = {};
+  let restoreTargetBackup = null;
 
   function _esc(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -136,12 +139,164 @@
   window.switchRemoteAdminTab = function switchRemoteAdminTab(tab) {
     activeTab = tab;
     document.querySelectorAll('#raTabs button').forEach(b => b.classList.toggle('active', b.dataset.ratab === tab));
-    renderRemoteAdmin();
+    renderRemoteAdmin(true);
   };
 
   window.onRemoteProfileChange = function onRemoteProfileChange(pid) {
     activeProfileId = pid;
-    renderRemoteAdmin();
+    renderRemoteAdmin(true);
+  };
+
+  window.switchAccessList = function switchAccessList(kind) {
+    activeAccessList = kind;
+    renderRemoteAdmin(true);
+  };
+
+  window.raAddAccessId = function raAddAccessId() {
+    const inp = document.getElementById('raAccessSteamId');
+    const sid = (inp ? inp.value : '').trim();
+    if (!/^\d{17}$/.test(sid)) {
+      _toast('Enter a valid 17-digit Steam64 ID.', 'err');
+      return;
+    }
+    const actionMap = { banned: 'player_ban', whitelist: 'whitelist_add', admins: 'admin_add' };
+    const action = actionMap[activeAccessList] || 'player_ban';
+    const labelMap = { banned: 'ban', whitelist: 'whitelist', admins: 'admin list' };
+    if (inp) inp.value = '';
+    sendRemoteCmd(action, { steamId: sid }, `Add ${sid} to ${labelMap[activeAccessList]}?`);
+  };
+
+  window.raRemoveAccessId = function raRemoveAccessId(kind, sid) {
+    const actionMap = { banned: 'player_unban', whitelist: 'whitelist_remove', admins: 'admin_remove' };
+    const msgMap = {
+      banned: `Unban ${sid}?`,
+      whitelist: `Remove ${sid} from whitelist?`,
+      admins: `Remove ${sid} from admin list?`
+    };
+    sendRemoteCmd(actionMap[kind], { steamId: sid }, msgMap[kind]);
+  };
+
+  window.openRaRestoreModal = function openRaRestoreModal(backupName) {
+    const p = _getActiveProf();
+    if (!p) return;
+    const b = (Array.isArray(p.backups) ? p.backups : []).find(x => x.name === backupName);
+    if (!b) return;
+    restoreTargetBackup = b;
+    const modal = document.getElementById('raRestoreModal');
+    const metaEl = document.getElementById('raResMeta');
+    const warnEl = document.getElementById('raResRunningWarn');
+    if (metaEl) metaEl.textContent = `${b.name} • ${b.sizeMB} MB • ${b.created}`;
+    if (warnEl) warnEl.style.display = p.running ? 'block' : 'none';
+    const inc = b.includes;
+    const setCat = (chkId, hintId, avail) => {
+      const chk = document.getElementById(chkId);
+      const hint = document.getElementById(hintId);
+      const isAvail = inc ? !!avail : true;
+      if (chk) { chk.disabled = !isAvail; chk.checked = isAvail; }
+      if (hint) {
+        hint.className = 'pill ' + (isAvail ? 'ok' : '');
+        hint.textContent = inc ? (isAvail ? 'Included' : 'Not in zip') : 'Legacy';
+      }
+    };
+    setCat('raResMgr', 'raResMgrHint', inc && inc.managerConfig);
+    setCat('raResGame', 'raResGameHint', inc && inc.gameConfig);
+    setCat('raResSave', 'raResSaveHint', inc && inc.gameSave);
+    if (modal) modal.classList.add('open');
+  };
+
+  window.closeRaRestoreModal = function closeRaRestoreModal() {
+    restoreTargetBackup = null;
+    const modal = document.getElementById('raRestoreModal');
+    if (modal) modal.classList.remove('open');
+  };
+
+  window.confirmRaRestore = function confirmRaRestore() {
+    if (!restoreTargetBackup) return;
+    const name = restoreTargetBackup.name;
+    const incMgr = !!(document.getElementById('raResMgr') || {}).checked;
+    const incGame = !!(document.getElementById('raResGame') || {}).checked;
+    const incSave = !!(document.getElementById('raResSave') || {}).checked;
+    if (!incMgr && !incGame && !incSave) {
+      _toast('Select at least one backup category to restore.', 'err');
+      return;
+    }
+    const parts = [incMgr ? 'Manager Config' : '', incGame ? 'Game Config' : '', incSave ? 'Game Save' : ''].filter(Boolean).join(', ');
+    closeRaRestoreModal();
+    sendRemoteCmd(
+      'backup_restore',
+      { name, includeManagerConfig: incMgr, includeGameConfig: incGame, includeGameSave: incSave },
+      `Restore [${parts}] from ${name}?\n\nA safety backup is created first. Server must be stopped.`
+    );
+  };
+
+  function _getOrInitSettingsDraft(p) {
+    if (!settingsDraftByProfile[p.profileId]) {
+      const qs = p.quickSettings || {};
+      settingsDraftByProfile[p.profileId] = {
+        sessionName: qs.sessionName || p.sessionName || '',
+        maxPlayers: String(qs.maxPlayers || p.maxPlayers || 20),
+        xp: String(qs.xp ?? '1'),
+        harvest: String(qs.harvest ?? '1'),
+        taming: String(qs.taming ?? '1'),
+        eggHatch: String(qs.eggHatch ?? '1'),
+        babyMature: String(qs.babyMature ?? '1'),
+        serverPassword: '',
+        clearServerPassword: false,
+        adminPassword: ''
+      };
+    }
+    return settingsDraftByProfile[p.profileId];
+  }
+
+  window.raUpdateDraft = function raUpdateDraft(field, value) {
+    const p = _getActiveProf();
+    if (!p) return;
+    const d = _getOrInitSettingsDraft(p);
+    d[field] = value;
+  };
+
+  window.raResetSettingsDraft = function raResetSettingsDraft() {
+    const p = _getActiveProf();
+    if (!p) return;
+    delete settingsDraftByProfile[p.profileId];
+    renderRemoteAdmin(true);
+    _toast('Reset to host values.', 'ok');
+  };
+
+  window.raSaveQuickSettings = function raSaveQuickSettings(restartAfter) {
+    const p = _getActiveProf();
+    if (!p) return;
+    const d = _getOrInitSettingsDraft(p);
+    const numKeys = [['xp', 'XP'], ['harvest', 'Harvest'], ['taming', 'Taming'], ['eggHatch', 'Egg Hatch'], ['babyMature', 'Baby Mature']];
+    for (const [k, lbl] of numKeys) {
+      const v = parseFloat(d[k]);
+      if (isNaN(v) || v <= 0 || v > 1000) {
+        _toast(`${lbl} multiplier must be between 0.01 and 1000.`, 'err');
+        return;
+      }
+    }
+    const mp = parseInt(d.maxPlayers, 10);
+    if (isNaN(mp) || mp < 1 || mp > 200) {
+      _toast('Max Players must be between 1 and 200.', 'err');
+      return;
+    }
+    const confirmMsg = restartAfter
+      ? `Save settings and restart '${p.displayName || p.profileId}' now?`
+      : '';
+    sendRemoteCmd('update_quick_settings', {
+      sessionName: d.sessionName,
+      maxPlayers: mp,
+      xp: String(d.xp).trim(),
+      harvest: String(d.harvest).trim(),
+      taming: String(d.taming).trim(),
+      eggHatch: String(d.eggHatch).trim(),
+      babyMature: String(d.babyMature).trim(),
+      serverPassword: d.clearServerPassword ? '' : (d.serverPassword || ''),
+      clearServerPassword: !!d.clearServerPassword,
+      adminPassword: d.adminPassword || '',
+      restartAfter: !!restartAfter
+    }, confirmMsg);
+    delete settingsDraftByProfile[p.profileId];
   };
 
   function enterRemoteAdminView() {
@@ -247,10 +402,11 @@
     sendRemoteCmd('load_mod_profile', { modProfileId: id }, 'Apply this Mod Profile to the selected server?\n\nRestart the server afterward to load the new mods.');
   };
 
-  function renderRemoteAdmin() {
+  function renderRemoteAdmin(force = false) {
     const headerHost = document.getElementById('raHostLabel');
     const hostBadge = document.getElementById('raHostBadge');
     const profSel = document.getElementById('raProfileSelect');
+    const cmdBannerEl = document.getElementById('raCmdBanner');
     const body = document.getElementById('raBody');
     if (!body) return;
 
@@ -273,12 +429,20 @@
       profSel.innerHTML = profs.map(pr => `<option value="${_esc(pr.profileId)}" ${pr.profileId === activeProfileId ? 'selected' : ''}>${_esc(pr.displayName || pr.profileId)} (${_esc((pr.state || 'offline').toUpperCase())})</option>`).join('');
     }
 
-    // Command queue strip
+    // Command queue strip (always updated independently of #raBody)
     const cmds = Array.isArray(adminData.recentCommands) ? adminData.recentCommands : [];
     const activeCmds = cmds.filter(c => c.status === 'pending' || c.status === 'running');
-    const cmdBanner = activeCmds.length
+    const cmdBannerHtml = activeCmds.length
       ? `<div class="card mb" style="border-color:rgba(56,189,248,0.4);padding:10px 14px;font-size:12.5px;"><strong>&#9203; Running on host:</strong> ${activeCmds.map(c => `<span class="pill info">${_esc(c.action)} (${_esc(c.status)})</span>`).join(' ')}</div>`
       : '';
+    if (cmdBannerEl) cmdBannerEl.innerHTML = cmdBannerHtml;
+    const cmdBanner = cmdBannerEl ? '' : cmdBannerHtml;
+
+    // Focus-safe polling: do not clobber #raBody while user is typing in an input/textarea/select
+    const ae = document.activeElement;
+    if (!force && ae && body.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+      return;
+    }
 
     if (!p) {
       body.innerHTML = cmdBanner + '<div class="card"><span class="muted">No server profiles reported by host yet.</span></div>';
@@ -385,13 +549,38 @@
             <button class="btn btn-sm btn-amber" onclick="raSendChat('broadcast')">Broadcast</button>
           </div>
         </div>
-        <div class="card">
+        <div class="card mb">
           <h3 style="margin:0 0 8px;">RCON Command Runner</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
             <input id="raRconInput" class="input mono" placeholder="e.g. ListPlayers or SaveWorld" style="flex:1;min-width:160px;">
             <button class="btn btn-sm btn-primary" onclick="raSendRcon()">Run</button>
           </div>
           <pre id="raRconOut" style="background:#0c1018;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:11.5px;min-height:54px;white-space:pre-wrap;margin:0;color:#cbd5e1;">${_esc(prevRconOut || 'Output appears here once host executes command.')}</pre>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 10px;">Ban / Whitelist / Admins</h3>
+          ${(() => {
+            const banned = Array.isArray(p.banned) ? p.banned : [];
+            const whitelist = Array.isArray(p.whitelist) ? p.whitelist : [];
+            const admins = Array.isArray(p.admins) ? p.admins : [];
+            const listMap = { banned, whitelist, admins };
+            const curList = listMap[activeAccessList] || [];
+            const remLabel = activeAccessList === 'banned' ? 'Unban' : 'Remove';
+            return `<div class="chip-list" style="margin-top:0;margin-bottom:10px;">
+              <span class="chip ${activeAccessList === 'banned' ? 'active' : ''}" onclick="switchAccessList('banned')">Banned (${banned.length})</span>
+              <span class="chip ${activeAccessList === 'whitelist' ? 'active' : ''}" onclick="switchAccessList('whitelist')">Whitelist (${whitelist.length})</span>
+              <span class="chip ${activeAccessList === 'admins' ? 'active' : ''}" onclick="switchAccessList('admins')">Admins (${admins.length})</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+              <input id="raAccessSteamId" class="input mono" placeholder="17-digit Steam64 ID" style="flex:1;min-width:170px;" onkeydown="if(event.key==='Enter') raAddAccessId()">
+              <button class="btn btn-sm btn-primary" onclick="raAddAccessId()">Add</button>
+            </div>
+            ${curList.length ? curList.map(sid => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);">
+                <span class="mono" style="font-size:12px;">${_esc(sid)}</span>
+                <button class="btn btn-sm ra-btn-red" onclick="raRemoveAccessId('${activeAccessList}','${_esc(sid)}')">${remLabel}</button>
+              </div>`).join('') : `<div class="muted" style="font-size:12px;">No Steam IDs in this list.</div>`}`;
+          })()}
         </div>`;
       return;
     }
@@ -427,7 +616,7 @@
                 </div>
               </div>
               <div class="btn-row">
-                <button class="btn btn-sm btn-amber" onclick="sendRemoteCmd('backup_restore',{name:'${_esc(b.name)}'},'Restore ${_esc(b.name)}? Server must be stopped. Safety backup is created first.')">Restore</button>
+                <button class="btn btn-sm btn-amber" onclick="openRaRestoreModal('${_esc(b.name)}')">Restore</button>
                 <button class="btn btn-sm ra-btn-red" onclick="sendRemoteCmd('backup_delete',{name:'${_esc(b.name)}'},'Delete ${_esc(b.name)}?')">Del</button>
               </div>
             </div>`;
@@ -466,6 +655,71 @@
           </div><div class="muted" style="font-size:11.5px;margin-top:6px;">Restart the server after applying to load the new mod set.</div>`
           : '<div class="muted" style="font-size:12.5px;">No custom global Mod Profiles saved on host yet.</div>'}
         </div>`;
+      return;
+    }
+
+    if (activeTab === 'settings') {
+      const qs = p.quickSettings || {};
+      const d = _getOrInitSettingsDraft(p);
+      body.innerHTML = cmdBanner + `
+        <div class="card mb">
+          <h3 style="margin:0 0 10px;">Quick Rates</h3>
+          <div class="grid grid-3" style="gap:10px;">
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">XP Multiplier</label>
+              <input class="input mono" type="number" step="0.1" min="0.01" max="1000" value="${_esc(d.xp)}" oninput="raUpdateDraft('xp', this.value)" style="width:100%;">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">Harvest Multiplier</label>
+              <input class="input mono" type="number" step="0.1" min="0.01" max="1000" value="${_esc(d.harvest)}" oninput="raUpdateDraft('harvest', this.value)" style="width:100%;">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">Taming Speed</label>
+              <input class="input mono" type="number" step="0.1" min="0.01" max="1000" value="${_esc(d.taming)}" oninput="raUpdateDraft('taming', this.value)" style="width:100%;">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">Egg Hatch Speed</label>
+              <input class="input mono" type="number" step="0.1" min="0.01" max="1000" value="${_esc(d.eggHatch)}" oninput="raUpdateDraft('eggHatch', this.value)" style="width:100%;">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">Baby Mature Speed</label>
+              <input class="input mono" type="number" step="0.1" min="0.01" max="1000" value="${_esc(d.babyMature)}" oninput="raUpdateDraft('babyMature', this.value)" style="width:100%;">
+            </div>
+          </div>
+        </div>
+        <div class="card mb">
+          <h3 style="margin:0 0 10px;">Server Identity &amp; Passwords</h3>
+          <div class="grid grid-2" style="gap:10px;margin-bottom:10px;">
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">Session Name</label>
+              <input class="input" type="text" value="${_esc(d.sessionName)}" oninput="raUpdateDraft('sessionName', this.value)" style="width:100%;">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">Max Players (1–200)</label>
+              <input class="input mono" type="number" min="1" max="200" value="${_esc(d.maxPlayers)}" oninput="raUpdateDraft('maxPlayers', this.value)" style="width:100%;">
+            </div>
+          </div>
+          <div class="grid grid-2" style="gap:10px;">
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">New Server Password <span class="pill ${qs.hasServerPw ? 'ok' : ''}" style="margin-left:4px;">${qs.hasServerPw ? 'SET' : 'NONE'}</span></label>
+              <input class="input mono" type="password" placeholder="Leave blank to keep current" value="${_esc(d.serverPassword)}" oninput="raUpdateDraft('serverPassword', this.value)" style="width:100%;" ${d.clearServerPassword ? 'disabled' : ''}>
+              <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;cursor:pointer;">
+                <input type="checkbox" ${d.clearServerPassword ? 'checked' : ''} onchange="raUpdateDraft('clearServerPassword', this.checked); renderRemoteAdmin(true);">
+                <span>Clear server password</span>
+              </label>
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label class="stat-label" style="display:block;">New Admin Password <span class="pill ${qs.hasAdminPw ? 'ok' : ''}" style="margin-left:4px;">${qs.hasAdminPw ? 'SET' : 'NONE'}</span></label>
+              <input class="input mono" type="password" placeholder="Leave blank to keep current" value="${_esc(d.adminPassword)}" oninput="raUpdateDraft('adminPassword', this.value)" style="width:100%;">
+            </div>
+          </div>
+        </div>
+        <div class="btn-row" style="justify-content:flex-end;">
+          <button class="btn" onclick="raResetSettingsDraft()">Reset</button>
+          <button class="btn btn-primary" onclick="raSaveQuickSettings(false)">Save Changes</button>
+          <button class="btn btn-amber" ${!p.running ? 'disabled' : ''} onclick="raSaveQuickSettings(true)">Save &amp; Restart</button>
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:8px;text-align:right;">Changes apply on the next server restart. Passwords are never sent back to the browser.</div>`;
       return;
     }
 

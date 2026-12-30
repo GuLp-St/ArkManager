@@ -23,9 +23,10 @@ function New-RandomRemoteKey {
 }
 
 function Read-RemoteControlSettings {
+    $bakedPortalUrl = "https://arkmanager-vercel-portal.vercel.app"
     $defaults = @{
         enabled   = $false
-        portalUrl = "https://arkmanager-vercel-portal.vercel.app"
+        portalUrl = $bakedPortalUrl
         remoteKey = ""
         hostLabel = if ($env:COMPUTERNAME) { [string]$env:COMPUTERNAME } else { "ARK Host" }
     }
@@ -37,7 +38,7 @@ function Read-RemoteControlSettings {
         if ([string]::IsNullOrWhiteSpace($raw)) { return $defaults }
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.PSObject.Properties["enabled"]) { $defaults.enabled = [bool]$obj.enabled }
-        if ($obj.portalUrl) { $defaults.portalUrl = ([string]$obj.portalUrl).Trim().TrimEnd('/') }
+        $defaults.portalUrl = $bakedPortalUrl
         if ($null -ne $obj.PSObject.Properties["remoteKey"]) { $defaults.remoteKey = ([string]$obj.remoteKey).Trim() }
         if ($obj.hostLabel) { $defaults.hostLabel = ([string]$obj.hostLabel).Trim() }
     } catch { }
@@ -132,6 +133,22 @@ function Build-RemoteHostSnapshot {
             try { $updSum = Read-UpdateCacheSummary } catch { }
             $modIds = @(Get-AllConfiguredModIds -Cfg $cfg)
 
+            $bannedList = @()
+            $whitelistList = @()
+            $adminsList = @()
+            try { $bannedList = @(Read-SteamIdList -Paths @($p.BanListSaved, $p.BanListBin)) } catch { }
+            try { $whitelistList = @(Read-SteamIdList -Paths @($p.WhitelistPath)) } catch { }
+            try { $adminsList = @(Read-SteamIdList -Paths @($p.AdminListPath)) } catch { }
+
+            $xpVal = $null; $hvVal = $null; $tmVal = $null; $htVal = $null; $mtVal = $null
+            try {
+                $xpVal = Get-IniKeyInSection -Path $p.GusPath -Section "ServerSettings" -Key "XPMultiplier"
+                $hvVal = Get-IniKeyInSection -Path $p.GusPath -Section "ServerSettings" -Key "HarvestAmountMultiplier"
+                $tmVal = Get-IniKeyInSection -Path $p.GusPath -Section "ServerSettings" -Key "TamingSpeedMultiplier"
+                $htVal = Get-IniKeyInSection -Path $p.GamePath -Section "/script/shootergame.shootergamemode" -Key "EggHatchSpeedMultiplier"
+                $mtVal = Get-IniKeyInSection -Path $p.GamePath -Section "/script/shootergame.shootergamemode" -Key "BabyMatureSpeedMultiplier"
+            } catch { }
+
             $profilesList.Add(@{
                 profileId             = $profId
                 displayName           = if ($meta.displayName) { [string]$meta.displayName } else { $profId }
@@ -146,6 +163,20 @@ function Build-RemoteHostSnapshot {
                 uptime                = $uptimeStr
                 playersOnline         = $players.Count
                 players               = $players
+                banned                = $bannedList
+                whitelist             = $whitelistList
+                admins                = $adminsList
+                quickSettings         = @{
+                    sessionName = if ($cfg["SESSION_NAME"]) { [string]$cfg["SESSION_NAME"] } else { "" }
+                    maxPlayers  = if ($cfg["MAX_PLAYERS"] -match '^\d+$') { [int]$cfg["MAX_PLAYERS"] } else { 20 }
+                    hasServerPw = -not [string]::IsNullOrWhiteSpace($cfg["SERVER_PASSWORD"])
+                    hasAdminPw  = -not [string]::IsNullOrWhiteSpace($cfg["ADMIN_PASSWORD"])
+                    xp          = if ($null -ne $xpVal -and $xpVal -ne "") { [string]$xpVal } else { "1" }
+                    harvest     = if ($null -ne $hvVal -and $hvVal -ne "") { [string]$hvVal } else { "1" }
+                    taming      = if ($null -ne $tmVal -and $tmVal -ne "") { [string]$tmVal } else { "1" }
+                    eggHatch    = if ($null -ne $htVal -and $htVal -ne "") { [string]$htVal } else { "1" }
+                    babyMature  = if ($null -ne $mtVal -and $mtVal -ne "") { [string]$mtVal } else { "1" }
+                }
                 bootStage             = $bootStage
                 metrics               = $metrics
                 recentActivity        = @($activity | Select-Object -First 15)
@@ -313,9 +344,146 @@ function Invoke-RemoteRelayCommand {
             }
             "player_ban" {
                 $sid = ([string](_GetP "steamId" "")).Trim()
-                if ($sid -notmatch '^\d{10,20}$') { return @{ status = "error"; result = @{ ok = $false; error = "Invalid Steam64 ID." } } }
-                [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "BanPlayer $sid")
+                if ($sid -notmatch '^\d{17}$') { return @{ status = "error"; result = @{ ok = $false; error = "Enter a valid 17-digit Steam64 ID." } } }
+                if ((Get-CurrentServerProc -ProfileId $targetId) -and $cfg["ENABLE_RCON"] -ieq "true") {
+                    try { [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "BanPlayer $sid") } catch { }
+                }
+                Add-SteamIdToFile -Path $BanListSaved -SteamId $sid
                 return @{ status = "done"; result = @{ ok = $true; message = "Banned $sid." } }
+            }
+            "player_unban" {
+                $sid = ([string](_GetP "steamId" "")).Trim()
+                if ($sid -notmatch '^\d{17}$') { return @{ status = "error"; result = @{ ok = $false; error = "Enter a valid 17-digit Steam64 ID." } } }
+                if ((Get-CurrentServerProc -ProfileId $targetId) -and $cfg["ENABLE_RCON"] -ieq "true") {
+                    try { [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "UnbanPlayer $sid") } catch { }
+                }
+                Remove-SteamIdFromFile -Path $BanListSaved -SteamId $sid
+                Remove-SteamIdFromFile -Path $BanListBin -SteamId $sid
+                return @{ status = "done"; result = @{ ok = $true; message = "Unbanned $sid." } }
+            }
+            "whitelist_add" {
+                $sid = ([string](_GetP "steamId" "")).Trim()
+                if ($sid -notmatch '^\d{17}$') { return @{ status = "error"; result = @{ ok = $false; error = "Enter a valid 17-digit Steam64 ID." } } }
+                Add-SteamIdToFile -Path $WhitelistPath -SteamId $sid
+                return @{ status = "done"; result = @{ ok = $true; message = "Added $sid to whitelist." } }
+            }
+            "whitelist_remove" {
+                $sid = ([string](_GetP "steamId" "")).Trim()
+                if ($sid -notmatch '^\d{17}$') { return @{ status = "error"; result = @{ ok = $false; error = "Enter a valid 17-digit Steam64 ID." } } }
+                Remove-SteamIdFromFile -Path $WhitelistPath -SteamId $sid
+                return @{ status = "done"; result = @{ ok = $true; message = "Removed $sid from whitelist." } }
+            }
+            "admin_add" {
+                $sid = ([string](_GetP "steamId" "")).Trim()
+                if ($sid -notmatch '^\d{17}$') { return @{ status = "error"; result = @{ ok = $false; error = "Enter a valid 17-digit Steam64 ID." } } }
+                Add-SteamIdToFile -Path $AdminListPath -SteamId $sid
+                return @{ status = "done"; result = @{ ok = $true; message = "Added $sid to admin list." } }
+            }
+            "admin_remove" {
+                $sid = ([string](_GetP "steamId" "")).Trim()
+                if ($sid -notmatch '^\d{17}$') { return @{ status = "error"; result = @{ ok = $false; error = "Enter a valid 17-digit Steam64 ID." } } }
+                Remove-SteamIdFromFile -Path $AdminListPath -SteamId $sid
+                return @{ status = "done"; result = @{ ok = $true; message = "Removed $sid from admin list." } }
+            }
+            "update_quick_settings" {
+                $cfgUpdates = @{}
+                $gusUpdates = @{}
+                $gameUpdates = @{}
+                $inv = [System.Globalization.CultureInfo]::InvariantCulture
+
+                $sn = _GetP "sessionName" $null
+                if ($null -ne $sn) {
+                    $cleanSn = (([string]$sn) -replace '[\r\n"?]', '').Trim()
+                    if ($cleanSn) {
+                        $cfgUpdates["SESSION_NAME"] = $cleanSn
+                        $gusUpdates["SessionName"] = $cleanSn
+                    }
+                }
+                $mp = _GetP "maxPlayers" $null
+                if ($null -ne $mp -and ([string]$mp).Trim() -match '^\d+$') {
+                    $mpInt = [int]([string]$mp).Trim()
+                    if ($mpInt -lt 1) { $mpInt = 1 }
+                    if ($mpInt -gt 200) { $mpInt = 200 }
+                    $cfgUpdates["MAX_PLAYERS"] = [string]$mpInt
+                }
+                $clearPw = [bool](_GetP "clearServerPassword" $false)
+                $newSrvPw = _GetP "serverPassword" $null
+                if ($clearPw) {
+                    $cfgUpdates["SERVER_PASSWORD"] = ""
+                } elseif ($null -ne $newSrvPw -and -not [string]::IsNullOrEmpty(([string]$newSrvPw).Trim())) {
+                    $cfgUpdates["SERVER_PASSWORD"] = (([string]$newSrvPw) -replace '[\r\n"?]', '').Trim()
+                }
+                $newAdmPw = _GetP "adminPassword" $null
+                if ($null -ne $newAdmPw -and -not [string]::IsNullOrEmpty(([string]$newAdmPw).Trim())) {
+                    $cfgUpdates["ADMIN_PASSWORD"] = (([string]$newAdmPw) -replace '[\r\n"?]', '').Trim()
+                }
+
+                $rateMapGus = @{ xp = "XPMultiplier"; harvest = "HarvestAmountMultiplier"; taming = "TamingSpeedMultiplier" }
+                foreach ($rk in $rateMapGus.Keys) {
+                    $rv = _GetP $rk $null
+                    if ($null -ne $rv -and ([string]$rv).Trim() -ne "") {
+                        $parsed = 0.0
+                        if ([double]::TryParse(([string]$rv).Trim(), [System.Globalization.NumberStyles]::Float, $inv, [ref]$parsed) -and $parsed -gt 0 -and $parsed -le 1000) {
+                            $gusUpdates[$rateMapGus[$rk]] = $parsed.ToString($inv)
+                        }
+                    }
+                }
+                $rateMapGame = @{ eggHatch = "EggHatchSpeedMultiplier"; babyMature = "BabyMatureSpeedMultiplier" }
+                foreach ($rk in $rateMapGame.Keys) {
+                    $rv = _GetP $rk $null
+                    if ($null -ne $rv -and ([string]$rv).Trim() -ne "") {
+                        $parsed = 0.0
+                        if ([double]::TryParse(([string]$rv).Trim(), [System.Globalization.NumberStyles]::Float, $inv, [ref]$parsed) -and $parsed -gt 0 -and $parsed -le 1000) {
+                            $gameUpdates[$rateMapGame[$rk]] = $parsed.ToString($inv)
+                        }
+                    }
+                }
+
+                if ($cfgUpdates.Count -gt 0) {
+                    Write-ConfigBat -Updates $cfgUpdates
+                    if ($cfgUpdates.ContainsKey("SESSION_NAME")) {
+                        Set-IniKeyInSection -Path $GusPath -Section "SessionSettings" -KeyValues @{ SessionName = $cfgUpdates["SESSION_NAME"] }
+                    }
+                    if ($cfgUpdates.ContainsKey("MAX_PLAYERS")) {
+                        Set-IniKeyInSection -Path $GusPath -Section "/Script/Engine.GameSession" -KeyValues @{ MaxPlayers = $cfgUpdates["MAX_PLAYERS"] }
+                    }
+                }
+                [void]$gusUpdates.Remove("SessionName")
+                if ($gusUpdates.Count -gt 0) {
+                    Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues $gusUpdates
+                }
+                if ($gameUpdates.Count -gt 0) {
+                    Set-IniKeyInSection -Path $GamePath -Section "/script/shootergame.shootergamemode" -KeyValues $gameUpdates
+                }
+                try { [void](Invoke-AutoCloudConfigSync) } catch { }
+                try { [void]$script:LastPortalSnapshotHashByProfile.Remove($targetId) } catch { }
+
+                $summaryParts = [System.Collections.Generic.List[string]]::new()
+                if ($cfgUpdates.ContainsKey("SESSION_NAME")) { $summaryParts.Add("name") }
+                if ($cfgUpdates.ContainsKey("MAX_PLAYERS")) { $summaryParts.Add("maxPlayers") }
+                if ($cfgUpdates.ContainsKey("SERVER_PASSWORD")) { $summaryParts.Add("serverPassword") }
+                if ($cfgUpdates.ContainsKey("ADMIN_PASSWORD")) { $summaryParts.Add("adminPassword") }
+                if ($gusUpdates.Count -gt 0 -or $gameUpdates.Count -gt 0) { $summaryParts.Add("rates") }
+                $summaryText = if ($summaryParts.Count -gt 0) { ($summaryParts -join ", ") } else { "no changes" }
+                Write-MgrLog -Category "config" -Level "info" -ProfileId $targetId -Action "Remote Quick Settings" -Detail "Updated: $summaryText (passwords redacted)."
+
+                $restartAfter = [bool](_GetP "restartAfter" $false)
+                if ($restartAfter) {
+                    $proc = Get-CurrentServerProc -ProfileId $targetId
+                    $script:IntentionalStopByProfile[$targetId] = $true
+                    if ($proc -and $cfg["ENABLE_RCON"] -ieq "true") {
+                        try { [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "Broadcast Server restarting to apply settings - saving world!") } catch { }
+                        try { [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "SaveWorld") } catch { }
+                        Start-Sleep -Seconds 2
+                        try { [void][ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "DoExit") } catch { }
+                        $w = 0; while ($w -lt 25 -and (Get-CurrentServerProc -ProfileId $targetId)) { Start-Sleep -Seconds 1; $w++ }
+                    }
+                    $script:IntentionalStopByProfile[$targetId] = $false
+                    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
+                    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
+                    return @{ status = "done"; result = @{ ok = $true; message = "Saved ($summaryText) & initiated restart for '$targetId'!" } }
+                }
+                return @{ status = "done"; result = @{ ok = $true; message = "Saved ($summaryText). Restart server to apply." } }
             }
             "player_whisper" {
                 $sid = ([string](_GetP "steamId" "")).Trim()
@@ -345,8 +513,24 @@ function Invoke-RemoteRelayCommand {
                     New-Item -ItemType Directory -Force -Path $extDir | Out-Null
                     [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extDir)
                     $man = Get-BackupZipManifest -ZipPath $zipPath
-                    $rRes = Restore-BackupStageToProfile -RootDir $RootDir -ProfileId $targetId -ExtractedDir $extDir -IncludeManagerConfig ([bool]$man.includes.managerConfig) -IncludeGameConfig ([bool]$man.includes.gameConfig) -IncludeGameSave ([bool]$man.includes.gameSave) -PreserveProfileId $true
-                    return @{ status = "done"; result = @{ ok = $true; message = "Restored $bName! Safety copy: $safety" } }
+                    $availMgr = [bool]$man.includes.managerConfig
+                    $availGame = [bool]$man.includes.gameConfig
+                    $availSave = [bool]$man.includes.gameSave
+                    $reqMgr = _GetP "includeManagerConfig" $null
+                    $reqGame = _GetP "includeGameConfig" $null
+                    $reqSave = _GetP "includeGameSave" $null
+                    $doMgr = if ($null -ne $reqMgr) { $availMgr -and [bool]$reqMgr } else { $availMgr }
+                    $doGame = if ($null -ne $reqGame) { $availGame -and [bool]$reqGame } else { $availGame }
+                    $doSave = if ($null -ne $reqSave) { $availSave -and [bool]$reqSave } else { $availSave }
+                    if (-not ($doMgr -or $doGame -or $doSave)) {
+                        return @{ status = "error"; result = @{ ok = $false; error = "Select at least one available backup category to restore." } }
+                    }
+                    $rRes = Restore-BackupStageToProfile -RootDir $RootDir -ProfileId $targetId -ExtractedDir $extDir -IncludeManagerConfig $doMgr -IncludeGameConfig $doGame -IncludeGameSave $doSave -PreserveProfileId $true
+                    $restoredList = @()
+                    if ($doMgr) { $restoredList += "Mgr" }
+                    if ($doGame) { $restoredList += "Game" }
+                    if ($doSave) { $restoredList += "Save" }
+                    return @{ status = "done"; result = @{ ok = $true; message = "Restored $bName [$($restoredList -join ', ')]! Safety copy: $safety" } }
                 } finally {
                     if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }
                 }

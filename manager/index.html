@@ -191,8 +191,15 @@
             </div>
             <div id="vercelPlayerEditDrawer" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
               <div class="muted" id="psStatusLine" style="font-size:11.5px; margin-bottom:8px;">Everything is pre-configured. Flip the toggle above to publish live server info.</div>
+              <div style="display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:9px;">
+                <div class="field" style="margin-bottom:0; width:210px;">
+                  <label>Sync Interval (seconds, 15&ndash;300)</label>
+                  <input id="psIntervalSeconds" type="number" min="15" max="300" value="60" class="mono">
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" onclick="savePortalSyncInterval()">Save Interval</button>
+              </div>
               <div class="btn-row">
-                <button type="button" class="btn btn-sm btn-primary" onclick="syncPortalNow()">Sync Now</button>
+                <button type="button" class="btn btn-sm" onclick="syncPortalNow()">Sync Now</button>
                 <a class="btn btn-sm" id="psOpenPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open in Browser</a>
               </div>
             </div>
@@ -215,20 +222,15 @@
               </div>
             </div>
             <div id="vercelRemoteEditDrawer" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
-              <div class="grid grid-2" style="gap:10px; margin-bottom:10px;">
-                <div class="field" style="margin-bottom:0;">
-                  <label>Unique Remote Admin Key (min 16 chars)</label>
-                  <div class="pw-wrap">
-                    <input id="rcRemoteKey" type="password" class="mono" placeholder="arkm_...">
-                    <button class="btn btn-sm" type="button" onclick="togglePw('rcRemoteKey')">Show</button>
-                    <button class="btn btn-sm" type="button" onclick="copyRemoteKey()">Copy</button>
-                  </div>
-                </div>
-                <div class="field" style="margin-bottom:0;">
-                  <label>Portal URL</label>
-                  <input id="rcPortalUrl" type="url" class="mono" placeholder="https://arkmanager-vercel-portal.vercel.app">
+              <div class="field" style="margin-bottom:6px;">
+                <label>Unique Remote Admin Key (min 16 chars)</label>
+                <div class="pw-wrap">
+                  <input id="rcRemoteKey" type="password" class="mono" placeholder="arkm_...">
+                  <button class="btn btn-sm" type="button" onclick="togglePw('rcRemoteKey')">Show</button>
+                  <button class="btn btn-sm" type="button" onclick="copyRemoteKey()">Copy</button>
                 </div>
               </div>
+              <div class="muted" style="font-size:11px; margin-bottom:10px;">Portal: <span class="mono">https://arkmanager-vercel-portal.vercel.app</span></div>
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <div class="btn-row">
                   <button type="button" class="btn btn-sm" onclick="regenerateRemoteKey()">Regenerate Key</button>
@@ -474,33 +476,33 @@
       <div class="page-header">
         <div>
           <h2>Updates &amp; Health</h2>
-          <p>Compares your installed server build and Workshop mods against live Steam metadata.</p>
-        </div>
-        <div class="btn-row">
-          <button class="btn btn-primary" id="btnCheckUpdates" onclick="checkUpdates(false)">Check Updates Now</button>
-          <button class="btn" onclick="backupAndUpdate()">Backup &amp; Update Server</button>
+          <p>Compares your installed server build, Workshop mods, and ArkManager UI against live metadata.</p>
         </div>
       </div>
 
       <div class="grid grid-2 mb" style="align-items:stretch;">
-        <!-- LEFT MERGED CARD: GITHUB SELF-UPDATE (TOP) + ARK SERVER & MODS PILL (BOTTOM) -->
+        <!-- LEFT MERGED CARD: UNIFIED CHECK + GITHUB SELF-UPDATE (TOP) + ARK SERVER & MODS (BOTTOM) -->
         <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding-bottom:10px; border-bottom:1px solid var(--border);">
+            <h3 style="margin:0;">Updates</h3>
+            <button class="btn btn-primary btn-sm" id="btnCheckAllUpdates" onclick="checkAllUpdatesUnified()">Check Updates</button>
+          </div>
+
           <div>
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <div>
-                <h3 style="margin:0;">ArkManager UI (GitHub Self-Update)</h3>
+                <h3 style="margin:0; font-size:13.5px;">ArkManager UI (GitHub Self-Update)</h3>
                 <p class="muted" style="margin:2px 0 0; font-size:11.5px;"><span class="mono" id="mgrUpdRepo">GuLp-St/ArkManager</span> (<span class="mono" id="mgrUpdBranch">main</span>) &bull; running ARK servers stay online</p>
               </div>
-              <span id="mgrUpdBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span id="mgrUpdBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+                <button class="btn btn-primary btn-sm" id="btnApplyMgrUpdate" style="display:none;" onclick="runManagerSelfUpdate()">Update &amp; Restart</button>
+              </div>
             </div>
-            <div class="grid grid-3" style="font-size:12px; gap:8px; margin-bottom:8px;">
+            <div class="grid grid-3" style="font-size:12px; gap:8px; margin-bottom:4px;">
               <div><span class="muted">Installed:</span> <span class="mono" id="mgrUpdLocal">—</span></div>
               <div><span class="muted">Latest:</span> <span class="mono" id="mgrUpdRemote">—</span></div>
               <div><span class="muted">Checked:</span> <span class="mono" id="mgrUpdCheckedAt">—</span></div>
-            </div>
-            <div class="btn-row">
-              <button class="btn btn-sm" id="btnCheckMgrUpdate" onclick="checkManagerUpdate(false)">Check GitHub</button>
-              <button class="btn btn-primary btn-sm" id="btnApplyMgrUpdate" onclick="runManagerSelfUpdate()">Update &amp; Restart Manager</button>
             </div>
             <div class="stat-sub" id="mgrUpdMsg" style="margin-top:6px;">—</div>
             <div class="stat-sub" id="mgrUpdWarning" style="margin-top:4px; color:#fcd34d; display:none;"></div>
@@ -508,8 +510,11 @@
 
           <div style="border-top:1px solid var(--border); padding-top:14px;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-              <h3 style="margin:0;">ARK Dedicated Server (App 376030)</h3>
-              <span id="updServerBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+              <h3 style="margin:0; font-size:13.5px;">ARK Dedicated Server (App 376030)</h3>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span id="updServerBadge" class="badge warn"><span class="dot"></span>Not Checked</span>
+                <button type="button" class="btn btn-amber btn-sm" id="btnStopUpdateServer" style="display:none;" onclick="confirmAndUpdateServer()">Stop &amp; Update</button>
+              </div>
             </div>
             <div class="stat-sub">Branch: <span class="mono" id="updBranch">—</span> &bull; Checked: <span class="mono" id="updCheckedAt">—</span></div>
             <div class="stat-sub">Installed Build: <span class="mono" id="updInstalled">—</span> &bull; Latest Steam: <span class="mono" id="updLatest">—</span></div>
@@ -519,7 +524,10 @@
                 <strong style="font-size:12.5px;">Workshop Mods</strong>
                 <div class="muted" style="font-size:11.5px;" id="updModsSubText">Click pill to view details in Mods Manager</div>
               </div>
-              <button type="button" class="badge online" id="updModsSummaryPill" onclick="switchTab('mods')" style="cursor:pointer; border:none;" title="Open Mods Manager for full mod update details"><span class="dot"></span>—</button>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="badge online" id="updModsSummaryPill" onclick="switchTab('mods')" style="cursor:pointer; border:none;" title="Open Mods Manager for full mod update details"><span class="dot"></span>—</button>
+                <button type="button" class="btn btn-amber btn-sm" id="btnStopUpdateMods" style="display:none;" onclick="confirmAndUpdateMods()">Stop &amp; Update</button>
+              </div>
             </div>
 
             <div id="updFirstLaunchBanner" class="alert" style="display:none; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.35); color:#bae6fd; margin-top:10px; margin-bottom:0; font-size:12px;">
@@ -767,61 +775,8 @@
         </div>
       </div>
 
-      <!-- CARD 1: MODE SELECTOR & LIVE VERIFIED ADDRESS -->
-      <div class="card mb">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-          <div>
-            <h3 style="margin:0;">Player Connection Mode</h3>
-            <p class="muted" style="margin:2px 0 0; font-size:12px;" id="netAutoReason">Auto-detect chooses Public IP &rarr; VPN &rarr; LAN.</p>
-          </div>
-          <span class="badge warn" id="netVerifyBadge"><span class="dot"></span>CHECKING</span>
-        </div>
-
-        <div class="grid grid-3" style="margin-bottom:12px;">
-          <div class="field" style="margin-bottom:0;">
-            <label>Connection Mode</label>
-            <select id="netModeSelect" onchange="onNetModeUiChange()">
-              <option value="auto">Auto-Detect (Recommended)</option>
-              <option value="public">Public IP (Port Forwarded)</option>
-              <option value="vpn">VPN (Tailscale / ZeroTier / Radmin / Hamachi)</option>
-              <option value="lan">LAN (Local Network Only)</option>
-            </select>
-          </div>
-          <div class="field" id="netVpnProviderWrap" style="margin-bottom:0; display:none;">
-            <label>VPN Provider</label>
-            <select id="netVpnProvider" onchange="onNetModeUiChange()">
-              <option value="auto">Auto-Detect Active VPN</option>
-              <option value="tailscale">Tailscale</option>
-              <option value="zerotier">ZeroTier</option>
-              <option value="radmin">Radmin VPN</option>
-              <option value="hamachi">Hamachi</option>
-              <option value="custom">Custom VPN IP</option>
-            </select>
-          </div>
-          <div class="field" id="netCustomHostWrap" style="margin-bottom:0;">
-            <label id="netCustomHostLabel">Custom Domain / DDNS (optional)</label>
-            <input id="netCustomHost" class="mono" placeholder="play.example.com (leave blank to use detected IP)">
-          </div>
-        </div>
-
-        <div class="grid grid-2" style="margin-bottom:12px;">
-          <div>
-            <div class="stat-label">Resolved Player Join Address</div>
-            <div class="copy-box"><span id="netResolvedAddr">—</span><button class="btn btn-sm" onclick="copyText('netResolvedAddr')">Copy</button></div>
-          </div>
-          <div>
-            <div class="stat-label">In-Game Console Command</div>
-            <div class="copy-box"><span id="netResolvedConsole">—</span><button class="btn btn-sm" onclick="copyText('netResolvedConsole')">Copy</button></div>
-          </div>
-        </div>
-
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <span class="muted" style="font-size:12px;" id="netSummaryLine">—</span>
-          <button class="btn btn-primary" onclick="saveNetworkConfig()">Save &amp; Verify Mode</button>
-        </div>
-      </div>
-
-      <div class="grid grid-2 mb">
+      <!-- CARD 1: HOST CONNECTION (LEFT) + PLAYER CONNECTION MODE (RIGHT) -->
+      <div class="grid grid-2 mb" style="align-items:stretch;">
         <div class="card">
           <h3>Host Connection (This PC / LAN)</h3>
           <div class="stat-label">Host PC (Steam Favorites)</div>
@@ -832,16 +787,52 @@
           <div class="copy-box"><span id="connLocalConsole">open 127.0.0.1:7777</span><button class="btn btn-sm" onclick="copyText('connLocalConsole')">Copy</button></div>
           <div class="muted" style="font-size:11px;margin-top:6px;">On the host PC, join via <code>127.0.0.1</code> (or Tab console with <code>?password=YOUR_PW</code>).</div>
         </div>
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-            <h3 style="margin:0;">Player Connection <span class="nav-pill" id="dashConnModePill" style="margin-left:4px;">Auto</span></h3>
-            <span class="badge warn" id="dashConnVerifyBadge" style="padding:3px 9px; font-size:10.5px;"><span class="dot"></span>CHECKING</span>
+
+        <div class="card" style="display:flex; flex-direction:column;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;">Player Connection Mode</h3>
+              <p class="muted" style="margin:2px 0 0; font-size:11.5px;" id="netAutoReason">Auto-detect chooses Public IP &rarr; VPN &rarr; LAN.</p>
+            </div>
+            <span class="badge warn" id="netVerifyBadge"><span class="dot"></span>CHECKING</span>
           </div>
-          <div class="stat-label">Steam Favorites Address (share with players)</div>
-          <div class="copy-box"><span id="connPlayerAddr">—</span><button class="btn btn-sm" onclick="copyText('connPlayerAddr')">Copy</button></div>
-          <div class="stat-label" style="margin-top:12px;">Players In-Game Console (press Tab in ARK)</div>
-          <div class="copy-box"><span id="connPlayerConsole">—</span><button class="btn btn-sm" onclick="copyText('connPlayerConsole')">Copy</button></div>
-          <div class="muted" style="font-size:11.5px; margin-top:7px;" id="connPlayerNote">Configure your preferred mode above.</div>
+
+          <div class="grid grid-2" style="gap:10px; margin-bottom:10px;">
+            <div class="field" style="margin-bottom:0;">
+              <label>Connection Mode</label>
+              <select id="netModeSelect" onchange="onNetModeUiChange()">
+                <option value="auto">Auto-Detect (Recommended)</option>
+                <option value="public">Public IP (Port Forwarded)</option>
+                <option value="vpn">VPN (Tailscale / ZeroTier / Radmin / Hamachi)</option>
+                <option value="lan">LAN (Local Network Only)</option>
+              </select>
+            </div>
+            <div class="field" id="netVpnProviderWrap" style="margin-bottom:0; display:none;">
+              <label>VPN Provider</label>
+              <select id="netVpnProvider" onchange="onNetModeUiChange()">
+                <option value="auto">Auto-Detect Active VPN</option>
+                <option value="tailscale">Tailscale</option>
+                <option value="zerotier">ZeroTier</option>
+                <option value="radmin">Radmin VPN</option>
+                <option value="hamachi">Hamachi</option>
+                <option value="custom">Custom VPN IP</option>
+              </select>
+            </div>
+            <div class="field" id="netCustomHostWrap" style="margin-bottom:0;">
+              <label id="netCustomHostLabel">Custom Domain / DDNS (optional)</label>
+              <input id="netCustomHost" class="mono" placeholder="play.example.com">
+            </div>
+          </div>
+
+          <div class="stat-label">Resolved Player Join Address</div>
+          <div class="copy-box"><span id="netResolvedAddr">—</span><button class="btn btn-sm" onclick="copyText('netResolvedAddr')">Copy</button></div>
+          <div class="stat-label" style="margin-top:10px;">Players In-Game Console (press Tab in ARK)</div>
+          <div class="copy-box"><span id="netResolvedConsole">—</span><button class="btn btn-sm" onclick="copyText('netResolvedConsole')">Copy</button></div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:12px;">
+            <span class="muted" style="font-size:11.5px;" id="netSummaryLine">—</span>
+            <button class="btn btn-primary btn-sm" onclick="saveNetworkConfig()">Save &amp; Verify Mode</button>
+          </div>
         </div>
       </div>
 
@@ -1984,7 +1975,11 @@ const SCHEMA = window.ARK_SCHEMA || { launchFlags: [], launchUrlParams: [], iniF
 const asArr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);
 let currentMods = [];
 let knownMap = {};
+const BAKED_VERCEL_PORTAL_URL = 'https://arkmanager-vercel-portal.vercel.app';
 let lastServerRunningState = false;
+let lastOnlinePlayersCount = 0;
+let lastServerUpdateAvailable = false;
+let lastOutdatedModCount = 0;
 let actionDelayConfig = { enabled: true, seconds: 5 };
 
 async function runWithActionCountdown(btn, verb, shouldDelay, asyncFn) {
@@ -3082,6 +3077,8 @@ async function refreshStatus() {
     document.getElementById('statDisk').textContent = `C: ${h.diskFreeGB} GB free`;
 
     lastServerRunningState = !!s.running;
+    lastOnlinePlayersCount = Number(s.playersOnline || 0);
+    if (typeof syncOutdatedActionButtons === 'function') syncOutdatedActionButtons();
     const setBtnDisabled = (id, dis) => {
       const el = document.getElementById(id);
       if (el && el.dataset.busy !== '1') el.disabled = dis;
@@ -3099,21 +3096,6 @@ async function refreshStatus() {
     const lc = document.getElementById('connLocalConsole');
     if (lc) lc.textContent = `open 127.0.0.1:${gPort}`;
     document.getElementById('connLan').textContent = h.localIp ? `${h.localIp}:${qPort}` : '—';
-
-    const pPill = document.getElementById('dashConnModePill');
-    const pBadge = document.getElementById('dashConnVerifyBadge');
-    const pAddr = document.getElementById('connPlayerAddr');
-    const pCons = document.getElementById('connPlayerConsole');
-    const pNote = document.getElementById('connPlayerNote');
-    if (pPill) pPill.textContent = cn.label || 'Auto';
-    if (pBadge) {
-      const vs = cn.verifiedStatus || 'warn';
-      pBadge.className = 'badge ' + (vs === 'verified' ? 'online' : (vs === 'error' ? 'offline' : 'warn'));
-      pBadge.innerHTML = `<span class="dot"></span>${vs === 'verified' ? 'VERIFIED' : (vs === 'error' ? 'NOT READY' : 'CHECK')}`;
-    }
-    if (pAddr) pAddr.textContent = cn.joinAddress || 'Not detected';
-    if (pCons) pCons.textContent = cn.consoleCmd || '—';
-    if (pNote) pNote.textContent = cn.note || '';
 
     renderManagerUpdateInfo(data.managerUpdate);
     if (data.lastSelfUpdate && data.lastSelfUpdate.updatedAt) {
@@ -3287,12 +3269,15 @@ async function loadPortalSync() {
     if (!data.ok) return;
     const s = data.settings || {};
     const det = data.detectedConnection || null;
-    const portalUrl = s.portalUrl || 'https://arkmanager-vercel-portal.vercel.app';
+    const portalUrl = BAKED_VERCEL_PORTAL_URL;
+    const intervalSec = Math.max(15, Math.min(300, parseInt(s.intervalSeconds, 10) || 60));
     const isOn = !!s.enabled;
     const psEl = document.getElementById('psEnabled');
     const dpEl = document.getElementById('dashPortalToggle');
+    const ivEl = document.getElementById('psIntervalSeconds');
     if (psEl) psEl.checked = isOn;
     if (dpEl) dpEl.checked = isOn;
+    if (ivEl && document.activeElement !== ivEl) ivEl.value = intervalSec;
     const st = data.lastSyncStatus;
     let badgeCls = 'badge warn', badgeHtml = '<span class="dot"></span>OFF';
     if (isOn && st === 'ok') { badgeCls = 'badge online'; badgeHtml = '<span class="dot"></span>SYNCING'; }
@@ -3309,7 +3294,7 @@ async function loadPortalSync() {
     const dt = document.getElementById('dashPortalText');
     if (dt) {
       dt.textContent = isOn
-        ? `Live sync (on change + 1m heartbeat) • ID: ${s.serverId || 'auto'}`
+        ? `Live sync (on change + ${intervalSec}s heartbeat) • ID: ${s.serverId || 'auto'}`
         : 'Turn on to publish live server status & heatmap';
     }
     if (typeof syncVercelMasterUi === 'function') syncVercelMasterUi();
@@ -3339,6 +3324,14 @@ async function togglePortalSyncQuick(enabled) {
     loadPortalSync();
   }
 }
+async function savePortalSyncInterval() {
+  const ivEl = document.getElementById('psIntervalSeconds');
+  const val = Math.max(15, Math.min(300, parseInt((ivEl && ivEl.value) || '60', 10) || 60));
+  if (ivEl) ivEl.value = val;
+  const { data } = await api('/api/portal/sync', 'POST', { intervalSeconds: val });
+  toast(data && data.ok ? `Saved Player Portal sync interval: ${val}s` : ((data && data.error) || 'Failed to save interval.'), data && data.ok ? 'ok' : 'err');
+  loadPortalSync();
+}
 async function syncPortalNow() {
   const { data } = await api('/api/portal/sync-now', 'POST');
   toast(data.ok ? 'Synced to Vercel Portal!' : ('Sync error: ' + data.error), data.ok ? 'ok' : 'err');
@@ -3346,17 +3339,41 @@ async function syncPortalNow() {
 }
 
 // --- UPDATES & AUTOMATION ---
+function syncOutdatedActionButtons() {
+  const srvBtn = document.getElementById('btnStopUpdateServer');
+  if (srvBtn) {
+    srvBtn.style.display = lastServerUpdateAvailable ? 'inline-flex' : 'none';
+    srvBtn.textContent = lastServerRunningState ? 'Stop & Update' : 'Update Server';
+  }
+  const modBtn = document.getElementById('btnStopUpdateMods');
+  if (modBtn) {
+    modBtn.style.display = lastOutdatedModCount > 0 ? 'inline-flex' : 'none';
+    modBtn.textContent = lastServerRunningState ? 'Stop & Update' : 'Start & Update';
+  }
+}
+
+async function checkAllUpdatesUnified() {
+  const btn = document.getElementById('btnCheckAllUpdates');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  try {
+    await Promise.all([checkManagerUpdate(false), checkUpdates(false)]);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Check Updates'; }
+  }
+}
+
 async function checkUpdates(cached = false) {
-  const btn = document.getElementById('btnCheckUpdates');
-  if (!cached) { btn.disabled = true; btn.textContent = 'Checking...'; }
+  const btn = document.getElementById('btnCheckAllUpdates');
+  if (btn && !cached) { btn.disabled = true; btn.textContent = 'Checking...'; }
   try {
     const { data } = await api('/api/updates/check' + (cached ? '?cached=1' : ''));
     if (!data.ok) return;
-    document.getElementById('updCheckedAt').textContent = 'Checked: ' + (data.checkedAt || '—');
+    document.getElementById('updCheckedAt').textContent = (data.checkedAt || '—');
     const sv = data.server || {};
     document.getElementById('updBranch').textContent = sv.branch || 'public';
     document.getElementById('updInstalled').textContent = sv.installedBuild || 'Unknown';
     document.getElementById('updLatest').textContent = sv.latestBuild || (sv.error || 'Unknown');
+    lastServerUpdateAvailable = !!sv.updateAvailable;
     const sb = document.getElementById('updServerBadge');
     sb.className = 'badge ' + (sv.updateAvailable ? 'warn' : (sv.latestBuild ? 'online' : 'offline'));
     sb.innerHTML = `<span class="dot"></span>${sv.updateAvailable ? 'UPDATE AVAILABLE' : (sv.latestBuild ? 'UP TO DATE' : 'UNKNOWN')}`;
@@ -3364,6 +3381,7 @@ async function checkUpdates(cached = false) {
     const mods = asArr(data.mods);
     const missingCount = mods.filter(m => m.missingLocal || m.localUpdated === 'Missing' || m.localUpdated === 'Not downloaded yet').length;
     const outdatedCount = mods.filter(m => !m.missingLocal && m.localUpdated !== 'Missing' && m.localUpdated !== 'Not downloaded yet' && m.updateAvailable).length;
+    lastOutdatedModCount = outdatedCount;
     const updatedCount = Math.max(0, mods.length - outdatedCount - missingCount);
     const modPill = document.getElementById('updModsSummaryPill');
     const modSub = document.getElementById('updModsSubText');
@@ -3387,6 +3405,7 @@ async function checkUpdates(cached = false) {
         ? `${outdatedCount} update(s) available — click pill to inspect`
         : 'Click pill to view details in Mods Manager';
     }
+    syncOutdatedActionButtons();
     const flBanner = document.getElementById('updFirstLaunchBanner');
     const flText = document.getElementById('updFirstLaunchText');
     if (flBanner && flText) {
@@ -3421,7 +3440,7 @@ async function checkUpdates(cached = false) {
     }
     refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
   } finally {
-    btn.disabled = false; btn.textContent = 'Check Updates Now';
+    if (btn) { btn.disabled = false; btn.textContent = 'Check Updates'; }
   }
 }
 const DEFAULT_ACTION_MSGS = {
@@ -3693,10 +3712,45 @@ async function saveAutomation() {
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   if (data.ok) onAutoCheckUiChange();
 }
-async function backupAndUpdate() {
-  await createBackup();
-  const { data } = await api('/api/server/update', 'POST');
-  toast(data.ok ? data.message : data.error + ' (Stop the server first, then click Update Server.)', data.ok ? 'ok' : 'warn');
+async function confirmAndUpdateServer() {
+  const players = Number(lastOnlinePlayersCount || 0);
+  const running = !!lastServerRunningState;
+  const msg = running
+    ? (players > 0
+      ? `There are currently ${players} player(s) online!\n\nStopping the server will save the world, disconnect players, install the ARK Server update, and restart automatically. Are you sure?`
+      : 'Stop the server, install the ARK Dedicated Server update, and restart automatically?')
+    : 'Install the available ARK Dedicated Server (App 376030) update now?';
+  if (!await uiConfirm({
+    title: running ? 'Stop & Update ARK Server' : 'Update ARK Server',
+    message: msg,
+    confirmText: running ? 'Stop, Update & Restart' : 'Update Server',
+    variant: players > 0 ? 'red' : 'amber'
+  })) return;
+  const { data } = await api('/api/server/stop-and-update', 'POST', { restartAfter: running });
+  toast(data && data.ok ? data.message : ((data && data.error) || 'Failed to update server.'), data && data.ok ? 'ok' : 'err');
+  refreshStatus();
+}
+
+async function confirmAndUpdateMods() {
+  const players = Number(lastOnlinePlayersCount || 0);
+  const running = !!lastServerRunningState;
+  const cnt = lastOutdatedModCount || 0;
+  const msg = running
+    ? (players > 0
+      ? `There are currently ${players} player(s) online!\n\nRestarting will save the world, disconnect players, and download ${cnt} updated Workshop mod(s) on launch. Are you sure?`
+      : `Restart the server now to download ${cnt} updated Workshop mod(s)?`)
+    : `Start the server now to download ${cnt} updated Workshop mod(s)?`;
+  if (!await uiConfirm({
+    title: running ? 'Restart to Update Mods' : 'Start to Update Mods',
+    message: msg,
+    confirmText: running ? 'Stop & Update Mods' : 'Start & Update Mods',
+    variant: players > 0 ? 'red' : 'amber'
+  })) return;
+  const endpoint = running ? '/api/server/restart' : '/api/server/start';
+  const body = running ? { backupFirst: false } : {};
+  const { data } = await api(endpoint, 'POST', body);
+  toast(data && data.ok ? data.message : ((data && data.error) || 'Failed to update mods.'), data && data.ok ? 'ok' : 'err');
+  refreshStatus();
 }
 
 // --- ARKMANAGER GITHUB SELF-UPDATE ---
@@ -3767,7 +3821,8 @@ function renderManagerUpdateInfo(mu) {
   }
 
   if (applyBtn) {
-    applyBtn.textContent = mu.updateAvailable ? 'Update & Restart Manager' : 'Re-Sync & Restart Manager';
+    applyBtn.style.display = mu.updateAvailable ? 'inline-flex' : 'none';
+    applyBtn.textContent = 'Update & Restart';
   }
 
   if (banner) {
@@ -3787,7 +3842,7 @@ function renderManagerUpdateInfo(mu) {
 }
 
 async function checkManagerUpdate(cached = false) {
-  const btn = document.getElementById('btnCheckMgrUpdate');
+  const btn = document.getElementById('btnCheckAllUpdates');
   if (btn && !cached) { btn.disabled = true; btn.textContent = 'Checking...'; }
   try {
     const { data } = await api('/api/manager/update-check' + (cached ? '?cached=1' : ''));
@@ -3799,7 +3854,7 @@ async function checkManagerUpdate(cached = false) {
     }
     refreshStatus();
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Check GitHub Now'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Check Updates'; }
   }
 }
 
@@ -7181,11 +7236,9 @@ async function loadRemoteControl() {
     const s = data.settings || {};
     const enEl = document.getElementById('rcEnabled');
     const keyEl = document.getElementById('rcRemoteKey');
-    const urlEl = document.getElementById('rcPortalUrl');
     if (enEl) enEl.checked = !!s.enabled;
     if (keyEl) keyEl.value = s.remoteKey || '';
-    if (urlEl) urlEl.value = s.portalUrl || 'https://arkmanager-vercel-portal.vercel.app';
-    remotePairUrlCache = data.pairUrl || '';
+    remotePairUrlCache = data.pairUrl || (s.remoteKey ? `${BAKED_VERCEL_PORTAL_URL}/#admin=${s.remoteKey}` : '');
     renderRemoteControlStatus(data);
     const qrWrap = document.getElementById('rcQrWrap');
     if (qrWrap && qrWrap.style.display === 'flex' && remotePairUrlCache && typeof renderQrCanvas === 'function') {
@@ -7201,12 +7254,11 @@ async function onRemoteControlToggle() {
 async function saveRemoteControlSettings() {
   const enabled = !!(document.getElementById('rcEnabled') || {}).checked;
   const remoteKey = ((document.getElementById('rcRemoteKey') || {}).value || '').trim();
-  const portalUrl = ((document.getElementById('rcPortalUrl') || {}).value || '').trim();
   if (enabled && remoteKey.length < 16) {
     document.getElementById('rcEnabled').checked = false;
     return toast('Remote Key must be at least 16 characters.', 'warn');
   }
-  const { data } = await api('/api/remote-control', 'POST', { enabled, remoteKey, portalUrl });
+  const { data } = await api('/api/remote-control', 'POST', { enabled, remoteKey });
   if (!data || !data.ok) {
     toast((data && data.error) || 'Failed to save Remote settings.', 'err');
     return;
@@ -7242,7 +7294,7 @@ function copyRemoteKey() {
 }
 
 function copyRemotePairLink() {
-  const url = remotePairUrlCache || (((document.getElementById('rcPortalUrl') || {}).value || '').trim().replace(/\/+$/, '') + '/#admin=' + ((document.getElementById('rcRemoteKey') || {}).value || '').trim());
+  const url = remotePairUrlCache || (`${BAKED_VERCEL_PORTAL_URL}/#admin=` + ((document.getElementById('rcRemoteKey') || {}).value || '').trim());
   if (!url) return;
   navigator.clipboard.writeText(url).then(() => toast('Copied Phone Pairing Link!', 'ok'));
 }
@@ -7253,7 +7305,7 @@ function toggleRemoteQr() {
   const show = wrap.style.display !== 'flex';
   wrap.style.display = show ? 'flex' : 'none';
   if (show) {
-    const url = remotePairUrlCache || (((document.getElementById('rcPortalUrl') || {}).value || '').trim().replace(/\/+$/, '') + '/#admin=' + ((document.getElementById('rcRemoteKey') || {}).value || '').trim());
+    const url = remotePairUrlCache || (`${BAKED_VERCEL_PORTAL_URL}/#admin=` + ((document.getElementById('rcRemoteKey') || {}).value || '').trim());
     try {
       if (typeof renderQrCanvas === 'function') renderQrCanvas(document.getElementById('rcQrCanvas'), url, 4);
     } catch (e) {

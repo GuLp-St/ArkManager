@@ -225,12 +225,44 @@
           <button data-ratab="players" onclick="switchRemoteAdminTab('players')">Players &amp; RCON</button>
           <button data-ratab="backups" onclick="switchRemoteAdminTab('backups')">Backups</button>
           <button data-ratab="updates" onclick="switchRemoteAdminTab('updates')">Updates &amp; Mods</button>
+          <button data-ratab="settings" onclick="switchRemoteAdminTab('settings')">Settings</button>
           <button data-ratab="logs" onclick="switchRemoteAdminTab('logs')">Logs</button>
         </div>
       </div>
     </div>
     <div class="ra-wrap">
+      <div id="raCmdBanner"></div>
       <div id="raBody"></div>
+    </div>
+  </div>
+
+  <!-- REMOTE ADMIN SELECTIVE RESTORE MODAL -->
+  <div class="modal-bg" id="raRestoreModal" onclick="if(event.target===this) closeRaRestoreModal()">
+    <div class="modal">
+      <h3>Restore Backup</h3>
+      <p class="muted" id="raResMeta" style="margin:0 0 10px; font-size:12.5px; word-break:break-all;">—</p>
+      <div id="raResRunningWarn" style="display:none; background:var(--amber-bg); border:1px solid rgba(245,158,11,0.4); color:#fde68a; border-radius:8px; padding:8px 10px; font-size:12px; margin-bottom:10px;">
+        Server is currently running. Stop it first before restoring a backup.
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+        <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:#10141d; border:1px solid var(--border); border-radius:8px; padding:9px 11px; cursor:pointer;">
+          <span style="display:flex; align-items:center; gap:8px;"><input type="checkbox" id="raResMgr" style="width:16px;height:16px;"> <strong>Manager Config</strong></span>
+          <span class="pill" id="raResMgrHint">—</span>
+        </label>
+        <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:#10141d; border:1px solid var(--border); border-radius:8px; padding:9px 11px; cursor:pointer;">
+          <span style="display:flex; align-items:center; gap:8px;"><input type="checkbox" id="raResGame" style="width:16px;height:16px;"> <strong>Game Config</strong></span>
+          <span class="pill" id="raResGameHint">—</span>
+        </label>
+        <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:#10141d; border:1px solid var(--border); border-radius:8px; padding:9px 11px; cursor:pointer;">
+          <span style="display:flex; align-items:center; gap:8px;"><input type="checkbox" id="raResSave" style="width:16px;height:16px;"> <strong>Game Save File</strong></span>
+          <span class="pill" id="raResSaveHint">—</span>
+        </label>
+      </div>
+      <p class="muted" style="margin:0 0 12px; font-size:11.5px;">A safety backup is created automatically before restoring.</p>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeRaRestoreModal()">Cancel</button>
+        <button class="btn btn-amber" onclick="confirmRaRestore()">Restore Selected</button>
+      </div>
     </div>
   </div>
 

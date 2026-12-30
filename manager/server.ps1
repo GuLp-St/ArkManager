@@ -4476,6 +4476,97 @@ function Get-OnboardingStatus {
             continue
         }
 
+        if ($method -eq "POST" -and $path -eq "/api/server/stop-and-update") {
+            $body = Read-RequestJson -Request $req
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            [void](Set-ActiveProfileContext -ProfileId $targetId)
+            $cfg = Read-ConfigBat
+            $proc = Get-CurrentServerProc -ProfileId $targetId
+            $wasRunning = ($null -ne $proc)
+            $restartAfter = if ($body.ContainsKey("restartAfter")) { [bool]$body["restartAfter"] } else { $wasRunning }
+
+            # Block if any OTHER profile's ShooterGameServer.exe is running
+            $allSrvProcs = @(Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)
+            $otherProcs = if ($wasRunning) { @($allSrvProcs | Where-Object { $_.Id -ne $proc.Id }) } else { $allSrvProcs }
+            if ($otherProcs.Count -gt 0) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop all other running server profiles before updating shared ARK files." } -StatusCode 409
+                continue
+            }
+
+            if ($wasRunning) {
+                if ($cfg["ENABLE_RCON"] -ine "true") {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "RCON is disabled; stop the server manually first." } -StatusCode 400
+                    continue
+                }
+                $script:IntentionalStopByProfile[$targetId] = $true
+                try {
+                    $rp = [int]$cfg["RCON_PORT"]; $pw = $cfg["ADMIN_PASSWORD"]
+                    try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "Broadcast Server stopping for ARK update - saving world!") } catch { }
+                    [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "SaveWorld")
+                    Start-Sleep -Seconds 2
+                    try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
+                }
+                catch {
+                    Write-MgrLog -Category "updates" -Level "error" -ProfileId $targetId -Action "Stop & Update Failed" -Detail ("RCON error: " + $_.Exception.Message)
+                    Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = "RCON stop failed: $($_.Exception.Message)" }
+                    continue
+                }
+                $waited = 0
+                while ($waited -lt 25 -and (Get-CurrentServerProc -ProfileId $targetId)) {
+                    Start-Sleep -Seconds 1
+                    $waited++
+                }
+                if (Get-CurrentServerProc -ProfileId $targetId) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Server did not exit within 25s. Force Stop first, then update." }
+                    continue
+                }
+            }
+
+            $rootScExe = Join-Path $RootDir "steamcmd\steamcmd.exe"
+            $serverRootDir = Join-Path $RootDir "server"
+            $branch = if ([string]::IsNullOrWhiteSpace($cfg["STEAM_BRANCH"])) { "" } else { $cfg["STEAM_BRANCH"].Trim() }
+            $betaArg = if ($branch -and $branch -ine "public") { "-beta $branch " } else { "" }
+
+            if ($restartAfter) {
+                $script:IntentionalStopByProfile[$targetId] = $false
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
+            }
+
+            $escSc = $rootScExe.Replace("'", "''")
+            $escSrv = $serverRootDir.Replace("'", "''")
+            $escBat = $UpdateBat.Replace("'", "''")
+            $escLaunch = $LaunchScript.Replace("'", "''")
+            $escRoot = $RootDir.Replace("'", "''")
+            $escProf = $targetId.Replace("'", "''")
+            $escBeta = $betaArg.Replace("'", "''")
+            $restartFlagStr = if ($restartAfter) { '$true' } else { '$false' }
+
+            $updScript = @"
+Set-Location -LiteralPath '$escRoot'
+if (Test-Path -LiteralPath '$escSc') {
+    Write-Host 'Updating ARK Dedicated Server (App 376030)...' -ForegroundColor Cyan
+    & '$escSc' +force_install_dir '$escSrv' +login anonymous +app_update 376030 ${escBeta}validate +quit
+} elseif (Test-Path -LiteralPath '$escBat') {
+    Write-Host 'Running install-or-update.bat...' -ForegroundColor Cyan
+    & cmd.exe /c '"$escBat"'
+} else {
+    Write-Host 'Neither steamcmd.exe nor install-or-update.bat found!' -ForegroundColor Red
+}
+if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
+    Write-Host 'Relaunching server profile $escProf...' -ForegroundColor Green
+    Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','"$escLaunch"','-ProfileId','$escProf') -WorkingDirectory '$escRoot'
+}
+"@
+            $encCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($updScript))
+            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encCmd) -WorkingDirectory $RootDir
+            Write-MgrLog -Category "updates" -Level "info" -ProfileId $targetId -Action "Stop & Update Server" -Detail "Started detached ARK Server update (wasRunning=$wasRunning; restartAfter=$restartAfter)."
+            Send-Json -Response $res -Data @{
+                ok      = $true
+                message = if ($restartAfter) { "Server stopped & ARK update started in a new window. Profile '$targetId' will relaunch automatically once finished." } else { "ARK Server update started in a new window." }
+            }
+            continue
+        }
+
         # --- Players ---
         if ($method -eq "GET" -and $path -eq "/api/players") {
             $cfg = Read-ConfigBat
@@ -4609,8 +4700,9 @@ function Get-OnboardingStatus {
         if ($method -eq "POST" -and $path -eq "/api/remote-control") {
             $body = Read-RequestJson -Request $req
             $cur = Read-RemoteControlSettings
+            $bakedPortalUrl = "https://arkmanager-vercel-portal.vercel.app"
             $en = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { [bool]$cur.enabled }
-            $pUrl = if ($body.ContainsKey("portalUrl") -and -not [string]::IsNullOrWhiteSpace([string]$body["portalUrl"])) { ([string]$body["portalUrl"]).Trim().TrimEnd('/') } else { $cur.portalUrl }
+            $pUrl = $bakedPortalUrl
             $hLbl = if ($body.ContainsKey("hostLabel") -and -not [string]::IsNullOrWhiteSpace([string]$body["hostLabel"])) { ([string]$body["hostLabel"]).Trim() } else { $cur.hostLabel }
             $rKey = if ($body.ContainsKey("remoteKey")) { ([string]$body["remoteKey"]).Trim() } else { $cur.remoteKey }
             if ($en -and $rKey.Length -lt 16) {
@@ -6088,15 +6180,21 @@ function Get-OnboardingStatus {
             $cm = if ($body.ContainsKey("connectionMode")) { ([string]$body["connectionMode"]).Trim().ToLower() } else { $cur.connectionMode }
             if (@("auto", "tailscale", "public", "lan", "custom") -notcontains $cm) { $cm = "auto" }
             $cip = if ($body.ContainsKey("customJoinIp")) { ([string]$body["customJoinIp"]).Trim() -replace '[^a-zA-Z0-9\.\-]', '' } else { $cur.customJoinIp }
-            $pUrl = if ($body.ContainsKey("portalUrl")) { ([string]$body["portalUrl"]).Trim() } else { $cur.portalUrl }
-            if ([string]::IsNullOrWhiteSpace($pUrl)) { $pUrl = "https://arkmanager-vercel-portal.vercel.app" }
+            $bakedPortalUrl = "https://arkmanager-vercel-portal.vercel.app"
+            $isec = if ($null -ne $cur.intervalSeconds) { [int]$cur.intervalSeconds } else { 60 }
+            if ($body.ContainsKey("intervalSeconds") -and $null -ne $body["intervalSeconds"] -and ([string]$body["intervalSeconds"] -match '^\d+$')) {
+                $isec = [int]$body["intervalSeconds"]
+            }
+            if ($isec -lt 15) { $isec = 15 }
+            if ($isec -gt 300) { $isec = 300 }
             $ns = @{
-                enabled        = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $cur.enabled }
-                portalUrl      = $pUrl
-                syncSecret     = if ($body.ContainsKey("syncSecret")) { ([string]$body["syncSecret"]).Trim() } else { $cur.syncSecret }
-                serverId       = $sid
-                connectionMode = $cm
-                customJoinIp   = $cip
+                enabled         = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $cur.enabled }
+                portalUrl       = $bakedPortalUrl
+                syncSecret      = if ($body.ContainsKey("syncSecret")) { ([string]$body["syncSecret"]).Trim() } else { $cur.syncSecret }
+                serverId        = $sid
+                intervalSeconds = $isec
+                connectionMode  = $cm
+                customJoinIp    = $cip
             }
             Write-PortalSyncSettings -Settings $ns
             $syncRes = $null
