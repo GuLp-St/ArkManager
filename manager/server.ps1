@@ -899,20 +899,23 @@ function Get-OnlinePlayersViaRcon {
 
 function Read-BackupSettings {
     $defaults = @{
-        enabled           = $true
-        intervalHours     = 2
-        retentionPolicy   = "smart"
-        keepTodayCount    = 0
-        keepPerDay        = 1
-        keepDays          = 7
-        keepPerWeek       = 1
-        keepWeeks         = 4
-        keepCount         = 12
-        onlyIfRunning     = $true
-        localAllocEnabled = $true
-        localAllocPercent = 10
-        cloudAllocEnabled = $true
-        cloudAllocPercent = 80
+        enabled              = $true
+        intervalHours        = 2
+        retentionPolicy      = "smart"
+        keepTodayCount       = 0
+        keepPerDay           = 1
+        keepDays             = 7
+        keepPerWeek          = 1
+        keepWeeks            = 4
+        keepCount            = 12
+        onlyIfRunning        = $true
+        localAllocEnabled    = $true
+        localAllocPercent    = 10
+        cloudAllocEnabled    = $true
+        cloudAllocPercent    = 80
+        includeManagerConfig = $true
+        includeGameConfig    = $true
+        includeGameSave      = $true
     }
     if (-not (Test-Path $BackupSettingsPath)) { return $defaults }
     try {
@@ -968,6 +971,14 @@ function Read-BackupSettings {
             if ($cap -lt 1) { $cap = 1 }
             if ($cap -gt 90) { $cap = 90 }
             $defaults.cloudAllocPercent = $cap
+        }
+        if ($null -ne $obj.PSObject.Properties["includeManagerConfig"]) { $defaults.includeManagerConfig = [bool]$obj.includeManagerConfig }
+        if ($null -ne $obj.PSObject.Properties["includeGameConfig"]) { $defaults.includeGameConfig = [bool]$obj.includeGameConfig }
+        if ($null -ne $obj.PSObject.Properties["includeGameSave"]) { $defaults.includeGameSave = [bool]$obj.includeGameSave }
+        if (-not ($defaults.includeManagerConfig -or $defaults.includeGameConfig -or $defaults.includeGameSave)) {
+            $defaults.includeManagerConfig = $true
+            $defaults.includeGameConfig = $true
+            $defaults.includeGameSave = $true
         }
     }
     catch { }
@@ -1596,30 +1607,7 @@ function New-SafetyBackupZip {
     $zipPath = Join-Path $BackupDir $zipName
     $stageDir = Join-Path $BackupDir "_stage_$stamp"
     try {
-        New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-        if (Test-Path $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
-        if (Test-Path $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
-        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $script:CurrentProfileId
-        foreach ($pair in @(
-                @{ Src = $p.ConfigBat; Dst = "config.bat" },
-                @{ Src = $p.LaunchJson; Dst = "launch-options.json" },
-                @{ Src = $p.ProfileJson; Dst = "profile.json" },
-                @{ Src = $p.BackupSettings; Dst = "backup-settings.json" },
-                @{ Src = $p.AutoSettings; Dst = "automation-settings.json" },
-                @{ Src = $p.PortalSync; Dst = "portal-sync.json" }
-            )) {
-            if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
-        }
-        $listsDir = Join-Path $stageDir "PlayerLists"
-        New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
-        foreach ($lf in @(
-                @{ Src = $p.BanListSaved; Dst = "Saved_BanList.txt" },
-                @{ Src = $p.BanListBin; Dst = "Bin_BanList.txt" },
-                @{ Src = $p.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
-                @{ Src = $p.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
-            )) {
-            if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
-        }
+        $null = Copy-ProfileBackupStage -RootDir $RootDir -ProfileId $script:CurrentProfileId -StageDir $stageDir -IncludeManagerConfig $true -IncludeGameConfig $true -IncludeGameSave $true
         if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
         [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
         return $zipName
@@ -4033,16 +4021,26 @@ function Get-OnboardingStatus {
         }
         if ($method -eq "GET" -and $path -eq "/api/profiles/export") {
             $profId = if ($req.QueryString["profileId"]) { Sanitize-ProfileId ([string]$req.QueryString["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
-            $includeSave = ($req.QueryString["includeSave"] -ne "0")
+            $incMgr = ($req.QueryString["includeManagerConfig"] -ne "0" -and $req.QueryString["includeManagerConfig"] -ine "false")
+            $incGame = ($req.QueryString["includeGameConfig"] -ne "0" -and $req.QueryString["includeGameConfig"] -ine "false")
+            $incSave = if ($null -ne $req.QueryString["includeGameSave"]) {
+                ($req.QueryString["includeGameSave"] -ne "0" -and $req.QueryString["includeGameSave"] -ine "false")
+            } else {
+                ($req.QueryString["includeSave"] -ne "0" -and $req.QueryString["includeSave"] -ine "false")
+            }
             if (-not $profId) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Profile ID is required." } -StatusCode 400
+                continue
+            }
+            if (-not ($incMgr -or $incGame -or $incSave)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Select at least one category to export (Manager Config, Game Config, or Game Save File)." } -StatusCode 400
                 continue
             }
             $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
             $dlName = "ark-profile-$profId-$stamp.zip"
             $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-exp-" + [Guid]::NewGuid().ToString("N") + ".zip")
             try {
-                [void](Export-LocalProfileZip -RootDir $RootDir -ProfileId $profId -DestZipPath $tmpZip -IncludeSave $includeSave)
+                [void](Export-LocalProfileZip -RootDir $RootDir -ProfileId $profId -DestZipPath $tmpZip -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave)
                 $zipBytes = [System.IO.File]::ReadAllBytes($tmpZip)
                 $res.StatusCode = 200
                 $res.ContentType = "application/zip"
@@ -4051,7 +4049,7 @@ function Get-OnboardingStatus {
                 $res.Headers.Add("Cache-Control", "no-store")
                 $res.OutputStream.Write($zipBytes, 0, $zipBytes.Length)
                 $res.Close()
-                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Profile Exported" -Detail "Exported $dlName (includeSave=$includeSave, $([math]::Round($zipBytes.Length / 1MB, 2)) MB)."
+                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Profile Exported" -Detail "Exported $dlName (mgr=$incMgr, game=$incGame, save=$incSave, $([math]::Round($zipBytes.Length / 1MB, 2)) MB)."
             }
             finally {
                 if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
@@ -4063,6 +4061,9 @@ function Get-OnboardingStatus {
             $overwrite = ($req.QueryString["overwrite"] -eq "1" -or $req.QueryString["overwrite"] -ieq "true")
             $applyConfigs = ($req.QueryString["applyConfigs"] -ne "0" -and $req.QueryString["applyConfigs"] -ine "false")
             $autoPorts = ($req.QueryString["autoResolvePorts"] -ne "0" -and $req.QueryString["autoResolvePorts"] -ine "false")
+            [Nullable[bool]]$incMgrQ = if ($null -ne $req.QueryString["includeManagerConfig"]) { ($req.QueryString["includeManagerConfig"] -eq "1" -or $req.QueryString["includeManagerConfig"] -ieq "true") } else { $null }
+            [Nullable[bool]]$incGameQ = if ($null -ne $req.QueryString["includeGameConfig"]) { ($req.QueryString["includeGameConfig"] -eq "1" -or $req.QueryString["includeGameConfig"] -ieq "true") } else { $null }
+            [Nullable[bool]]$incSaveQ = if ($null -ne $req.QueryString["includeGameSave"]) { ($req.QueryString["includeGameSave"] -eq "1" -or $req.QueryString["includeGameSave"] -ieq "true") } else { $null }
             $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-imp-" + [Guid]::NewGuid().ToString("N") + ".zip")
             try {
                 $fs = [System.IO.File]::Create($tmpZip)
@@ -4072,7 +4073,7 @@ function Get-OnboardingStatus {
                     Send-Json -Response $res -Data @{ ok = $false; error = "Uploaded file is empty or not a valid ZIP archive." } -StatusCode 400
                     continue
                 }
-                $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts
+                $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgrQ -IncludeGameConfig $incGameQ -IncludeGameSave $incSaveQ -AutoResolvePorts $autoPorts
                 Write-MgrLog -Category "backups" -Level $(if ($impRes.ok) { "ok" } else { "error" }) -ProfileId $(if ($impRes.profileId) { $impRes.profileId } else { $targetPid }) -Action "Local Profile Import" -Detail $(if ($impRes.ok) { $impRes.message } else { $impRes.error })
                 Send-Json -Response $res -Data $impRes
             }
@@ -5138,16 +5139,199 @@ function Get-OnboardingStatus {
             }
             $list = [System.Collections.Generic.List[object]]::new()
             foreach ($f in @(Get-ChildItem -Path $BackupDir -Filter "*.zip" -File | Sort-Object LastWriteTime -Descending)) {
-                $list.Add(@{ name = $f.Name; sizeBytes = [int64]$f.Length; sizeMB = [math]::Round($f.Length / 1MB, 2); created = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") })
+                $man = Get-BackupZipManifest -ZipPath $f.FullName
+                $list.Add(@{
+                    name            = $f.Name
+                    sizeBytes       = [int64]$f.Length
+                    sizeMB          = [math]::Round($f.Length / 1MB, 2)
+                    created         = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    includes        = if ($man.ok) { $man.includes } else { $null }
+                    hasManifest     = [bool]$man.hasManifest
+                    modProfileCount = [int]$man.modProfileCount
+                })
             }
             Send-Json -Response $res -Data @{ ok = $true; folder = $BackupDir; backups = @($list) }
             continue
         }
+        if ($method -eq "POST" -and $path -eq "/api/backups/inspect") {
+            $body = Read-RequestJson -Request $req
+            $source = if ($body.ContainsKey("source") -and $body["source"]) { ([string]$body["source"]).Trim().ToLowerInvariant() } else { "local" }
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            if ($source -eq "local") {
+                $name = ([string]$body["name"]).Trim()
+                if (-not $name -or ($name -notmatch '^[A-Za-z0-9._-]+\.zip$') -or $name.Contains("..")) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400; continue
+                }
+                $targetZip = Join-Path $pNow.BackupsDir $name
+                if (-not (Test-Path -LiteralPath $targetZip)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip not found." } -StatusCode 404; continue
+                }
+                $man = Get-BackupZipManifest -ZipPath $targetZip
+                if (-not $man.ok) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Failed to inspect archive: $($man.error)" } -StatusCode 400; continue
+                }
+                Send-Json -Response $res -Data @{
+                    ok                 = $true
+                    source             = "local"
+                    name               = $name
+                    resolvedBackupName = $name
+                    includes           = $man.includes
+                    hasManifest        = [bool]$man.hasManifest
+                    profileId          = $man.profileId
+                    modProfileCount    = [int]$man.modProfileCount
+                    entryCount         = [int]$man.entryCount
+                }
+                continue
+            }
+            if ($source -eq "cloud") {
+                $name = ([string]$body["name"]).Trim()
+                if (-not $name -or ($name -notmatch '^[A-Za-z0-9._-]+\.zip$') -or $name.Contains("..")) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400; continue
+                }
+                if (-not (Test-Path -LiteralPath $pNow.BackupsDir)) { New-Item -ItemType Directory -Force -Path $pNow.BackupsDir | Out-Null }
+                $localZip = Join-Path $pNow.BackupsDir $name
+                if (-not (Test-Path -LiteralPath $localZip)) {
+                    $cc = Read-CloudStorageConfig -RootDir $RootDir
+                    if (-not $cc.enabled) {
+                        Send-Json -Response $res -Data @{ ok = $false; error = "Cloud storage is disabled." } -StatusCode 400; continue
+                    }
+                    $dl = Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name -DestLocalPath $localZip
+                    if (-not $dl -or -not $dl.ok) {
+                        Send-Json -Response $res -Data @{ ok = $false; error = "Failed to download cloud backup for inspection: $($dl.error)" } -StatusCode 502; continue
+                    }
+                }
+                $man = Get-BackupZipManifest -ZipPath $localZip
+                if (-not $man.ok) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Failed to inspect archive: $($man.error)" } -StatusCode 400; continue
+                }
+                Send-Json -Response $res -Data @{
+                    ok                 = $true
+                    source             = "cloud"
+                    name               = $name
+                    resolvedBackupName = $name
+                    includes           = $man.includes
+                    hasManifest        = [bool]$man.hasManifest
+                    profileId          = $man.profileId
+                    modProfileCount    = [int]$man.modProfileCount
+                    entryCount         = [int]$man.entryCount
+                }
+                continue
+            }
+            if ($source -eq "cloud-profile") {
+                $cc = Read-CloudStorageConfig -RootDir $RootDir
+                if (-not $cc.enabled) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Cloud storage is disabled." } -StatusCode 400; continue
+                }
+                $backupName = if ($body.ContainsKey("backupName") -and $null -ne $body["backupName"]) { ([string]$body["backupName"]).Trim() } else { "__latest__" }
+                $resolvedBackup = $backupName
+                if ($resolvedBackup -eq "__latest__") {
+                    try {
+                        $bList = @(Get-CloudProfileBackups -Config $cc -ProfileId $profId)
+                        $resolvedBackup = if ($bList.Count -gt 0) { [string]$bList[0].name } else { "" }
+                    } catch { $resolvedBackup = "" }
+                }
+                $detMgr = $false; $detGame = $false; $detSave = $false
+                $hasMan = $false; $mpCnt = 0; $entryCnt = 0; $bProfId = $profId
+                $tmpBundle = $null
+                try {
+                    if (-not [string]::IsNullOrWhiteSpace($resolvedBackup)) {
+                        if (-not (Test-Path -LiteralPath $pNow.BackupsDir)) { New-Item -ItemType Directory -Force -Path $pNow.BackupsDir | Out-Null }
+                        $localZip = Join-Path $pNow.BackupsDir $resolvedBackup
+                        if (-not (Test-Path -LiteralPath $localZip)) {
+                            [void](Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $resolvedBackup -DestLocalPath $localZip)
+                        }
+                        if (Test-Path -LiteralPath $localZip) {
+                            $manB = Get-BackupZipManifest -ZipPath $localZip
+                            if ($manB.ok) {
+                                $detMgr = [bool]$manB.includes.managerConfig
+                                $detGame = [bool]$manB.includes.gameConfig
+                                $detSave = [bool]$manB.includes.gameSave
+                                $hasMan = [bool]$manB.hasManifest
+                                $mpCnt = [int]$manB.modProfileCount
+                                $entryCnt += [int]$manB.entryCount
+                                if ($manB.profileId) { $bProfId = [string]$manB.profileId }
+                            }
+                        }
+                    }
+                    if (-not ($detMgr -and $detGame)) {
+                        $tmpBundle = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-insp-bundle-" + [Guid]::NewGuid().ToString("N") + ".zip")
+                        $gotBun = Invoke-CloudDownloadFileRaw -Config $cc -SubKey "profiles/$profId/profile-bundle.zip" -LocalPath $tmpBundle
+                        if ($gotBun -and (Test-Path -LiteralPath $tmpBundle)) {
+                            $manBun = Get-BackupZipManifest -ZipPath $tmpBundle
+                            if ($manBun.ok) {
+                                if ($manBun.includes.managerConfig) { $detMgr = $true }
+                                if ($manBun.includes.gameConfig) { $detGame = $true }
+                                if ($manBun.hasManifest) { $hasMan = $true }
+                                if ([int]$manBun.modProfileCount -gt $mpCnt) { $mpCnt = [int]$manBun.modProfileCount }
+                                $entryCnt += [int]$manBun.entryCount
+                            }
+                        }
+                    }
+                } finally {
+                    if ($tmpBundle -and (Test-Path -LiteralPath $tmpBundle)) { Remove-Item -LiteralPath $tmpBundle -Force -ErrorAction SilentlyContinue }
+                }
+                if (-not ($detMgr -or $detGame -or $detSave)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "No recognizable configs or save files found for cloud profile '$profId'." } -StatusCode 404; continue
+                }
+                Send-Json -Response $res -Data @{
+                    ok                 = $true
+                    source             = "cloud-profile"
+                    name               = if ($resolvedBackup) { "$profId / $resolvedBackup" } else { "$profId (configs bundle)" }
+                    resolvedBackupName = $resolvedBackup
+                    includes           = @{ managerConfig = $detMgr; gameConfig = $detGame; gameSave = $detSave }
+                    hasManifest        = $hasMan
+                    profileId          = $bProfId
+                    modProfileCount    = $mpCnt
+                    entryCount         = $entryCnt
+                }
+                continue
+            }
+            Send-Json -Response $res -Data @{ ok = $false; error = "Invalid inspect source." } -StatusCode 400
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/backups/inspect-upload") {
+            $tmpZip = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-insp-up-" + [Guid]::NewGuid().ToString("N") + ".zip")
+            try {
+                $fs = [System.IO.File]::Create($tmpZip)
+                try { $req.InputStream.CopyTo($fs) } finally { $fs.Close() }
+                $fi = Get-Item -LiteralPath $tmpZip
+                if ($fi.Length -lt 22) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Uploaded file is empty or not a valid ZIP archive." } -StatusCode 400
+                    continue
+                }
+                $man = Get-BackupZipManifest -ZipPath $tmpZip
+                if (-not $man.ok -or -not ($man.includes.managerConfig -or $man.includes.gameConfig -or $man.includes.gameSave)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "This .zip does not contain any recognizable ARK Manager config or world save files." } -StatusCode 400
+                    continue
+                }
+                Send-Json -Response $res -Data @{
+                    ok              = $true
+                    includes        = $man.includes
+                    hasManifest     = [bool]$man.hasManifest
+                    profileId       = $man.profileId
+                    modProfileCount = [int]$man.modProfileCount
+                    entryCount      = [int]$man.entryCount
+                }
+            } finally {
+                if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+            }
+            continue
+        }
         if ($method -eq "POST" -and $path -eq "/api/backups/create") {
+            $body = Read-RequestJson -Request $req
+            $bsNow = Read-BackupSettings
+            $incMgr = if ($body -and $body.ContainsKey("includeManagerConfig")) { [bool]$body["includeManagerConfig"] } else { [bool]$bsNow.includeManagerConfig }
+            $incGame = if ($body -and $body.ContainsKey("includeGameConfig")) { [bool]$body["includeGameConfig"] } else { [bool]$bsNow.includeGameConfig }
+            $incSave = if ($body -and $body.ContainsKey("includeGameSave")) { [bool]$body["includeGameSave"] } else { [bool]$bsNow.includeGameSave }
+            if (-not ($incMgr -or $incGame -or $incSave)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Select at least one backup category (Manager Config, Game Config, or Game Save File)." } -StatusCode 400
+                continue
+            }
             $cfg = Read-ConfigBat
             $curId = $script:CurrentProfileId
             $isRunning = ($null -ne (Get-CurrentServerProc -ProfileId $curId))
-            if ($isRunning) {
+            if ($isRunning -and $incSave) {
                 [void](Invoke-ActionBroadcastAndDelay -Cfg $cfg -ActionLabel "Creating world backup (brief lag possible)" -NowLabel "Creating world backup - brief lag possible..." -ActionKey "backup")
                 if ($cfg["ENABLE_RCON"] -ieq "true") {
                     try {
@@ -5163,30 +5347,7 @@ function Get-OnboardingStatus {
             $zipPath = Join-Path $BackupDir $zipName
             $stageDir = Join-Path $BackupDir "_stage_$stamp"
             try {
-                New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-                if (Test-Path $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
-                if (Test-Path $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
-                $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $curId
-                foreach ($pair in @(
-                        @{ Src = $pNow.ConfigBat; Dst = "config.bat" },
-                        @{ Src = $pNow.LaunchJson; Dst = "launch-options.json" },
-                        @{ Src = $pNow.ProfileJson; Dst = "profile.json" },
-                        @{ Src = $pNow.BackupSettings; Dst = "backup-settings.json" },
-                        @{ Src = $pNow.AutoSettings; Dst = "automation-settings.json" },
-                        @{ Src = $pNow.PortalSync; Dst = "portal-sync.json" }
-                    )) {
-                    if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
-                }
-                $listsDir = Join-Path $stageDir "PlayerLists"
-                New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
-                foreach ($lf in @(
-                        @{ Src = $pNow.BanListSaved; Dst = "Saved_BanList.txt" },
-                        @{ Src = $pNow.BanListBin; Dst = "Bin_BanList.txt" },
-                        @{ Src = $pNow.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
-                        @{ Src = $pNow.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
-                    )) {
-                    if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
-                }
+                $null = Copy-ProfileBackupStage -RootDir $RootDir -ProfileId $curId -StageDir $stageDir -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave
                 if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
                 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
                 $info = Get-Item $zipPath
@@ -5250,7 +5411,7 @@ function Get-OnboardingStatus {
                         }
                     } catch { }
                 }
-                if ($isRunning -and (Read-AutoSettings).actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
+                if ($isRunning -and $incSave -and (Read-AutoSettings).actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
                 $msg = if ($localRemoved) {
                     "Uploaded cloud-only backup $zipName (local copy removed)"
                 }
@@ -5292,40 +5453,51 @@ function Get-OnboardingStatus {
                     Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip not found." } -StatusCode 404
                     continue
                 }
+                $hasGranular = ($body.ContainsKey("includeManagerConfig") -or $body.ContainsKey("includeGameConfig") -or $body.ContainsKey("includeGameSave"))
+                $incMgr = if ($hasGranular) { [bool]$body["includeManagerConfig"] } else { $restoreConfigs }
+                $incGame = if ($hasGranular) { [bool]$body["includeGameConfig"] } else { $restoreConfigs }
+                $incSave = if ($hasGranular) { [bool]$body["includeGameSave"] } else { $true }
+                if (-not ($incMgr -or $incGame -or $incSave)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Select at least one category to restore." } -StatusCode 400
+                    continue
+                }
+                $man = Get-BackupZipManifest -ZipPath $targetZip
+                if (-not $man.ok) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Could not inspect backup zip: $($man.error)" } -StatusCode 400
+                    continue
+                }
+                $effMgr = ($incMgr -and [bool]$man.includes.managerConfig)
+                $effGame = ($incGame -and [bool]$man.includes.gameConfig)
+                $effSave = ($incSave -and [bool]$man.includes.gameSave)
+                if (-not ($effMgr -or $effGame -or $effSave)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "None of the selected categories are present in this backup archive." } -StatusCode 400
+                    continue
+                }
                 $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
                 $extDir = Join-Path $BackupDir ("_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
                 try {
                     New-Item -ItemType Directory -Force -Path $extDir | Out-Null
                     [System.IO.Compression.ZipFile]::ExtractToDirectory($targetZip, $extDir)
-                    $extSaves = Join-Path $extDir "SavedArks"
-                    if (-not (Test-Path $extSaves)) {
-                        Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip does not contain a SavedArks folder." } -StatusCode 400
-                        continue
+                    $rRes = Restore-BackupStageToProfile `
+                        -RootDir $RootDir `
+                        -ProfileId $script:CurrentProfileId `
+                        -ExtractedDir $extDir `
+                        -IncludeManagerConfig $effMgr `
+                        -IncludeGameConfig $effGame `
+                        -IncludeGameSave $effSave `
+                        -AutoResolvePorts $false `
+                        -PreserveProfileId $true
+                    $parts = [System.Collections.Generic.List[string]]::new()
+                    if ($rRes.restoredManagerConfig) {
+                        $mLbl = "Manager Config"
+                        if ($rRes.mergedModProfiles -gt 0) { $mLbl += " (+$($rRes.mergedModProfiles) mod profile$(if ($rRes.mergedModProfiles -eq 1) { '' } else { 's' }) merged)" }
+                        $parts.Add($mLbl)
                     }
-                    if (-not (Test-Path $SavesDir)) { New-Item -ItemType Directory -Force -Path $SavesDir | Out-Null }
-                    Get-ChildItem -Path $SavesDir -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-                    Copy-Item -Path (Join-Path $extSaves "*") -Destination $SavesDir -Recurse -Force
-                    $extCfg = Join-Path $extDir "WindowsServerConfig"
-                    if ($restoreConfigs -and (Test-Path $extCfg)) {
-                        if (-not (Test-Path $ConfigDir)) { New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null }
-                        Copy-Item -Path (Join-Path $extCfg "*") -Destination $ConfigDir -Recurse -Force
-                    }
-                    if ($restoreConfigs) {
-                        $pCur = Get-ProfilePaths -RootDir $RootDir -ProfileId $script:CurrentProfileId
-                        foreach ($pair in @(
-                                @{ Src = "config.bat"; Dst = $pCur.ConfigBat },
-                                @{ Src = "launch-options.json"; Dst = $pCur.LaunchJson },
-                                @{ Src = "profile.json"; Dst = $pCur.ProfileJson },
-                                @{ Src = "backup-settings.json"; Dst = $pCur.BackupSettings },
-                                @{ Src = "automation-settings.json"; Dst = $pCur.AutoSettings },
-                                @{ Src = "portal-sync.json"; Dst = $pCur.PortalSync }
-                            )) {
-                            $sp = Join-Path $extDir $pair.Src
-                            if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
-                        }
-                    }
-                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name (restoreConfigs=$restoreConfigs; safety: $safety)"
-                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored $name! Safety copy saved as $safety" }
+                    if ($rRes.restoredGameConfig) { $parts.Add("Game Config") }
+                    if ($rRes.restoredGameSave) { $parts.Add("Game Save File") }
+                    $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
+                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary; safety: $safety)"
+                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety" }
                 }
                 finally {
                     if (Test-Path $extDir) { Remove-Item -Path $extDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -5488,6 +5660,12 @@ function Get-OnboardingStatus {
             $localAllocPercent = if ($body.ContainsKey("localAllocPercent")) { [int]$body["localAllocPercent"] } else { $current.localAllocPercent }
             $cloudAllocEnabled = if ($body.ContainsKey("cloudAllocEnabled")) { [bool]$body["cloudAllocEnabled"] } else { $current.cloudAllocEnabled }
             $cloudAllocPercent = if ($body.ContainsKey("cloudAllocPercent")) { [int]$body["cloudAllocPercent"] } else { $current.cloudAllocPercent }
+            $includeManagerConfig = if ($body.ContainsKey("includeManagerConfig")) { [bool]$body["includeManagerConfig"] } else { [bool]$current.includeManagerConfig }
+            $includeGameConfig = if ($body.ContainsKey("includeGameConfig")) { [bool]$body["includeGameConfig"] } else { [bool]$current.includeGameConfig }
+            $includeGameSave = if ($body.ContainsKey("includeGameSave")) { [bool]$body["includeGameSave"] } else { [bool]$current.includeGameSave }
+            if (-not ($includeManagerConfig -or $includeGameConfig -or $includeGameSave)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Select at least one backup category (Manager Config, Game Config, or Game Save File)." } -StatusCode 400; continue
+            }
             if ($intervalHours -lt 1 -or $intervalHours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Interval must be between 1 and 168 hours." } -StatusCode 400; continue
             }
@@ -5516,20 +5694,23 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Cloud storage allocation must be between 1% and 90%." } -StatusCode 400; continue
             }
             $newSettings = @{
-                enabled           = $enabled
-                intervalHours     = $intervalHours
-                retentionPolicy   = $retentionPolicy
-                keepTodayCount    = $keepTodayCount
-                keepPerDay        = $keepPerDay
-                keepDays          = $keepDays
-                keepPerWeek       = $keepPerWeek
-                keepWeeks         = $keepWeeks
-                keepCount         = $keepCount
-                onlyIfRunning     = $onlyIfRunning
-                localAllocEnabled = $localAllocEnabled
-                localAllocPercent = $localAllocPercent
-                cloudAllocEnabled = $cloudAllocEnabled
-                cloudAllocPercent = $cloudAllocPercent
+                enabled              = $enabled
+                intervalHours        = $intervalHours
+                retentionPolicy      = $retentionPolicy
+                keepTodayCount       = $keepTodayCount
+                keepPerDay           = $keepPerDay
+                keepDays             = $keepDays
+                keepPerWeek          = $keepPerWeek
+                keepWeeks            = $keepWeeks
+                keepCount            = $keepCount
+                onlyIfRunning        = $onlyIfRunning
+                localAllocEnabled    = $localAllocEnabled
+                localAllocPercent    = $localAllocPercent
+                cloudAllocEnabled    = $cloudAllocEnabled
+                cloudAllocPercent    = $cloudAllocPercent
+                includeManagerConfig = $includeManagerConfig
+                includeGameConfig    = $includeGameConfig
+                includeGameSave      = $includeGameSave
             }
             Write-BackupSettings -Settings $newSettings
             Sync-BackupScheduledTask -Settings $newSettings
@@ -5797,7 +5978,10 @@ function Get-OnboardingStatus {
             $backupName = if ($body.ContainsKey("backupName") -and $null -ne $body["backupName"]) { ([string]$body["backupName"]).Trim() } else { "__latest__" }
             $applyConfigs = if ($body.ContainsKey("applyConfigs")) { [bool]$body["applyConfigs"] } else { $true }
             $autoPorts = if ($body.ContainsKey("autoResolvePorts")) { [bool]$body["autoResolvePorts"] } else { $true }
-            $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts
+            [Nullable[bool]]$incMgr = if ($body.ContainsKey("includeManagerConfig")) { [bool]$body["includeManagerConfig"] } else { $null }
+            [Nullable[bool]]$incGame = if ($body.ContainsKey("includeGameConfig")) { [bool]$body["includeGameConfig"] } else { $null }
+            [Nullable[bool]]$incSave = if ($body.ContainsKey("includeGameSave")) { [bool]$body["includeGameSave"] } else { $null }
+            $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave -AutoResolvePorts $autoPorts
             Write-MgrLog -Category "backups" -Level $(if ($dlRes.ok) { "ok" } else { "error" }) -ProfileId $targetPid -Action "Cloud Profile Import" -Detail $(if ($dlRes.ok) { "Imported cloud profile '$profId' ($backupName)" } else { $dlRes.error })
             Send-Json -Response $res -Data $dlRes
             continue
@@ -5813,11 +5997,15 @@ function Get-OnboardingStatus {
             $localMap = @{}
             if (Test-Path -LiteralPath $pNow.BackupsDir) {
                 foreach ($f in @(Get-ChildItem -LiteralPath $pNow.BackupsDir -Filter "*.zip" -File)) {
+                    $man = Get-BackupZipManifest -ZipPath $f.FullName
                     $localMap[$f.Name] = @{
-                        name      = $f.Name
-                        sizeBytes = [int64]$f.Length
-                        sizeMB    = [math]::Round($f.Length / 1MB, 2)
-                        created   = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                        name            = $f.Name
+                        sizeBytes       = [int64]$f.Length
+                        sizeMB          = [math]::Round($f.Length / 1MB, 2)
+                        created         = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                        includes        = if ($man.ok) { $man.includes } else { $null }
+                        hasManifest     = [bool]$man.hasManifest
+                        modProfileCount = [int]$man.modProfileCount
                     }
                 }
             }
@@ -5827,26 +6015,32 @@ function Get-OnboardingStatus {
                 $cloudNames[$cb.name] = $true
                 $hasLocal = $localMap.ContainsKey($cb.name)
                 $merged.Add(@{
-                        name      = $cb.name
-                        sizeBytes = if ($hasLocal) { [int64]$localMap[$cb.name].sizeBytes } else { [int64]$cb.sizeBytes }
-                        sizeMB    = $cb.sizeMB
-                        created   = if ($hasLocal) { $localMap[$cb.name].created } else { $cb.lastModified }
-                        local     = $hasLocal
-                        cloud     = $true
-                        profileId = $profId
+                        name            = $cb.name
+                        sizeBytes       = if ($hasLocal) { [int64]$localMap[$cb.name].sizeBytes } else { [int64]$cb.sizeBytes }
+                        sizeMB          = $cb.sizeMB
+                        created         = if ($hasLocal) { $localMap[$cb.name].created } else { $cb.lastModified }
+                        local           = $hasLocal
+                        cloud           = $true
+                        profileId       = $profId
+                        includes        = if ($hasLocal) { $localMap[$cb.name].includes } else { $null }
+                        hasManifest     = if ($hasLocal) { [bool]$localMap[$cb.name].hasManifest } else { $false }
+                        modProfileCount = if ($hasLocal) { [int]$localMap[$cb.name].modProfileCount } else { 0 }
                     })
             }
             foreach ($lk in @($localMap.Keys)) {
                 if (-not $cloudNames.ContainsKey($lk)) {
                     $lf = $localMap[$lk]
                     $merged.Add(@{
-                            name      = $lf.name
-                            sizeBytes = [int64]$lf.sizeBytes
-                            sizeMB    = $lf.sizeMB
-                            created   = $lf.created
-                            local     = $true
-                            cloud     = $false
-                            profileId = $profId
+                            name            = $lf.name
+                            sizeBytes       = [int64]$lf.sizeBytes
+                            sizeMB          = $lf.sizeMB
+                            created         = $lf.created
+                            local           = $true
+                            cloud           = $false
+                            profileId       = $profId
+                            includes        = $lf.includes
+                            hasManifest     = [bool]$lf.hasManifest
+                            modProfileCount = [int]$lf.modProfileCount
                         })
                 }
             }
@@ -5931,6 +6125,14 @@ function Get-OnboardingStatus {
             }
             $name = ([string]$body["name"]).Trim()
             $restoreConfigs = ($body["restoreConfigs"] -eq $true)
+            $hasGranular = ($body.ContainsKey("includeManagerConfig") -or $body.ContainsKey("includeGameConfig") -or $body.ContainsKey("includeGameSave"))
+            $incMgr = if ($hasGranular) { [bool]$body["includeManagerConfig"] } else { $restoreConfigs }
+            $incGame = if ($hasGranular) { [bool]$body["includeGameConfig"] } else { $restoreConfigs }
+            $incSave = if ($hasGranular) { [bool]$body["includeGameSave"] } else { $true }
+            if (-not ($incMgr -or $incGame -or $incSave)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Select at least one category to restore." } -StatusCode 400
+                continue
+            }
             if ($name -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $name.Contains("..")) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400
                 continue
@@ -5941,39 +6143,43 @@ function Get-OnboardingStatus {
             if (-not (Test-Path -LiteralPath $localZip)) {
                 [void](Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name -DestLocalPath $localZip)
             }
+            $man = Get-BackupZipManifest -ZipPath $localZip
+            if (-not $man.ok) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Could not inspect backup zip: $($man.error)" } -StatusCode 400
+                continue
+            }
+            $effMgr = ($incMgr -and [bool]$man.includes.managerConfig)
+            $effGame = ($incGame -and [bool]$man.includes.gameConfig)
+            $effSave = ($incSave -and [bool]$man.includes.gameSave)
+            if (-not ($effMgr -or $effGame -or $effSave)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "None of the selected categories are present in this backup archive." } -StatusCode 400
+                continue
+            }
             $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
             $extDir = Join-Path $pNow.BackupsDir ("_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
             try {
                 New-Item -ItemType Directory -Force -Path $extDir | Out-Null
                 [System.IO.Compression.ZipFile]::ExtractToDirectory($localZip, $extDir)
-                $extSaves = Join-Path $extDir "SavedArks"
-                if (-not (Test-Path -LiteralPath $extSaves)) {
-                    Send-Json -Response $res -Data @{ ok = $false; error = "Backup zip does not contain a SavedArks folder." } -StatusCode 400
-                    continue
+                $rRes = Restore-BackupStageToProfile `
+                    -RootDir $RootDir `
+                    -ProfileId $profId `
+                    -ExtractedDir $extDir `
+                    -IncludeManagerConfig $effMgr `
+                    -IncludeGameConfig $effGame `
+                    -IncludeGameSave $effSave `
+                    -AutoResolvePorts $false `
+                    -PreserveProfileId $true
+                $parts = [System.Collections.Generic.List[string]]::new()
+                if ($rRes.restoredManagerConfig) {
+                    $mLbl = "Manager Config"
+                    if ($rRes.mergedModProfiles -gt 0) { $mLbl += " (+$($rRes.mergedModProfiles) mod profile$(if ($rRes.mergedModProfiles -eq 1) { '' } else { 's' }) merged)" }
+                    $parts.Add($mLbl)
                 }
-                if (-not (Test-Path -LiteralPath $pNow.SavesDir)) { New-Item -ItemType Directory -Force -Path $pNow.SavesDir | Out-Null }
-                Get-ChildItem -LiteralPath $pNow.SavesDir -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-                Copy-Item -Path (Join-Path $extSaves "*") -Destination $pNow.SavesDir -Recurse -Force
-                if ($restoreConfigs) {
-                    $extCfg = Join-Path $extDir "WindowsServerConfig"
-                    if (Test-Path -LiteralPath $extCfg) {
-                        if (-not (Test-Path -LiteralPath $pNow.ConfigDir)) { New-Item -ItemType Directory -Force -Path $pNow.ConfigDir | Out-Null }
-                        Copy-Item -Path (Join-Path $extCfg "*") -Destination $pNow.ConfigDir -Recurse -Force
-                    }
-                    foreach ($pair in @(
-                            @{ Src = "config.bat"; Dst = $pNow.ConfigBat },
-                            @{ Src = "launch-options.json"; Dst = $pNow.LaunchJson },
-                            @{ Src = "profile.json"; Dst = $pNow.ProfileJson },
-                            @{ Src = "backup-settings.json"; Dst = $pNow.BackupSettings },
-                            @{ Src = "automation-settings.json"; Dst = $pNow.AutoSettings },
-                            @{ Src = "portal-sync.json"; Dst = $pNow.PortalSync }
-                        )) {
-                        $sp = Join-Path $extDir $pair.Src
-                        if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
-                    }
-                }
-                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name (restoreConfigs=$restoreConfigs; safety: $safety)"
-                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored cloud backup $name! Safety copy saved as $safety" }
+                if ($rRes.restoredGameConfig) { $parts.Add("Game Config") }
+                if ($rRes.restoredGameSave) { $parts.Add("Game Save File") }
+                $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
+                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary; safety: $safety)"
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety" }
             }
             finally {
                 if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }

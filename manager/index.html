@@ -184,6 +184,29 @@
   .pill-both { background: var(--green-bg); color: var(--green); }
   .pill-cloud { background: rgba(56,189,248,0.16); color: var(--accent); }
   .pill-local { background: var(--amber-bg); color: var(--amber); }
+  .bkp-cat-pills { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: 6px; vertical-align: middle; }
+  .bkp-cat-pill { display: inline-flex; align-items: center; font-size: 10px; padding: 1px 6px; border-radius: 999px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.45; }
+  .bkp-cat-mgr { background: rgba(168,85,247,0.18); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.32); }
+  .bkp-cat-game { background: rgba(56,189,248,0.15); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.32); }
+  .bkp-cat-save { background: rgba(34,197,94,0.15); color: #86efac; border: 1px solid rgba(34,197,94,0.32); }
+  .bkp-cat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+  .bkp-cat-box { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #0f131c; border: 1px solid var(--border); cursor: pointer; font-size: 12px; color: var(--text); transition: border-color .15s; }
+  .bkp-cat-box:hover { border-color: rgba(56,189,248,0.45); }
+  .bkp-cat-box input[type="checkbox"] { margin-top: 2px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+  .bkp-cat-box .cat-sub { display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 2px; line-height: 1.35; }
+  .bkp-modal-backdrop { position: fixed; inset: 0; background: rgba(6,8,13,0.78); backdrop-filter: blur(5px); z-index: 1200; display: none; align-items: center; justify-content: center; padding: 18px; }
+  .bkp-modal-backdrop.open { display: flex; }
+  .bkp-modal-card { background: var(--card); border: 1px solid rgba(56,189,248,0.38); border-radius: 14px; padding: 20px 22px; width: 100%; max-width: 520px; box-shadow: 0 24px 60px rgba(0,0,0,0.7); }
+  .bkp-cat-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 9px; background: #12151e; border: 1px solid var(--border); margin-bottom: 8px; cursor: pointer; transition: border-color .15s, opacity .15s; }
+  .bkp-cat-opt:hover:not(.disabled) { border-color: rgba(56,189,248,0.5); }
+  .bkp-cat-opt.disabled { opacity: 0.48; cursor: not-allowed; }
+  .bkp-cat-opt input[type="checkbox"] { margin-top: 3px; width: 15px; height: 15px; accent-color: var(--accent); flex-shrink: 0; }
+  .bkp-cat-opt .opt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .bkp-cat-opt .opt-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .bkp-cat-opt .opt-desc { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+  .bkp-cat-opt .opt-tag { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+  .bkp-cat-opt .opt-tag.found { background: var(--green-bg); color: var(--green); }
+  .bkp-cat-opt .opt-tag.missing { background: rgba(148,163,184,0.14); color: #94a3b8; }
   .clone-box { background: #12151e; border: 1px solid rgba(56,189,248,0.4); border-radius: 10px; padding: 14px; margin-top: 12px; }
   .chip.active { background: rgba(56,189,248,0.16); border-color: var(--accent); color: var(--accent); }
   .preview-cmd { background: #0a0d12; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; color: #93c5fd; word-break: break-all; line-height: 1.45; }
@@ -1689,6 +1712,27 @@
 
             <label class="toggle-item mb" style="max-width:340px;"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
 
+            <div style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+                <strong style="font-size:12.5px;">Backup Contents</strong>
+                <span class="muted" style="font-size:11.5px;">Applies to auto &amp; manual backups (at least 1 required)</span>
+              </div>
+              <div class="bkp-cat-grid">
+                <label class="bkp-cat-box">
+                  <input type="checkbox" id="schedIncMgr" checked onchange="enforceAtLeastOneBackupCategory(this, ['schedIncMgr','schedIncGame','schedIncSave'])">
+                  <span><strong>Manager Config</strong><span class="cat-sub">Profile settings, launch options, schedules, portal sync &amp; global Mod Profiles</span></span>
+                </label>
+                <label class="bkp-cat-box">
+                  <input type="checkbox" id="schedIncGame" checked onchange="enforceAtLeastOneBackupCategory(this, ['schedIncMgr','schedIncGame','schedIncSave'])">
+                  <span><strong>Game Config</strong><span class="cat-sub">INIs, <code>config.bat</code>, ban/whitelist &amp; admin lists</span></span>
+                </label>
+                <label class="bkp-cat-box">
+                  <input type="checkbox" id="schedIncSave" checked onchange="enforceAtLeastOneBackupCategory(this, ['schedIncMgr','schedIncGame','schedIncSave'])">
+                  <span><strong>Game Save File</strong><span class="cat-sub"><code>SavedArks</code> world save, player profiles &amp; tribes</span></span>
+                </label>
+              </div>
+            </div>
+
             <div id="schedCloudOptionsBox" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:12px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
                 <strong style="font-size:12.5px;">Cloud Sync Options</strong>
@@ -1779,22 +1823,33 @@
 
       <!-- CARD 3: EXPORT & IMPORT (BOTTOM) -->
       <div class="card" id="backupPortableCard">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
           <div>
             <h3 style="margin:0;">Export &amp; Import</h3>
-            <p class="muted" style="margin:2px 0 0; font-size:12px;">Includes world save (<code>SavedArks</code>), INIs, <code>config.bat</code>, launch options, player lists, and manager settings.</p>
+            <p class="muted" style="margin:2px 0 0; font-size:12px;">Choose which categories to pack into an archive. On import, contents are auto-detected regardless of filename.</p>
           </div>
-          <div class="btn-row">
-            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="expIncludeSave" checked> Include World Save</label>
-            <button class="btn btn-primary btn-sm" onclick="exportCurrentProfileZip()">Export Profile (.zip)</button>
-          </div>
+          <button class="btn btn-primary btn-sm" onclick="exportCurrentProfileZip()">Export Profile (.zip)</button>
+        </div>
+        <div class="bkp-cat-grid" style="margin-bottom:12px;">
+          <label class="bkp-cat-box">
+            <input type="checkbox" id="expIncMgr" checked onchange="enforceAtLeastOneBackupCategory(this, ['expIncMgr','expIncGame','expIncSave'])">
+            <span><strong>Manager Config</strong><span class="cat-sub">Profile settings, launch options, schedules, portal sync &amp; global Mod Profiles</span></span>
+          </label>
+          <label class="bkp-cat-box">
+            <input type="checkbox" id="expIncGame" checked onchange="enforceAtLeastOneBackupCategory(this, ['expIncMgr','expIncGame','expIncSave'])">
+            <span><strong>Game Config</strong><span class="cat-sub">INIs, <code>config.bat</code>, ban/whitelist &amp; admin lists</span></span>
+          </label>
+          <label class="bkp-cat-box">
+            <input type="checkbox" id="expIncSave" checked onchange="enforceAtLeastOneBackupCategory(this, ['expIncMgr','expIncGame','expIncSave'])">
+            <span><strong>Game Save File</strong><span class="cat-sub"><code>SavedArks</code> world save, player profiles &amp; tribes</span></span>
+          </label>
         </div>
         <div id="backupImportGrid" class="grid" style="grid-template-columns: 1fr;">
           <div style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px;">
             <div class="stat-label" style="margin-bottom:6px;">Import from Local .zip into Current Profile</div>
             <input type="file" id="bkpLocalImportFile" accept=".zip" style="width:100%; font-size:12px; margin-bottom:8px; color:var(--muted);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="bkpLocalImportConfigs" checked> Overwrite configs &amp; manager settings</label>
+              <span class="muted" style="font-size:11.5px;">Contents are auto-detected regardless of filename &mdash; you&rsquo;ll confirm what to restore next.</span>
               <button class="btn btn-amber btn-sm" onclick="importLocalIntoCurrentProfile()">Restore into Current</button>
             </div>
           </div>
@@ -1830,6 +1885,66 @@
       <div class="btn-row" id="mgrOverlayActions" style="margin-top:14px; justify-content:center; display:none;">
         <button class="btn btn-sm btn-primary" onclick="window.location.reload()">Reload Page</button>
         <button class="btn btn-sm" onclick="document.getElementById('mgrUpdateOverlay').classList.remove('open')">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESTORE / IMPORT AUTO-DETECT MODAL -->
+  <div class="bkp-modal-backdrop" id="bkpRestoreModal" onclick="if(event.target===this) closeBackupRestoreModal()">
+    <div class="bkp-modal-card" role="dialog" aria-modal="true" aria-labelledby="rmTitle">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;" id="rmTitle">Restore Backup</h3>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
+            <span class="mono muted" style="font-size:11.5px; word-break:break-all;" id="rmSourceLabel">—</span>
+            <span class="bkp-cat-pill bkp-cat-game" id="rmDetectBadge">Auto-detected</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="closeBackupRestoreModal()" style="padding:3px 9px;">&times;</button>
+      </div>
+
+      <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.32); border-radius:8px; padding:9px 11px; font-size:12px; color:#fde68a; margin-bottom:12px; line-height:1.4;">
+        A full safety backup of your current profile will be created automatically before restoring. Make sure this profile&rsquo;s server is stopped.
+      </div>
+
+      <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">Select which detected items to restore into <strong id="rmTargetProfile" style="color:var(--text);">—</strong>:</div>
+
+      <label class="bkp-cat-opt" id="rmOptMgr">
+        <input type="checkbox" id="rmIncMgr" onchange="syncRestoreModalConfirmState()">
+        <div style="flex:1; min-width:0;">
+          <div class="opt-head">
+            <span class="opt-title">Manager Config</span>
+            <span class="opt-tag found" id="rmTagMgr">Detected</span>
+          </div>
+          <div class="opt-desc">Profile metadata, launch options, schedules, portal sync. <span id="rmModProfNote" style="color:#d8b4fe;">Includes global Mod Profiles (merged with your existing profiles).</span></div>
+        </div>
+      </label>
+
+      <label class="bkp-cat-opt" id="rmOptGame">
+        <input type="checkbox" id="rmIncGame" onchange="syncRestoreModalConfirmState()">
+        <div style="flex:1; min-width:0;">
+          <div class="opt-head">
+            <span class="opt-title">Game Config</span>
+            <span class="opt-tag found" id="rmTagGame">Detected</span>
+          </div>
+          <div class="opt-desc"><code>GameUserSettings.ini</code>, <code>Game.ini</code>, <code>Engine.ini</code>, <code>config.bat</code>, ban/whitelist &amp; admin lists.</div>
+        </div>
+      </label>
+
+      <label class="bkp-cat-opt" id="rmOptSave">
+        <input type="checkbox" id="rmIncSave" onchange="syncRestoreModalConfirmState()">
+        <div style="flex:1; min-width:0;">
+          <div class="opt-head">
+            <span class="opt-title">Game Save File</span>
+            <span class="opt-tag found" id="rmTagSave">Detected</span>
+          </div>
+          <div class="opt-desc"><code>SavedArks</code> world save (<code>.ark</code>), player profiles (<code>.arkprofile</code>) &amp; tribes (<code>.arktribe</code>).</div>
+        </div>
+      </label>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+        <button type="button" class="btn btn-sm" onclick="closeBackupRestoreModal()">Cancel</button>
+        <button type="button" class="btn btn-amber btn-sm" id="rmConfirmBtn" onclick="confirmBackupRestoreModal()">Restore Selected</button>
       </div>
     </div>
   </div>
@@ -2574,9 +2689,24 @@ async function uploadLocalProfileZip(file, opts) {
   if (opts.targetProfileId) qs.set('targetProfileId', opts.targetProfileId);
   qs.set('overwrite', opts.overwrite ? '1' : '0');
   qs.set('applyConfigs', opts.applyConfigs !== false ? '1' : '0');
+  if (opts.includeManagerConfig !== undefined) qs.set('includeManagerConfig', opts.includeManagerConfig ? '1' : '0');
+  if (opts.includeGameConfig !== undefined) qs.set('includeGameConfig', opts.includeGameConfig ? '1' : '0');
+  if (opts.includeGameSave !== undefined) qs.set('includeGameSave', opts.includeGameSave ? '1' : '0');
   qs.set('autoResolvePorts', opts.autoResolvePorts !== false ? '1' : '0');
   const res = await fetch('/api/profiles/import-local?' + qs.toString(), { method: 'POST', body: file });
   return await res.json().catch(() => ({ ok: false, error: 'Invalid response from server' }));
+}
+
+function enforceAtLeastOneBackupCategory(changedEl, ids) {
+  if (!changedEl || changedEl.checked) return;
+  const anyChecked = ids.some(id => {
+    const el = document.getElementById(id);
+    return el && el.checked;
+  });
+  if (!anyChecked) {
+    changedEl.checked = true;
+    toast('At least one backup category must remain selected.', 'warn');
+  }
 }
 
 async function submitWelcomeLocalImport() {
@@ -2600,10 +2730,23 @@ async function submitWelcomeLocalImport() {
 
 async function exportCurrentProfileZip() {
   if (!activeProfileIdState) return toast('No active profile.', 'warn');
-  const includeSave = document.getElementById('expIncludeSave').checked ? '1' : '0';
-  showTransferLoading('Exporting Profile Archive...', `Packing '${activeProfileIdState}' configs, INIs, manager settings${includeSave === '1' ? ' & world save' : ''}...`);
+  const incMgr = !!(document.getElementById('expIncMgr') || {}).checked;
+  const incGame = !!(document.getElementById('expIncGame') || {}).checked;
+  const incSave = !!(document.getElementById('expIncSave') || {}).checked;
+  if (!incMgr && !incGame && !incSave) return toast('Select at least one category to export.', 'warn');
+  const parts = [];
+  if (incMgr) parts.push('Manager Config');
+  if (incGame) parts.push('Game Config');
+  if (incSave) parts.push('World Save');
+  showTransferLoading('Exporting Profile Archive...', `Packing '${activeProfileIdState}': ${parts.join(', ')}...`);
   try {
-    const res = await fetch(`/api/profiles/export?profileId=${encodeURIComponent(activeProfileIdState)}&includeSave=${includeSave}`);
+    const qs = new URLSearchParams({
+      profileId: activeProfileIdState,
+      includeManagerConfig: incMgr ? '1' : '0',
+      includeGameConfig: incGame ? '1' : '0',
+      includeGameSave: incSave ? '1' : '0'
+    });
+    const res = await fetch(`/api/profiles/export?${qs.toString()}`);
     if (!res.ok) {
       const errData = await res.json().catch(() => ({ error: 'Export failed.' }));
       return toast(errData.error || 'Export failed.', 'err');
@@ -2625,42 +2768,88 @@ async function importLocalIntoCurrentProfile() {
   const fileInp = document.getElementById('bkpLocalImportFile');
   const file = fileInp && fileInp.files && fileInp.files[0];
   if (!file) return toast('Choose a .zip file first.', 'warn');
-  const applyConfigs = document.getElementById('bkpLocalImportConfigs').checked;
-  if (!confirm(`Restore '${file.name}' into current profile '${activeProfileIdState}'?\n\nA safety backup will be created first. Stop this profile's server first.`)) return;
-  showTransferLoading('Importing Archive into Current Profile...', `Restoring ${file.name} into '${activeProfileIdState}'...`);
+  showTransferLoading('Inspecting Archive...', `Scanning contents of ${file.name}...`);
+  let inspectData = null;
   try {
-    const data = await uploadLocalProfileZip(file, { targetProfileId: activeProfileIdState, overwrite: true, applyConfigs, autoResolvePorts: true });
-    if (data.ok) {
-      toast(data.message, 'ok');
-      fileInp.value = '';
-      await refreshStatus();
-      loadUnifiedBackups();
-      loadSaveHistory();
-    } else toast(data.error || 'Import failed.', 'err');
+    const res = await fetch('/api/backups/inspect-upload', { method: 'POST', body: file });
+    inspectData = await res.json().catch(() => ({ ok: false, error: 'Invalid response from server.' }));
   } finally { hideTransferLoading(); }
+  if (!inspectData || !inspectData.ok) {
+    return toast((inspectData && inspectData.error) || 'Could not inspect .zip file.', 'err');
+  }
+  openBackupRestoreModal({
+    title: 'Import Local Archive into Current Profile',
+    sourceLabel: file.name,
+    inspectData,
+    confirmLabel: 'Import Selected',
+    onConfirm: async (sel) => {
+      showTransferLoading('Importing Archive into Current Profile...', `Restoring selected items from ${file.name} into '${activeProfileIdState}'...`);
+      try {
+        const data = await uploadLocalProfileZip(file, {
+          targetProfileId: activeProfileIdState,
+          overwrite: true,
+          includeManagerConfig: sel.includeManagerConfig,
+          includeGameConfig: sel.includeGameConfig,
+          includeGameSave: sel.includeGameSave,
+          autoResolvePorts: true
+        });
+        if (data.ok) {
+          toast(data.message, 'ok');
+          fileInp.value = '';
+          await refreshStatus();
+          loadUnifiedBackups();
+          loadSaveHistory();
+          if (typeof loadMods === 'function') loadMods();
+        } else toast(data.error || 'Import failed.', 'err');
+      } finally { hideTransferLoading(); }
+    }
+  });
 }
 
 async function pullCloudIntoCurrentProfile() {
   const srcPid = document.getElementById('bkpCloudSrcProfile').value;
   const backupName = document.getElementById('bkpCloudSrcBackup').value;
   if (!srcPid) return toast('Select a cloud profile to pull from.', 'warn');
-  if (!confirm(`Pull cloud profile '${srcPid}' (${backupName || 'configs only'}) into current profile '${activeProfileIdState}'?\n\nA safety backup will be created first. Stop this profile's server first.`)) return;
-  showTransferLoading('Syncing from Cloud...', `Pulling '${srcPid}' into '${activeProfileIdState}'...`);
+  showTransferLoading('Inspecting Cloud Archive...', `Checking available contents for cloud profile '${srcPid}'...`);
+  let inspectData = null;
   try {
-    const { data } = await api('/api/cloud/download-profile', 'POST', {
+    const { data } = await api('/api/backups/inspect', 'POST', {
+      source: 'cloud-profile',
       profileId: srcPid,
-      targetProfileId: activeProfileIdState,
-      backupName,
-      applyConfigs: true,
-      autoResolvePorts: true
+      backupName
     });
-    if (data.ok) {
-      toast(data.message, 'ok');
-      await refreshStatus();
-      await loadCloudConfig();
-      loadSaveHistory();
-    } else toast(data.error || 'Cloud sync failed.', 'err');
+    inspectData = data;
   } finally { hideTransferLoading(); }
+  if (!inspectData || !inspectData.ok) {
+    return toast((inspectData && inspectData.error) || 'Could not inspect cloud archive.', 'err');
+  }
+  openBackupRestoreModal({
+    title: 'Pull Cloud Profile into Current',
+    sourceLabel: inspectData.name || `${srcPid} (${backupName || 'configs only'})`,
+    inspectData,
+    confirmLabel: 'Pull & Restore Selected',
+    onConfirm: async (sel) => {
+      showTransferLoading('Syncing from Cloud...', `Pulling selected items from '${srcPid}' into '${activeProfileIdState}'...`);
+      try {
+        const { data } = await api('/api/cloud/download-profile', 'POST', {
+          profileId: srcPid,
+          targetProfileId: activeProfileIdState,
+          backupName: inspectData.resolvedBackupName || backupName,
+          includeManagerConfig: sel.includeManagerConfig,
+          includeGameConfig: sel.includeGameConfig,
+          includeGameSave: sel.includeGameSave,
+          autoResolvePorts: true
+        });
+        if (data.ok) {
+          toast(data.message, 'ok');
+          await refreshStatus();
+          await loadCloudConfig();
+          loadSaveHistory();
+          if (typeof loadMods === 'function') loadMods();
+        } else toast(data.error || 'Cloud sync failed.', 'err');
+      } finally { hideTransferLoading(); }
+    }
+  });
 }
 
 function populatePortableCloudDropdown() {
@@ -5516,7 +5705,7 @@ function toggleSchedConfigPanel() {
   if (btn) btn.textContent = schedBodyExpanded ? 'Hide Options' : 'Configure';
 }
 
-function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepToday, keepPerDay, keepDays, keepPerWeek, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct) {
+function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepToday, keepPerDay, keepDays, keepPerWeek, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct, incMgr = true, incGame = true, incSave = true) {
   const sum = document.getElementById('schedSummaryText');
   const body = document.getElementById('schedSettingsBody');
   const btn = document.getElementById('btnToggleSchedBody');
@@ -5537,7 +5726,12 @@ function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepToday, 
     const caps = [];
     if (localAllocOn) caps.push(`local ${localAllocPct}%`);
     if (cloudAllocOn && isCloudReady()) caps.push(`cloud ${cloudAllocPct}%`);
-    sum.textContent = `Every ${intervalHours}h • ${ret}` + (caps.length ? ` • cap: ${caps.join(', ')}` : '');
+    const cats = [];
+    if (incMgr) cats.push('Mgr');
+    if (incGame) cats.push('Game');
+    if (incSave) cats.push('Save');
+    const catTxt = cats.length > 0 && cats.length < 3 ? ` • [${cats.join('/')}]` : '';
+    sum.textContent = `Every ${intervalHours}h • ${ret}` + (caps.length ? ` • cap: ${caps.join(', ')}` : '') + catTxt;
   }
 }
 
@@ -5919,6 +6113,16 @@ async function loadBackupSchedule() {
   if (cap) cap.value = cPct;
   if (car) car.value = cPct;
 
+  const incMgr = s.includeManagerConfig !== false;
+  const incGame = s.includeGameConfig !== false;
+  const incSave = s.includeGameSave !== false;
+  const smChk = document.getElementById('schedIncMgr');
+  const sgChk = document.getElementById('schedIncGame');
+  const ssChk = document.getElementById('schedIncSave');
+  if (smChk) smChk.checked = incMgr;
+  if (sgChk) sgChk.checked = incGame;
+  if (ssChk) ssChk.checked = incSave;
+
   onSchedRetentionUiChange();
   onSchedCloudSyncUiChange();
   onStorageAllocUiChange();
@@ -5928,7 +6132,7 @@ async function loadBackupSchedule() {
   badge.innerHTML = `<span class="dot"></span>${enabled && t.exists ? 'ENABLED' : (enabled ? 'ON' : 'OFF')}`;
   document.getElementById('schedNextRun').textContent = (enabled && t.nextRunTime) ? t.nextRunTime : '—';
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
-  updateSchedSummary(enabled, interval, pol, todayCnt, perDay, days, perWeek, weeks, cnt, lOn, lPct, cOn, cPct);
+  updateSchedSummary(enabled, interval, pol, todayCnt, perDay, days, perWeek, weeks, cnt, lOn, lPct, cOn, cPct, incMgr, incGame, incSave);
 }
 
 async function saveBackupSchedule() {
@@ -5937,6 +6141,12 @@ async function saveBackupSchedule() {
   let backupMode = 'local';
   if (isCloudReady() && cs && cs.checked) {
     backupMode = (dl && dl.checked) ? 'cloud' : 'both';
+  }
+  const incMgr = !!(document.getElementById('schedIncMgr') || {}).checked;
+  const incGame = !!(document.getElementById('schedIncGame') || {}).checked;
+  const incSave = !!(document.getElementById('schedIncSave') || {}).checked;
+  if (!incMgr && !incGame && !incSave) {
+    return toast('Select at least one backup category (Manager Config, Game Config, or Game Save File).', 'warn');
   }
   const rawKeepToday = parseInt((document.getElementById('schedKeepToday') || {}).value, 10);
   const rawKeepPerDay = parseInt((document.getElementById('schedKeepPerDay') || {}).value, 10);
@@ -5959,6 +6169,9 @@ async function saveBackupSchedule() {
     cloudAllocEnabled: !!(document.getElementById('cloudAllocEnabled') || {}).checked,
     cloudAllocPercent: parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 80,
     cloudQuotaGB: Math.max(0, parseFloat((document.getElementById('schedCloudQuotaGB') || {}).value) || 0),
+    includeManagerConfig: incMgr,
+    includeGameConfig: incGame,
+    includeGameSave: incSave,
     backupMode
   };
   const { data } = await api('/api/backups/schedule', 'POST', payload);
@@ -6315,9 +6528,17 @@ function renderUnifiedBackups(list, cc) {
       }
       if (b.local) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackup('${escAttr(b.name)}')">Del L</button>`);
       if (b.cloud && canCloud) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteCloudBackup('${escAttr(b.name)}')">Del C</button>`);
+      const catPills = (() => {
+        if (!b.includes) return '';
+        const cp = [];
+        if (b.includes.managerConfig) cp.push('<span class="bkp-cat-pill bkp-cat-mgr" title="Manager Config (incl. Mod Profiles)">Mgr</span>');
+        if (b.includes.gameConfig) cp.push('<span class="bkp-cat-pill bkp-cat-game" title="Game Config (INIs, config.bat, player lists)">Game</span>');
+        if (b.includes.gameSave) cp.push('<span class="bkp-cat-pill bkp-cat-save" title="Game Save File (SavedArks)">Save</span>');
+        return cp.length ? `<span class="bkp-cat-pills">${cp.join('')}</span>` : '';
+      })();
       rows.push(`<tr class="${checked ? 'bkp-row-selected' : ''}">
         <td><input type="checkbox" class="bkp-chk" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); onBackupRowCheck('${escAttr(b.name)}', this.checked, event)"></td>
-        <td class="mono" style="font-size:12px;">${escHtml(b.name)}</td>
+        <td class="mono" style="font-size:12px;">${escHtml(b.name)}${catPills}</td>
         <td>${pill}</td>
         <td>${b.sizeMB} MB</td>
         <td class="muted" style="font-size:12px;">${escHtml(b.created || '—')}</td>
@@ -6358,13 +6579,113 @@ async function downloadCloudBackup(name) {
   toast(data.ok ? data.message : (data.error || 'Download failed.'), data.ok ? 'ok' : 'err');
   loadUnifiedBackups();
 }
+let activeRestoreModalCb = null;
+
+function openBackupRestoreModal({ title, sourceLabel, inspectData, confirmLabel, onConfirm }) {
+  const modal = document.getElementById('bkpRestoreModal');
+  if (!modal) return;
+  const inc = (inspectData && inspectData.includes) || {};
+  document.getElementById('rmTitle').textContent = title || 'Restore Backup';
+  document.getElementById('rmSourceLabel').textContent = sourceLabel || '—';
+  document.getElementById('rmTargetProfile').textContent = activeProfileIdState || 'current profile';
+  const dBadge = document.getElementById('rmDetectBadge');
+  if (dBadge) {
+    dBadge.textContent = inspectData && inspectData.hasManifest ? 'Manifest v2' : 'Auto-detected';
+    dBadge.className = 'bkp-cat-pill ' + (inspectData && inspectData.hasManifest ? 'bkp-cat-save' : 'bkp-cat-game');
+  }
+  const mpNote = document.getElementById('rmModProfNote');
+  if (mpNote) {
+    const cnt = parseInt((inspectData && inspectData.modProfileCount) || 0, 10);
+    mpNote.textContent = cnt > 0
+      ? `Includes ${cnt} custom Mod Profile${cnt === 1 ? '' : 's'} (merged with your existing profiles).`
+      : 'Includes global Mod Profiles (merged with your existing profiles if present).';
+  }
+  const rows = [
+    { key: 'managerConfig', chk: 'rmIncMgr', opt: 'rmOptMgr', tag: 'rmTagMgr' },
+    { key: 'gameConfig', chk: 'rmIncGame', opt: 'rmOptGame', tag: 'rmTagGame' },
+    { key: 'gameSave', chk: 'rmIncSave', opt: 'rmOptSave', tag: 'rmTagSave' }
+  ];
+  rows.forEach(r => {
+    const found = !!inc[r.key];
+    const chk = document.getElementById(r.chk);
+    const opt = document.getElementById(r.opt);
+    const tag = document.getElementById(r.tag);
+    if (chk) { chk.disabled = !found; chk.checked = found; }
+    if (opt) opt.classList.toggle('disabled', !found);
+    if (tag) {
+      tag.textContent = found ? 'Detected' : 'Not included in this archive';
+      tag.className = 'opt-tag ' + (found ? 'found' : 'missing');
+    }
+  });
+  const btn = document.getElementById('rmConfirmBtn');
+  if (btn) btn.textContent = confirmLabel || 'Restore Selected';
+  activeRestoreModalCb = onConfirm || null;
+  syncRestoreModalConfirmState();
+  modal.classList.add('open');
+}
+
+function closeBackupRestoreModal() {
+  const modal = document.getElementById('bkpRestoreModal');
+  if (modal) modal.classList.remove('open');
+  activeRestoreModalCb = null;
+}
+
+function syncRestoreModalConfirmState() {
+  const btn = document.getElementById('rmConfirmBtn');
+  if (!btn) return;
+  const any = ['rmIncMgr', 'rmIncGame', 'rmIncSave'].some(id => {
+    const el = document.getElementById(id);
+    return el && !el.disabled && el.checked;
+  });
+  btn.disabled = !any;
+}
+
+async function confirmBackupRestoreModal() {
+  const cb = activeRestoreModalCb;
+  const sel = {
+    includeManagerConfig: !!(document.getElementById('rmIncMgr') && !document.getElementById('rmIncMgr').disabled && document.getElementById('rmIncMgr').checked),
+    includeGameConfig: !!(document.getElementById('rmIncGame') && !document.getElementById('rmIncGame').disabled && document.getElementById('rmIncGame').checked),
+    includeGameSave: !!(document.getElementById('rmIncSave') && !document.getElementById('rmIncSave').disabled && document.getElementById('rmIncSave').checked)
+  };
+  if (!sel.includeManagerConfig && !sel.includeGameConfig && !sel.includeGameSave) return;
+  closeBackupRestoreModal();
+  if (typeof cb === 'function') await cb(sel);
+}
+
 async function restoreCloudBackup(name) {
-  if (!confirm(`Download and restore world save from cloud backup ${name}?\n\nA safety backup will be created first. Stop this profile's server first.`)) return;
-  const restoreConfigs = confirm('Also restore configs, INIs, launch options & manager settings from this backup?');
-  toast('Downloading cloud backup and restoring...', 'warn');
-  const { data } = await api('/api/cloud/backups/restore', 'POST', { profileId: activeProfileIdState, name, restoreConfigs });
-  toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
-  loadUnifiedBackups(); loadSaveHistory();
+  showTransferLoading('Inspecting Cloud Backup...', `Downloading & scanning ${name}...`);
+  let inspectData = null;
+  try {
+    const { data } = await api('/api/backups/inspect', 'POST', { source: 'cloud', profileId: activeProfileIdState, name });
+    inspectData = data;
+  } finally { hideTransferLoading(); }
+  if (!inspectData || !inspectData.ok) {
+    return toast((inspectData && inspectData.error) || 'Failed to inspect cloud backup.', 'err');
+  }
+  openBackupRestoreModal({
+    title: 'Restore Cloud Backup',
+    sourceLabel: name,
+    inspectData,
+    confirmLabel: 'Restore Selected',
+    onConfirm: async (sel) => {
+      showTransferLoading('Restoring Cloud Backup...', `Applying selected items from ${name}...`);
+      try {
+        const { data } = await api('/api/cloud/backups/restore', 'POST', {
+          profileId: activeProfileIdState,
+          name,
+          includeManagerConfig: sel.includeManagerConfig,
+          includeGameConfig: sel.includeGameConfig,
+          includeGameSave: sel.includeGameSave
+        });
+        toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
+        if (data.ok) {
+          await refreshStatus();
+          loadUnifiedBackups(); loadSaveHistory();
+          if (typeof loadMods === 'function') loadMods();
+        }
+      } finally { hideTransferLoading(); }
+    }
+  });
 }
 async function deleteCloudBackup(name) {
   if (!confirm('Delete cloud backup ' + name + '?')) return;
@@ -6432,15 +6753,42 @@ async function createBackup(btn = null) {
 }
 async function deleteBackup(name) { if (!confirm('Delete backup ' + name + '?')) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
 async function restoreBackup(kind, name) {
-  const msg = kind === 'zip'
-    ? `Restore world save from ${name}?\n\nA safety backup of your current world will be created automatically first. Server must be stopped.`
-    : `Roll back active world save to ${name}?\n\nA safety backup of your current world will be created automatically first. Server must be stopped.`;
-  if (!confirm(msg)) return;
-  const restoreConfigs = kind === 'zip' ? confirm('Also restore server INI configs from this backup? (Cancel = keep current INIs)') : false;
-  toast('Creating safety backup and restoring...', 'warn');
-  const { data } = await api('/api/backups/restore', 'POST', { kind, name, restoreConfigs });
-  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
-  loadBackups(); loadSaveHistory();
+  if (kind !== 'zip') {
+    if (!confirm(`Roll back active world save to ${name}?\n\nA safety backup of your current world will be created automatically first. Server must be stopped.`)) return;
+    toast('Creating safety backup and rolling back...', 'warn');
+    const { data } = await api('/api/backups/restore', 'POST', { kind, name, restoreConfigs: false });
+    toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+    loadUnifiedBackups(); loadSaveHistory();
+    return;
+  }
+  const { data: inspectData } = await api('/api/backups/inspect', 'POST', { source: 'local', profileId: activeProfileIdState, name });
+  if (!inspectData || !inspectData.ok) {
+    return toast((inspectData && inspectData.error) || 'Failed to inspect backup archive.', 'err');
+  }
+  openBackupRestoreModal({
+    title: 'Restore Local Backup',
+    sourceLabel: name,
+    inspectData,
+    confirmLabel: 'Restore Selected',
+    onConfirm: async (sel) => {
+      showTransferLoading('Restoring Backup...', `Creating safety backup and applying selected items from ${name}...`);
+      try {
+        const { data } = await api('/api/backups/restore', 'POST', {
+          kind: 'zip',
+          name,
+          includeManagerConfig: sel.includeManagerConfig,
+          includeGameConfig: sel.includeGameConfig,
+          includeGameSave: sel.includeGameSave
+        });
+        toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
+        if (data.ok) {
+          await refreshStatus();
+          loadUnifiedBackups(); loadSaveHistory();
+          if (typeof loadMods === 'function') loadMods();
+        }
+      } finally { hideTransferLoading(); }
+    }
+  });
 }
 async function loadChat() {
   try {

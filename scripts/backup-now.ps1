@@ -10,7 +10,10 @@ param(
     [int]$KeepCount = 12,
     [switch]$LocalAllocEnabled,
     [int]$LocalAllocPercent = 10,
-    [switch]$NoRconSave
+    [switch]$NoRconSave,
+    [bool]$IncludeManagerConfig = $true,
+    [bool]$IncludeGameConfig = $true,
+    [bool]$IncludeGameSave = $true
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +87,21 @@ if (Test-Path -LiteralPath $p.BackupSettings) {
             $lap = [int]$bsObj.localAllocPercent
             if ($lap -ge 1 -and $lap -le 90) { $LocalAllocPercent = $lap }
         }
+        if (-not $PSBoundParameters.ContainsKey("IncludeManagerConfig") -and $null -ne $bsObj.PSObject.Properties["includeManagerConfig"]) {
+            $IncludeManagerConfig = [bool]$bsObj.includeManagerConfig
+        }
+        if (-not $PSBoundParameters.ContainsKey("IncludeGameConfig") -and $null -ne $bsObj.PSObject.Properties["includeGameConfig"]) {
+            $IncludeGameConfig = [bool]$bsObj.includeGameConfig
+        }
+        if (-not $PSBoundParameters.ContainsKey("IncludeGameSave") -and $null -ne $bsObj.PSObject.Properties["includeGameSave"]) {
+            $IncludeGameSave = [bool]$bsObj.includeGameSave
+        }
     } catch { }
+}
+if (-not ($IncludeManagerConfig -or $IncludeGameConfig -or $IncludeGameSave)) {
+    $IncludeManagerConfig = $true
+    $IncludeGameConfig = $true
+    $IncludeGameSave = $true
 }
 
 function Write-BackupLog {
@@ -217,7 +234,7 @@ $rconNote = ""
 $rconReadyForPost = $false
 $rconPortVal = 0
 $rconPassVal = ""
-if ($serverProc -and -not $NoRconSave -and (Test-Path -LiteralPath $ConfigBat)) {
+if ($serverProc -and $IncludeGameSave -and -not $NoRconSave -and (Test-Path -LiteralPath $ConfigBat)) {
     try {
         $cfgMap = Read-ProfileConfigBatMap -ConfigBatPath $ConfigBat
         if ($cfgMap["ENABLE_RCON"] -ieq "true" -and $cfgMap["RCON_PORT"] -match '^\d+$') {
@@ -263,29 +280,7 @@ $zipPath  = Join-Path $BackupDir $zipName
 $stageDir = Join-Path $BackupDir "_stage_$stamp"
 
 try {
-    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-    if (Test-Path -LiteralPath $ConfigDir) { Copy-Item -Path $ConfigDir -Destination (Join-Path $stageDir "WindowsServerConfig") -Recurse -Force }
-    if (Test-Path -LiteralPath $SavesDir) { Copy-Item -Path $SavesDir -Destination (Join-Path $stageDir "SavedArks") -Recurse -Force }
-    foreach ($pair in @(
-        @{ Src = $p.ConfigBat; Dst = "config.bat" },
-        @{ Src = $p.LaunchJson; Dst = "launch-options.json" },
-        @{ Src = $p.ProfileJson; Dst = "profile.json" },
-        @{ Src = $p.BackupSettings; Dst = "backup-settings.json" },
-        @{ Src = $p.AutoSettings; Dst = "automation-settings.json" },
-        @{ Src = $p.PortalSync; Dst = "portal-sync.json" }
-    )) {
-        if (Test-Path -LiteralPath $pair.Src) { Copy-Item -LiteralPath $pair.Src -Destination (Join-Path $stageDir $pair.Dst) -Force }
-    }
-    $listsDir = Join-Path $stageDir "PlayerLists"
-    New-Item -ItemType Directory -Force -Path $listsDir | Out-Null
-    foreach ($lf in @(
-        @{ Src = $p.BanListSaved; Dst = "Saved_BanList.txt" },
-        @{ Src = $p.BanListBin; Dst = "Bin_BanList.txt" },
-        @{ Src = $p.WhitelistPath; Dst = "PlayersExclusiveJoinList.txt" },
-        @{ Src = $p.AdminListPath; Dst = "AllowedCheaterAccountIDs.txt" }
-    )) {
-        if (Test-Path -LiteralPath $lf.Src) { Copy-Item -LiteralPath $lf.Src -Destination (Join-Path $listsDir $lf.Dst) -Force }
-    }
+    $null = Copy-ProfileBackupStage -RootDir $RootDir -ProfileId $p.ProfileId -StageDir $stageDir -IncludeManagerConfig $IncludeManagerConfig -IncludeGameConfig $IncludeGameConfig -IncludeGameSave $IncludeGameSave
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
