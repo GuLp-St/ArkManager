@@ -52,6 +52,8 @@
   .drawer-nav button { all: unset; cursor: pointer; padding: 10px 12px; border-radius: 9px; color: var(--muted); font-weight: 500; font-size: 14px; display: flex; align-items: center; justify-content: space-between; border: 1px solid transparent; }
   .drawer-nav button:hover { background: var(--card); color: var(--text); }
   .drawer-nav button.active { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.28); color: var(--accent); font-weight: 600; }
+  .drawer-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .drawer-footer button { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
   .main { margin: 0 auto; padding: 20px 24px 54px; max-width: 1260px; }
   .page { display: none; }
   .page.active { display: block; }
@@ -211,14 +213,8 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div class="brand-icon" style="width:28px;height:28px;"><img src="/icon.png" alt="ArkManager"></div>
-          <select id="raProfileSelect" class="input" onchange="onRemoteProfileChange(this.value)" style="min-width:96px; max-width:190px; padding:5px 8px; font-size:12.5px; text-overflow:ellipsis;"></select>
+          <select id="raProfileSelect" class="input" onchange="onRemoteProfileChange(this.value)" style="min-width:96px; max-width:220px; padding:5px 8px; font-size:12.5px; text-overflow:ellipsis;"></select>
           <span id="raHostBadge" class="badge offline" style="padding:2px 7px; font-size:10px; flex-shrink:0;"><span class="dot" style="width:6px;height:6px;"></span>...</span>
-        </div>
-        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-          <button type="button" class="btn btn-sm icon-btn" onclick="exitRemoteAdminToPortal()" title="Home" aria-label="Home">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
-          </button>
-          <button type="button" class="btn btn-sm ra-btn-red" onclick="confirmSignOutRemoteAdmin()" style="padding:5px 9px;">Sign Out</button>
         </div>
       </div>
     </header>
@@ -238,6 +234,13 @@
         <button data-ratab="updates" onclick="switchRemoteAdminTab('updates')">Updates &amp; Mods</button>
         <button data-ratab="settings" onclick="switchRemoteAdminTab('settings')">Settings</button>
         <button data-ratab="logs" onclick="switchRemoteAdminTab('logs')">Logs</button>
+      </div>
+      <div class="drawer-footer">
+        <button type="button" class="btn" onclick="exitRemoteAdminToPortal()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="btn ra-btn-red" onclick="confirmSignOutRemoteAdmin()">Sign Out</button>
       </div>
     </aside>
     <div class="ra-wrap">
@@ -301,15 +304,12 @@
           <div class="brand-icon"><img src="/icon.png" alt="ARK Player Portal"></div>
           <div class="brand-text" style="min-width:0;">
             <div style="display:flex; align-items:center; gap:7px; flex-wrap:nowrap;">
-              <h1 id="sideServerName" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px;">MyWorld</h1>
+              <h1 id="sideServerName" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:210px;">MyWorld</h1>
               <span id="sideBadge" class="badge offline" style="padding:2px 8px; font-size:10px; flex-shrink:0;"><span class="dot" style="width:6px;height:6px;"></span>OFFLINE</span>
             </div>
             <span id="sideMapName">Caballus_P</span>
           </div>
         </div>
-        <button type="button" class="btn btn-sm icon-btn" onclick="switchToDirectory()" title="Home" aria-label="Home">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
-        </button>
       </div>
     </header>
     <div class="drawer-backdrop" id="portalDrawerBackdrop" onclick="closePortalDrawer()"></div>
@@ -328,6 +328,12 @@
         <button data-tab="dododex">Dododex Calculator</button>
         <button data-tab="codex">Resource Codex</button>
       </nav>
+      <div class="drawer-footer">
+        <button type="button" class="btn" onclick="switchToDirectory()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>Home</span>
+        </button>
+      </div>
     </aside>
 
     <main class="main">
@@ -746,7 +752,7 @@ function enterPortal(srv) {
   activeServer = srv;
   sessionStorage.setItem('ark_active_server', srv.serverId);
   document.getElementById('landingView').style.display = 'none';
-  document.getElementById('portalShell').style.display = 'flex';
+  document.getElementById('portalShell').style.display = 'block';
   populatePortal();
   initHeatmapCanvas();
   populateDodoSelect();
