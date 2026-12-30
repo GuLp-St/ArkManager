@@ -1580,6 +1580,8 @@
             <span class="muted mono" style="font-size:11.5px;" id="backupsTotalSummary">0 backups</span>
           </div>
 
+          <div id="bkpActiveRestoreBanner" class="bkp-active-banner" style="display:none;"></div>
+
           <div class="bkp-toolbar">
             <div class="bkp-tabs" id="bkpTimeTabs">
               <button type="button" class="active" data-btab="all" onclick="setBackupTimeTab('all')">All <span class="bkp-tab-cnt" id="btabCntAll">0</span></button>
@@ -5978,6 +5980,7 @@ function copyLaunchPreview() {
 let cloudConfigState = {};
 let cloudProfilesCache = [];
 let unifiedBackupsCache = [];
+let activeBackupState = null;
 
 function onCloudProviderChange() {
   const pid = document.getElementById('clProvider').value;
@@ -6918,6 +6921,7 @@ async function loadUnifiedBackups() {
     const { data } = await api(`/api/cloud/backups?profileId=${encodeURIComponent(activeProfileIdState)}`);
     if (data.ok) {
       unifiedBackupsCache = asArr(data.backups);
+      activeBackupState = data.activeBackup || null;
       const validNames = new Set(unifiedBackupsCache.map(b => b.name));
       selectedBackupNames.forEach(n => { if (!validNames.has(n)) selectedBackupNames.delete(n); });
       renderUnifiedBackups(unifiedBackupsCache, cc);
@@ -6927,7 +6931,8 @@ async function loadUnifiedBackups() {
   document.getElementById('backupsContextLabel').textContent = `Profile '${activeProfileIdState || 'default'}' • Local`;
   const { data } = await api('/api/backups');
   if (!data.ok) return;
-  unifiedBackupsCache = asArr(data.backups).map(b => ({ name: b.name, sizeBytes: b.sizeBytes || 0, sizeMB: b.sizeMB, created: b.created, local: true, cloud: false }));
+  activeBackupState = data.activeBackup || null;
+  unifiedBackupsCache = asArr(data.backups).map(b => ({ name: b.name, sizeBytes: b.sizeBytes || 0, sizeMB: b.sizeMB, created: b.created, local: true, cloud: false, includes: b.includes || null, hasManifest: !!b.hasManifest, modProfileCount: b.modProfileCount || 0 }));
   const validNames = new Set(unifiedBackupsCache.map(b => b.name));
   selectedBackupNames.forEach(n => { if (!validNames.has(n)) selectedBackupNames.delete(n); });
   renderUnifiedBackups(unifiedBackupsCache, cc);
@@ -6937,6 +6942,23 @@ function renderUnifiedBackups(list, cc) {
   const tbody = document.getElementById('backupsTableBody');
   const allList = asArr(list);
   const now = new Date();
+
+  const abBanner = document.getElementById('bkpActiveRestoreBanner');
+  if (abBanner) {
+    if (activeBackupState && activeBackupState.name) {
+      const ab = activeBackupState;
+      const isMod = !!ab.modifiedSinceRestore;
+      const pillHtml = isMod
+        ? '<span class="pill-active-bkp base" style="margin-left:0;">Restored Base (new saves since)</span>'
+        : '<span class="pill-active-bkp" style="margin-left:0;">Currently Active</span>';
+      const worldTxt = ab.liveWorldFile ? ` • Live world: <span class="mono">${escHtml(ab.liveWorldFile)}</span> (${ab.liveWorldSizeMB} MB)` : '';
+      const whenTxt = ab.restoredAt ? (() => { try { return new Date(ab.restoredAt).toLocaleString(); } catch { return ab.restoredAt; } })() : '';
+      abBanner.style.display = 'flex';
+      abBanner.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${pillHtml}<span>Last restored: <strong class="mono">${escHtml(ab.name)}</strong>${worldTxt}</span></div><span class="muted" style="font-size:11.5px;">${whenTxt ? 'Restored ' + escHtml(whenTxt) : ''}</span>`;
+    } else {
+      abBanner.style.display = 'none';
+    }
+  }
 
   let localBytes = 0, cloudBytes = 0;
   const counts = { all: allList.length, today: 0, week: 0, month: 0, older: 0 };
@@ -7056,9 +7078,18 @@ function renderUnifiedBackups(list, cc) {
         if (b.includes.gameSave) cp.push('<span class="bkp-cat-pill bkp-cat-save" title="Game Save File (SavedArks)">Save</span>');
         return cp.length ? `<span class="bkp-cat-pills">${cp.join('')}</span>` : '';
       })();
-      rows.push(`<tr class="${checked ? 'bkp-row-selected' : ''}">
+      const isActiveBkp = !!(activeBackupState && activeBackupState.name === b.name);
+      const activePill = isActiveBkp
+        ? (activeBackupState.modifiedSinceRestore
+            ? '<span class="pill-active-bkp base" title="This backup was restored earlier; newer world saves have been written since.">Last Restored</span>'
+            : '<span class="pill-active-bkp" title="Your live world save currently matches this restored backup.">Currently Active</span>')
+        : '';
+      const rowClasses = [];
+      if (checked) rowClasses.push('bkp-row-selected');
+      if (isActiveBkp) rowClasses.push('bkp-row-active');
+      rows.push(`<tr class="${rowClasses.join(' ')}">
         <td><input type="checkbox" class="bkp-chk" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); onBackupRowCheck('${escAttr(b.name)}', this.checked, event)"></td>
-        <td class="mono" style="font-size:12px;">${escHtml(b.name)}${catPills}</td>
+        <td class="mono" style="font-size:12px;">${escHtml(b.name)}${activePill}${catPills}</td>
         <td>${pill}</td>
         <td>${b.sizeMB} MB</td>
         <td class="muted" style="font-size:12px;">${escHtml(b.created || '—')}</td>
@@ -7231,8 +7262,10 @@ async function loadSaveHistory() {
     const { data } = await api('/api/saves/history');
     if (!data.ok) return;
     const aw = data.activeWorld;
+    const ab = data.activeBackup;
     document.getElementById('shActiveWorld').textContent = aw ? `${aw.name} (${aw.sizeMB} MB)` : 'No save yet';
-    document.getElementById('shActiveWorldSub').textContent = aw ? `Updated ${aw.updatedAt}` : 'Start server to generate save';
+    const baseSub = aw ? `Updated ${aw.updatedAt}` : 'Start server to generate save';
+    document.getElementById('shActiveWorldSub').textContent = (ab && ab.name) ? `${baseSub} • Restored from ${ab.name}` : baseSub;
     document.getElementById('shProfiles').textContent = `${data.profilesCount || 0} Player Profiles`;
     document.getElementById('shTribes').textContent = `${data.tribesCount || 0} Tribes`;
     document.getElementById('shZips').textContent = `${data.zipCount || 0} Zip Backup${data.zipCount === 1 ? '' : 's'}`;

@@ -1573,6 +1573,7 @@ function Get-SaveHistory {
     return @{
         ok            = $true
         activeWorld   = $activeWorld
+        activeBackup  = (Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId)
         profilesCount = $profilesCount
         tribesCount   = $tribesCount
         zipCount      = $zipCount
@@ -5838,7 +5839,7 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
         # --- Backups ---
         if ($method -eq "GET" -and $path -eq "/api/backups") {
             if (-not (Test-Path $BackupDir)) {
-                Send-Json -Response $res -Data @{ ok = $true; folder = $BackupDir; backups = @() }
+                Send-Json -Response $res -Data @{ ok = $true; folder = $BackupDir; backups = @(); activeBackup = (Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId) }
                 continue
             }
             $list = [System.Collections.Generic.List[object]]::new()
@@ -5854,7 +5855,7 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                     modProfileCount = [int]$man.modProfileCount
                 })
             }
-            Send-Json -Response $res -Data @{ ok = $true; folder = $BackupDir; backups = @($list) }
+            Send-Json -Response $res -Data @{ ok = $true; folder = $BackupDir; backups = @($list); activeBackup = (Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId) }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/backups/inspect") {
@@ -6208,16 +6209,27 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                         -AutoResolvePorts $false `
                         -PreserveProfileId $true
                     $parts = [System.Collections.Generic.List[string]]::new()
+                    $restoredCats = [System.Collections.Generic.List[string]]::new()
                     if ($rRes.restoredManagerConfig) {
                         $mLbl = "Manager Config"
                         if ($rRes.mergedModProfiles -gt 0) { $mLbl += " (+$($rRes.mergedModProfiles) mod profile$(if ($rRes.mergedModProfiles -eq 1) { '' } else { 's' }) merged)" }
                         $parts.Add($mLbl)
+                        $restoredCats.Add("managerConfig")
                     }
-                    if ($rRes.restoredGameConfig) { $parts.Add("Game Config") }
-                    if ($rRes.restoredGameSave) { $parts.Add("Game Save File") }
+                    if ($rRes.restoredGameConfig) { $parts.Add("Game Config"); $restoredCats.Add("gameConfig") }
+                    if ($rRes.restoredGameSave) { $parts.Add("Game Save File"); $restoredCats.Add("gameSave") }
+                    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta @{
+                        lastRestoredBackup = @{
+                            name       = $name
+                            source     = "local"
+                            restoredAt = (Get-Date).ToString("o")
+                            categories = @($restoredCats)
+                        }
+                    })
+                    $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId
                     $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
                     Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary; safety: $safety)"
-                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety" }
+                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety" }
                 }
                 finally {
                     if (Test-Path $extDir) { Remove-Item -Path $extDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -6233,8 +6245,17 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                 $mapName = if ([string]::IsNullOrWhiteSpace($cfg["MAP_NAME"])) { "Caballus_P" } else { $cfg["MAP_NAME"].Trim() }
                 $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
                 Copy-Item -Path $snapPath -Destination (Join-Path $SavesDir ($mapName + ".ark")) -Force
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta @{
+                    lastRestoredBackup = @{
+                        name       = $name
+                        source     = "snapshot"
+                        restoredAt = (Get-Date).ToString("o")
+                        categories = @("gameSave")
+                    }
+                })
+                $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId
                 Write-MgrLog -Category "backups" -Level "ok" -Action "Snapshot Rollback" -Detail "Rolled back $mapName.ark from $name (safety: $safety)"
-                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Rolled back $mapName.ark from $name! Safety copy saved as $safety" }
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; message = "Rolled back $mapName.ark from $name! Safety copy saved as $safety" }
             }
             continue
         }
@@ -6783,7 +6804,7 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                 }
             }
             $sorted = @($merged | Sort-Object { $_.created } -Descending)
-            Send-Json -Response $res -Data @{ ok = $true; profileId = $profId; backups = $sorted }
+            Send-Json -Response $res -Data @{ ok = $true; profileId = $profId; backups = $sorted; activeBackup = (Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $profId) }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/cloud/backups/upload") {
@@ -6908,16 +6929,27 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                     -AutoResolvePorts $false `
                     -PreserveProfileId $true
                 $parts = [System.Collections.Generic.List[string]]::new()
+                $restoredCats = [System.Collections.Generic.List[string]]::new()
                 if ($rRes.restoredManagerConfig) {
                     $mLbl = "Manager Config"
                     if ($rRes.mergedModProfiles -gt 0) { $mLbl += " (+$($rRes.mergedModProfiles) mod profile$(if ($rRes.mergedModProfiles -eq 1) { '' } else { 's' }) merged)" }
                     $parts.Add($mLbl)
+                    $restoredCats.Add("managerConfig")
                 }
-                if ($rRes.restoredGameConfig) { $parts.Add("Game Config") }
-                if ($rRes.restoredGameSave) { $parts.Add("Game Save File") }
+                if ($rRes.restoredGameConfig) { $parts.Add("Game Config"); $restoredCats.Add("gameConfig") }
+                if ($rRes.restoredGameSave) { $parts.Add("Game Save File"); $restoredCats.Add("gameSave") }
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{
+                    lastRestoredBackup = @{
+                        name       = $name
+                        source     = "cloud"
+                        restoredAt = (Get-Date).ToString("o")
+                        categories = @($restoredCats)
+                    }
+                })
+                $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $profId
                 $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
                 Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary; safety: $safety)"
-                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety" }
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety" }
             }
             finally {
                 if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }

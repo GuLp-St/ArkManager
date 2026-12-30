@@ -510,6 +510,7 @@ function Read-ProfileMeta {
         vpnProvider          = "auto"
         customHost           = ""
         disabledMods         = @()
+        lastRestoredBackup   = $null
     }
     if (-not (Test-Path $p.ProfileJson)) { return $defaults }
     try {
@@ -589,8 +590,77 @@ function Read-ProfileMeta {
             }
             $defaults.disabledMods = @($dmList)
         }
+        if ($null -ne $obj.PSObject.Properties["lastRestoredBackup"] -and $null -ne $obj.lastRestoredBackup) {
+            $lrb = $obj.lastRestoredBackup
+            $lrbName = if ($null -ne $lrb.PSObject.Properties["name"]) { ([string]$lrb.name).Trim() } else { "" }
+            if (-not [string]::IsNullOrWhiteSpace($lrbName)) {
+                $lrbCats = @()
+                if ($null -ne $lrb.PSObject.Properties["categories"] -and $null -ne $lrb.categories) {
+                    $lrbCats = @(@($lrb.categories) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+                }
+                $defaults.lastRestoredBackup = @{
+                    name       = $lrbName
+                    source     = if ($null -ne $lrb.PSObject.Properties["source"] -and $lrb.source) { ([string]$lrb.source).Trim() } else { "local" }
+                    restoredAt = if ($null -ne $lrb.PSObject.Properties["restoredAt"] -and $lrb.restoredAt) { ([string]$lrb.restoredAt).Trim() } else { "" }
+                    categories = $lrbCats
+                }
+            }
+        }
     } catch { }
     return $defaults
+}
+
+function Get-ActiveRestoredBackupInfo {
+    param([string]$RootDir, [string]$ProfileId)
+    $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId
+    $lrb = $meta.lastRestoredBackup
+    if ($null -eq $lrb -or [string]::IsNullOrWhiteSpace([string]$lrb.name)) { return $null }
+
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $liveWorldFile = ""
+    $liveWorldSizeMB = 0.0
+    $liveWorldModifiedAt = ""
+    $modifiedSinceRestore = $false
+
+    if (Test-Path -LiteralPath $p.SavesDir) {
+        $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+        $mapName = if ($cfg["MAP_NAME"]) { $cfg["MAP_NAME"].Trim() } else { "" }
+        $arkFile = $null
+        if ($mapName) {
+            $candidate = Join-Path $p.SavesDir ($mapName + ".ark")
+            if (Test-Path -LiteralPath $candidate) { $arkFile = Get-Item -LiteralPath $candidate -ErrorAction SilentlyContinue }
+        }
+        if ($null -eq $arkFile) {
+            $arkFile = Get-ChildItem -LiteralPath $p.SavesDir -Filter "*.ark" -File -ErrorAction SilentlyContinue |
+                Where-Object { -not (Test-IsRedundantArkSnapshotFile -FileName $_.Name) } |
+                Sort-Object Length -Descending |
+                Select-Object -First 1
+        }
+        if ($null -ne $arkFile) {
+            $liveWorldFile = $arkFile.Name
+            $liveWorldSizeMB = [math]::Round($arkFile.Length / 1MB, 2)
+            $liveWorldModifiedAt = $arkFile.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+            if (-not [string]::IsNullOrWhiteSpace([string]$lrb.restoredAt)) {
+                try {
+                    $restoredUtc = [DateTimeOffset]::Parse([string]$lrb.restoredAt, [System.Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+                    if ($arkFile.LastWriteTimeUtc -gt $restoredUtc.AddSeconds(10)) {
+                        $modifiedSinceRestore = $true
+                    }
+                } catch { }
+            }
+        }
+    }
+
+    return @{
+        name                 = [string]$lrb.name
+        source               = if ($lrb.source) { [string]$lrb.source } else { "local" }
+        restoredAt           = [string]$lrb.restoredAt
+        categories           = @($lrb.categories)
+        liveWorldFile        = $liveWorldFile
+        liveWorldSizeMB      = $liveWorldSizeMB
+        liveWorldModifiedAt  = $liveWorldModifiedAt
+        modifiedSinceRestore = $modifiedSinceRestore
+    }
 }
 
 function Write-ProfileMeta {
@@ -2019,7 +2089,18 @@ function Import-LocalProfileZip {
             $restoredCats.Add("managerConfig")
         }
         if ($restoreRes.restoredGameConfig) { $parts.Add("Game Config"); $restoredCats.Add("gameConfig") }
-        if ($restoreRes.restoredGameSave) { $parts.Add("Game Save File"); $restoredCats.Add("gameSave") }
+        if ($restoreRes.restoredGameSave) {
+            $parts.Add("Game Save File")
+            $restoredCats.Add("gameSave")
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{
+                lastRestoredBackup = @{
+                    name       = [System.IO.Path]::GetFileName($ZipPath)
+                    source     = "import"
+                    restoredAt = (Get-Date).ToString("o")
+                    categories = @($restoredCats)
+                }
+            })
+        }
         $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
         $safetyNote = if ($safetyBackup) { " Safety copy: $safetyBackup." } else { "" }
         return @{

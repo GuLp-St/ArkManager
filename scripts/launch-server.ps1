@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ProfileId = "",
     [switch]$DryRun,
     [switch]$SkipModUpdates
@@ -528,41 +528,71 @@ if ($allModsList.Count -gt 0) {
                     }
                 }
 
-                # Pass 1: Fast batch download for all missing/outdated mods
-                Write-Host "[INFO] Downloading $($modsToSync.Count) Workshop mod(s): $($modsToSync -join ', ')..." -ForegroundColor Cyan
-                Write-Host "       Log: $modLog"
-                $batchRes = Invoke-SteamCmdWorkshopDownload -ModIds @($modsToSync) -Label "batch"
-                $allSucceeded = @{}
-                foreach ($k in $batchRes.succeededIds.Keys) { $allSucceeded[$k] = $true }
+                # Pass 1: Partition mods — skip SteamCMD completely when Workshop cache already exists & no update is flagged
+                $modsUpdateFlagged = @{}
+                if (-not $SkipModUpdates -and (Test-Path -LiteralPath $p.UpdateCache)) {
+                    try {
+                        $ucRaw2 = ([System.IO.File]::ReadAllText($p.UpdateCache, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                        $ucObj2 = $ucRaw2 | ConvertFrom-Json
+                        if ($ucObj2 -and $ucObj2.mods) {
+                            foreach ($um2 in @($ucObj2.mods)) {
+                                $uid2 = [string]$um2.id
+                                $isMiss2 = if ($null -ne $um2.PSObject.Properties["missingLocal"]) { [bool]$um2.missingLocal } else { $false }
+                                if ($uid2 -and [bool]$um2.updateAvailable -and -not $isMiss2) {
+                                    $modsUpdateFlagged[$uid2] = $true
+                                }
+                            }
+                        }
+                    } catch { }
+                }
 
-                # Pass 2: Retry any timed-out / dropped mods individually (up to 3 attempts each)
-                $failedMods = @($modsToSync | Where-Object {
-                    (-not $allSucceeded.ContainsKey($_)) -or (-not (Test-WorkshopModDownloaded -ModId $_))
+                $modsToDownload = @($modsToSync | Where-Object {
+                    $modsUpdateFlagged.ContainsKey($_) -or (-not (Test-WorkshopModDownloaded -ModId $_))
                 })
-                if ($failedMods.Count -gt 0) {
-                    Write-Host "[WARNING] $($failedMods.Count) mod(s) did not finish in batch (common SteamCMD timeout): $($failedMods -join ', ')" -ForegroundColor Yellow
-                    foreach ($mid in $failedMods) {
-                        $modOk = $false
-                        for ($attempt = 1; $attempt -le 3; $attempt++) {
-                            Write-Host ("[RETRY] Downloading mod {0} individually (attempt {1}/3)..." -f $mid, $attempt) -ForegroundColor Yellow
-                            Start-Sleep -Seconds 3
-                            $rRes = Invoke-SteamCmdWorkshopDownload -ModIds @($mid) -Validate -Label "retry $mid #$attempt"
-                            if ($rRes.succeededIds.ContainsKey($mid) -and (Test-WorkshopModDownloaded -ModId $mid)) {
-                                $allSucceeded[$mid] = $true
-                                $modOk = $true
-                                Write-Host "[OK] Mod $mid downloaded on retry #$attempt!" -ForegroundColor Green
-                                break
+                $modsCachedOnly = @($modsToSync | Where-Object { $modsToDownload -notcontains $_ })
+
+                if ($modsCachedOnly.Count -gt 0) {
+                    Write-Host "[INFO] $($modsCachedOnly.Count) mod(s) already cached in Workshop folder - skipping SteamCMD download & extracting directly: $($modsCachedOnly -join ', ')" -ForegroundColor Cyan
+                }
+
+                $allSucceeded = @{}
+                if ($modsToDownload.Count -gt 0) {
+                    Write-Host "[INFO] Downloading $($modsToDownload.Count) Workshop mod(s): $($modsToDownload -join ', ')..." -ForegroundColor Cyan
+                    Write-Host "       Log: $modLog"
+                    $batchRes = Invoke-SteamCmdWorkshopDownload -ModIds @($modsToDownload) -Label "batch"
+                    foreach ($k in $batchRes.succeededIds.Keys) { $allSucceeded[$k] = $true }
+
+                    # Pass 2: Retry any timed-out / dropped mods individually (up to 3 attempts each)
+                    $failedMods = @($modsToDownload | Where-Object {
+                        (-not $allSucceeded.ContainsKey($_)) -or (-not (Test-WorkshopModDownloaded -ModId $_))
+                    })
+                    if ($failedMods.Count -gt 0) {
+                        Write-Host "[WARNING] $($failedMods.Count) mod(s) did not finish in batch (common SteamCMD timeout): $($failedMods -join ', ')" -ForegroundColor Yellow
+                        foreach ($mid in $failedMods) {
+                            $modOk = $false
+                            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                                Write-Host ("[RETRY] Downloading mod {0} individually (attempt {1}/3)..." -f $mid, $attempt) -ForegroundColor Yellow
+                                Start-Sleep -Seconds 3
+                                $rRes = Invoke-SteamCmdWorkshopDownload -ModIds @($mid) -Validate -Label "retry $mid #$attempt"
+                                if ($rRes.succeededIds.ContainsKey($mid) -and (Test-WorkshopModDownloaded -ModId $mid)) {
+                                    $allSucceeded[$mid] = $true
+                                    $modOk = $true
+                                    Write-Host "[OK] Mod $mid downloaded on retry #$attempt!" -ForegroundColor Green
+                                    break
+                                }
+                                if ($attempt -lt 3) {
+                                    Write-Host "[WARNING] Retry #$attempt for mod $mid did not complete (exit $($rRes.exitCode)). Retrying..." -ForegroundColor Yellow
+                                }
                             }
-                            if ($attempt -lt 3) {
-                                Write-Host "[WARNING] Retry #$attempt for mod $mid did not complete (exit $($rRes.exitCode)). Retrying..." -ForegroundColor Yellow
+                            if (-not $modOk) {
+                                Write-Host "[WARNING] Mod $mid failed after 3 individual retries. Check $modLog (ARK's -automanagedmods will try once more on boot)." -ForegroundColor Yellow
                             }
                         }
-                        if (-not $modOk) {
-                            Write-Host "[WARNING] Mod $mid failed after 3 individual retries. Check $modLog (ARK's -automanagedmods will try once more on boot)." -ForegroundColor Yellow
-                        }
+                    } else {
+                        Write-Host "[OK] SteamCMD batch download finished for all $($modsToDownload.Count) mod(s)." -ForegroundColor Green
                     }
                 } else {
-                    Write-Host "[OK] SteamCMD batch download finished for all $($modsToSync.Count) mod(s)." -ForegroundColor Green
+                    Write-Host "[OK] All $($modsToSync.Count) mod(s) already cached in SteamCMD Workshop folder - no download needed." -ForegroundColor Green
                 }
 
                 if ($allLogText.Length -gt 0) {
@@ -618,6 +648,8 @@ if ($allModsList.Count -gt 0) {
             $fullArgList = @("`"$urlArgs`"") + @($cliFlagsList)
             $commandLine = "ShooterGameServer.exe " + ($fullArgList -join " ")
             Write-Host "[INFO] All $($allModsList.Count) mod(s) verified & extracted locally - bypassing ARK's built-in 260-char path-limited extractor." -ForegroundColor Green
+        } elseif ($stillMissing.Count -gt 0) {
+            Write-Host "[WARNING] $($stillMissing.Count) mod(s) still missing .mod file ($($stillMissing -join ', ')). Starting without structure mods (e.g. S+) can permanently remove modded structures/beds if ARK loads the world before finishing mod extraction!" -ForegroundColor Red
         }
     }
 }
