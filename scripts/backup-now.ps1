@@ -2,7 +2,10 @@ param(
     [string]$ProfileId = "",
     [switch]$OnlyIfRunning,
     [string]$RetentionPolicy = "smart",
+    [int]$KeepTodayCount = 0,
+    [int]$KeepPerDay = 1,
     [int]$KeepDays = 7,
+    [int]$KeepPerWeek = 1,
     [int]$KeepWeeks = 4,
     [int]$KeepCount = 12,
     [switch]$LocalAllocEnabled,
@@ -45,9 +48,21 @@ if (Test-Path -LiteralPath $p.BackupSettings) {
             $rp = ([string]$bsObj.retentionPolicy).Trim().ToLowerInvariant()
             if (@("smart", "count", "tiered") -contains $rp) { $RetentionPolicy = $rp }
         }
+        if (-not $PSBoundParameters.ContainsKey("KeepTodayCount") -and $null -ne $bsObj.PSObject.Properties["keepTodayCount"]) {
+            $ktc = [int]$bsObj.keepTodayCount
+            if ($ktc -ge 0 -and $ktc -le 100) { $KeepTodayCount = $ktc }
+        }
+        if (-not $PSBoundParameters.ContainsKey("KeepPerDay") -and $null -ne $bsObj.PSObject.Properties["keepPerDay"]) {
+            $kpd = [int]$bsObj.keepPerDay
+            if ($kpd -ge 1 -and $kpd -le 24) { $KeepPerDay = $kpd }
+        }
         if (-not $PSBoundParameters.ContainsKey("KeepDays") -and $null -ne $bsObj.PSObject.Properties["keepDays"]) {
             $kd = [int]$bsObj.keepDays
             if ($kd -ge 1 -and $kd -le 90) { $KeepDays = $kd }
+        }
+        if (-not $PSBoundParameters.ContainsKey("KeepPerWeek") -and $null -ne $bsObj.PSObject.Properties["keepPerWeek"]) {
+            $kpw = [int]$bsObj.keepPerWeek
+            if ($kpw -ge 1 -and $kpw -le 10) { $KeepPerWeek = $kpw }
         }
         if (-not $PSBoundParameters.ContainsKey("KeepWeeks") -and $null -ne $bsObj.PSObject.Properties["keepWeeks"]) {
             $kw = [int]$bsObj.keepWeeks
@@ -57,8 +72,13 @@ if (Test-Path -LiteralPath $p.BackupSettings) {
             $kc = [int]$bsObj.keepCount
             if ($kc -ge 0 -and $kc -le 500) { $KeepCount = $kc }
         }
-        if (-not $PSBoundParameters.ContainsKey("LocalAllocEnabled") -and $null -ne $bsObj.PSObject.Properties["localAllocEnabled"]) {
-            $LocalAllocEnabled = [bool]$bsObj.localAllocEnabled
+        if (-not $PSBoundParameters.ContainsKey("LocalAllocEnabled")) {
+            if ($null -ne $bsObj.PSObject.Properties["localAllocEnabled"]) {
+                $LocalAllocEnabled = [bool]$bsObj.localAllocEnabled
+            }
+            else {
+                $LocalAllocEnabled = $true
+            }
         }
         if (-not $PSBoundParameters.ContainsKey("LocalAllocPercent") -and $null -ne $bsObj.PSObject.Properties["localAllocPercent"]) {
             $lap = [int]$bsObj.localAllocPercent
@@ -283,10 +303,24 @@ try {
         } catch { }
     }
     $localBackups = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File)
-    $toPrune = @(Select-BackupsToPrune -Items $localBackups -Policy $RetentionPolicy -DailyDays $KeepDays -KeepWeeks $KeepWeeks -KeepCount $KeepCount -MaxBudgetBytes $maxBudgetBytes)
+    $toPrune = @(Select-BackupsToPrune -Items $localBackups -Policy $RetentionPolicy -KeepTodayCount $KeepTodayCount -KeepPerDay $KeepPerDay -DailyDays $KeepDays -KeepPerWeek $KeepPerWeek -KeepWeeks $KeepWeeks -KeepCount $KeepCount -MaxBudgetBytes $maxBudgetBytes)
     foreach ($f in $toPrune) {
         Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
         $pruned++
+    }
+
+    if ($LocalAllocEnabled -and $maxBudgetBytes -gt 0) {
+        try {
+            $remZips = @(Get-ChildItem -LiteralPath $BackupDir -Filter "*.zip" -File -ErrorAction SilentlyContinue)
+            [int64]$remBytes = 0
+            foreach ($rz in $remZips) { $remBytes += [int64]$rz.Length }
+            [int64]$avgB = if ($remZips.Count -gt 0) { [int64][math]::Round([double]$remBytes / [double]$remZips.Count) } else { [int64]$info.Length }
+            $lwList = @(Get-StorageBudgetWarnings -Label "Local" -UsedBytes $remBytes -BudgetBytes $maxBudgetBytes -AvgBackupBytes $avgB -AllocPercent $LocalAllocPercent -Enabled $true)
+            foreach ($w in $lwList) {
+                Write-BackupLog ("WARNING: " + $w.message)
+                Write-ManagerActivityLog -RootDir $RootDir -Category "backups" -Level "warn" -ProfileId $p.ProfileId -Action "Backup Storage Warning" -Detail $w.message
+            }
+        } catch { }
     }
 
     $pruneNote = if ($pruned -gt 0) { " | pruned $pruned old" } else { "" }

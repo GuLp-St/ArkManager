@@ -310,6 +310,11 @@
   .bkp-group-row.collapsed .bkp-group-chev { transform: rotate(-90deg); }
   .bkp-row-selected td { background: rgba(56,189,248,0.10); }
   .bkp-chk { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+  .bkp-alloc-alert { margin-top: 6px; padding: 7px 10px; border-radius: 7px; font-size: 11.5px; line-height: 1.4; display: flex; flex-direction: column; gap: 3px; }
+  .bkp-alloc-alert.warn { background: var(--amber-bg); border: 1px solid rgba(245,158,11,0.4); color: #fcd34d; }
+  .bkp-alloc-alert.err { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; }
+  .bkp-banner-wrap { padding: 12px 18px 0; }
+  .bkp-banner-wrap .alert { margin-bottom: 0; }
 </style>
 </head>
 <body>
@@ -326,7 +331,7 @@
       <button data-tab="players"><span>Players &amp; Console</span><span class="nav-pill ok" id="navPlayersPill">0</span></button>
       <button data-tab="settings"><span>Server Settings</span></button>
       <button data-tab="mods"><span>Mods Manager</span></button>
-      <button data-tab="backups"><span>Backups</span></button>
+      <button data-tab="backups"><span>Backups</span><span class="nav-alert-dot" id="navBackupsAlertDot" title="Backup storage warning"></span></button>
       <button data-tab="network"><span>Network &amp; Connection</span><span class="nav-alert-dot" id="navNetworkAlertDot" title="Windows Firewall rules not added"></span></button>
       <button data-tab="updates"><span>Updates &amp; Health</span><span class="nav-pill" id="navUpdatesPill" style="display:none;">!</span></button>
       <button data-tab="manager-logs"><span>Manager Logs</span></button>
@@ -1429,6 +1434,7 @@
 
       <!-- CARD 2: UNIFIED AUTO-BACKUP SCHEDULE & BACKUPS BROWSER -->
       <div class="card mb bkp-workspace" id="backupWorkspaceCard">
+        <div class="bkp-banner-wrap" id="bkpStorageAlertBanner" style="display:none;"></div>
         <!-- TOP SECTION: AUTO-BACKUP SCHEDULE & SMART STORAGE ALLOCATION -->
         <div class="bkp-section" id="backupScheduleCard">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
@@ -1462,21 +1468,22 @@
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <strong style="font-size:12.5px;">Local Drive <span class="mono muted" id="localDriveLabel">&mdash;</span></strong>
                     <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); cursor:pointer;">
-                      <input type="checkbox" id="localAllocEnabled" onchange="onStorageAllocUiChange()"> Limit by %
+                      <input type="checkbox" id="localAllocEnabled" checked onchange="onStorageAllocUiChange()"> Limit by %
                     </label>
                   </div>
                   <div class="muted" style="font-size:11.5px;" id="localStorageStats">Click Rescan Storage to check usable disk space.</div>
                   <div class="bkp-meter">
                     <div class="bkp-meter-used" id="localMeterUsed" style="width:0%;"></div>
-                    <div class="bkp-meter-budget" id="localMeterBudget" style="left:10%; display:none;"></div>
+                    <div class="bkp-meter-budget" id="localMeterBudget" style="left:10%;"></div>
                   </div>
-                  <div id="localAllocSliderWrap" style="display:none;">
+                  <div id="localAllocSliderWrap">
                     <div class="bkp-slider-row">
                       <input type="range" id="localAllocRange" min="1" max="90" value="10" oninput="syncAllocInputs('local', this.value)">
                       <input type="number" id="localAllocPercent" min="1" max="90" value="10" oninput="syncAllocInputs('local', this.value)">
                       <span class="muted" style="font-size:11.5px;">%</span>
                     </div>
                     <div style="font-size:11.5px; color:var(--accent); margin-top:3px;" id="localBudgetHint">Budget: &mdash;</div>
+                    <div id="localAllocAlert" class="bkp-alloc-alert" style="display:none;"></div>
                   </div>
                 </div>
 
@@ -1485,26 +1492,27 @@
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <strong style="font-size:12.5px;">Cloud Storage <span class="pill-sync pill-cloud" id="cloudQuotaSourceBadge" style="display:none;">auto</span></strong>
                     <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); cursor:pointer;">
-                      <input type="checkbox" id="cloudAllocEnabled" onchange="onStorageAllocUiChange()"> Limit by %
+                      <input type="checkbox" id="cloudAllocEnabled" checked onchange="onStorageAllocUiChange()"> Limit by %
                     </label>
                   </div>
                   <div class="muted" style="font-size:11.5px;" id="cloudStorageStats">Connect &amp; verify Cloud Storage above to scan cloud space.</div>
                   <div class="bkp-meter">
                     <div class="bkp-meter-used" id="cloudMeterUsed" style="width:0%;"></div>
-                    <div class="bkp-meter-budget" id="cloudMeterBudget" style="left:50%; display:none;"></div>
+                    <div class="bkp-meter-budget" id="cloudMeterBudget" style="left:80%; display:none;"></div>
                   </div>
                   <div id="cloudAllocControls" style="display:none;">
                     <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
                       <span class="muted" style="font-size:11.5px; white-space:nowrap;">Max Cap (GB, 0=auto):</span>
                       <input type="number" id="schedCloudQuotaGB" min="0" max="100000" step="0.5" value="0" oninput="onCloudQuotaInputChange(this.value)" style="width:82px; background:#0a0d12; border:1px solid var(--border); border-radius:6px; color:var(--text); padding:3px 7px; font-family:var(--mono); font-size:12px;">
                     </div>
-                    <div id="cloudAllocSliderWrap" style="display:none;">
+                    <div id="cloudAllocSliderWrap">
                       <div class="bkp-slider-row">
-                        <input type="range" id="cloudAllocRange" min="1" max="90" value="50" oninput="syncAllocInputs('cloud', this.value)">
-                        <input type="number" id="cloudAllocPercent" min="1" max="90" value="50" oninput="syncAllocInputs('cloud', this.value)">
+                        <input type="range" id="cloudAllocRange" min="1" max="90" value="80" oninput="syncAllocInputs('cloud', this.value)">
+                        <input type="number" id="cloudAllocPercent" min="1" max="90" value="80" oninput="syncAllocInputs('cloud', this.value)">
                         <span class="muted" style="font-size:11.5px;">%</span>
                       </div>
                       <div style="font-size:11.5px; color:var(--accent); margin-top:3px;" id="cloudBudgetHint">Budget: &mdash;</div>
+                      <div id="cloudAllocAlert" class="bkp-alloc-alert" style="display:none;"></div>
                     </div>
                   </div>
                 </div>
@@ -1532,28 +1540,53 @@
             </div>
 
             <!-- Customizable Policy Fields -->
-            <div class="grid grid-3" style="margin-bottom:12px;">
+            <div class="grid grid-3" style="margin-bottom:10px;">
               <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
-              <div style="display:flex; flex-direction:column; gap:6px;">
-                <div class="field" style="margin-bottom:0;">
-                  <label>Retention Policy (Local &amp; Cloud)</label>
-                  <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
-                    <option value="smart">Smart: All today + 1/day past N days</option>
-                    <option value="tiered">Tiered (GFS): Today + Daily + Weekly</option>
-                    <option value="count">Fixed: Keep latest N</option>
-                  </select>
-                </div>
-                <div style="display:flex; gap:8px;">
-                  <div class="field" id="schedKeepDaysWrap" style="margin-bottom:0; flex:1;"><label>Past Days (1/day)</label><input id="schedKeepDays" type="number" min="1" max="90" value="7"></div>
-                  <div class="field" id="schedKeepWeeksWrap" style="margin-bottom:0; flex:1; display:none;"><label>Past Weeks (1/wk)</label><input id="schedKeepWeeks" type="number" min="0" max="52" value="4"></div>
-                </div>
-                <div class="field" id="schedKeepCountWrap" style="margin-bottom:0; display:none;"><label>Keep Latest (0 = unlimited)</label><input id="schedKeep" type="number" min="0" max="500" value="12"></div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Retention Policy (Local &amp; Cloud)</label>
+                <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
+                  <option value="smart">Smart Balanced: Today + Past Days</option>
+                  <option value="tiered">Tiered (GFS): Today + Past Days + Past Weeks</option>
+                  <option value="count">Fixed: Keep Latest N</option>
+                </select>
               </div>
               <div class="field" style="margin-bottom:0;">
                 <label>Next / Last Run</label>
                 <div style="font-size:12px; padding-top:4px; line-height:1.6;">
                   <div>Next: <span class="mono" id="schedNextRun">&mdash;</span></div>
                   <div>Last: <span class="mono muted" id="schedLastRun">&mdash;</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Per-Mode Customizable Retention Numbers -->
+            <div id="schedFixedRow" style="display:none; background:#12151e; border:1px solid var(--border); border-radius:9px; padding:11px 12px; margin-bottom:12px;">
+              <div class="field" style="margin-bottom:0; max-width:260px;">
+                <label>Keep Latest N Backups (0 = unlimited)</label>
+                <input id="schedKeep" type="number" min="0" max="500" value="12" oninput="highlightActiveRetentionTier()">
+              </div>
+            </div>
+            <div id="schedSmartRow" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:11px 12px; margin-bottom:12px;">
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:10px;">
+                <div class="field" style="margin-bottom:0;">
+                  <label>Keep Today (0 = all)</label>
+                  <input id="schedKeepToday" type="number" min="0" max="100" value="0" oninput="highlightActiveRetentionTier()">
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>Keep / Past Day</label>
+                  <input id="schedKeepPerDay" type="number" min="1" max="24" value="1" oninput="highlightActiveRetentionTier()">
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>For Past Days</label>
+                  <input id="schedKeepDays" type="number" min="1" max="90" value="7" oninput="highlightActiveRetentionTier()">
+                </div>
+                <div class="field" id="schedKeepPerWeekWrap" style="margin-bottom:0; display:none;">
+                  <label>Keep / Past Week</label>
+                  <input id="schedKeepPerWeek" type="number" min="1" max="10" value="1" oninput="highlightActiveRetentionTier()">
+                </div>
+                <div class="field" id="schedKeepWeeksWrap" style="margin-bottom:0; display:none;">
+                  <label>For Past Weeks</label>
+                  <input id="schedKeepWeeks" type="number" min="0" max="52" value="4" oninput="highlightActiveRetentionTier()">
                 </div>
               </div>
             </div>
@@ -2751,12 +2784,14 @@ function isCloudReady() {
 
 function onSchedRetentionUiChange() {
   const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
-  const dw = document.getElementById('schedKeepDaysWrap');
+  const fr = document.getElementById('schedFixedRow');
+  const sr = document.getElementById('schedSmartRow');
+  const pww = document.getElementById('schedKeepPerWeekWrap');
   const ww = document.getElementById('schedKeepWeeksWrap');
-  const cw = document.getElementById('schedKeepCountWrap');
-  if (dw) dw.style.display = (pol === 'smart' || pol === 'tiered') ? 'flex' : 'none';
+  if (fr) fr.style.display = (pol === 'count') ? 'block' : 'none';
+  if (sr) sr.style.display = (pol === 'smart' || pol === 'tiered') ? 'block' : 'none';
+  if (pww) pww.style.display = (pol === 'tiered') ? 'flex' : 'none';
   if (ww) ww.style.display = (pol === 'tiered') ? 'flex' : 'none';
-  if (cw) cw.style.display = (pol === 'count') ? 'flex' : 'none';
   highlightActiveRetentionTier();
 }
 
@@ -2843,6 +2878,12 @@ async function refreshStatus() {
     if (!data.ok) return;
     if (data.onboarding) renderOnboardingGates(data.onboarding);
     renderTopServerBar(data);
+    const bkpDot = document.getElementById('navBackupsAlertDot');
+    if (bkpDot && !storageScanState) {
+      const bWarns = asArr(data.backupStorageWarnings);
+      bkpDot.classList.toggle('visible', bWarns.length > 0);
+      if (bWarns.length > 0) bkpDot.title = bWarns.map(w => w.message).join(' | ');
+    }
     if (!data.hasProfiles) {
       document.getElementById('sideMap').textContent = 'No server yet';
       return;
@@ -4678,7 +4719,7 @@ function toggleSchedConfigPanel() {
   if (btn) btn.textContent = schedBodyExpanded ? 'Hide Options' : 'Configure';
 }
 
-function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepDays, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct) {
+function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepToday, keepPerDay, keepDays, keepPerWeek, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct) {
   const sum = document.getElementById('schedSummaryText');
   const body = document.getElementById('schedSettingsBody');
   const btn = document.getElementById('btnToggleSchedBody');
@@ -4691,9 +4732,10 @@ function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepDays, k
   if (!enabled) {
     sum.textContent = 'Automatic backups are off. Click Create Backup Now anytime.';
   } else {
+    const todayTxt = keepToday > 0 ? `latest ${keepToday} today` : 'all today';
     let ret = '';
-    if (retentionPolicy === 'smart') ret = `all today + 1/day past ${keepDays}d`;
-    else if (retentionPolicy === 'tiered') ret = `today + 1/day ${keepDays}d` + (keepWeeks > 0 ? ` + 1/wk ${keepWeeks}w` : '');
+    if (retentionPolicy === 'smart') ret = `${todayTxt} + ${keepPerDay}/day past ${keepDays}d`;
+    else if (retentionPolicy === 'tiered') ret = `${todayTxt} + ${keepPerDay}/day ${keepDays}d` + (keepWeeks > 0 ? ` + ${keepPerWeek}/wk ${keepWeeks}w` : '');
     else ret = (keepCount === 0 ? 'unlimited' : `keep latest ${keepCount}`);
     const caps = [];
     if (localAllocOn) caps.push(`local ${localAllocPct}%`);
@@ -4704,7 +4746,7 @@ function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepDays, k
 
 function syncAllocInputs(which, val) {
   let n = parseInt(val, 10);
-  if (isNaN(n)) n = which === 'local' ? 10 : 50;
+  if (isNaN(n)) n = which === 'local' ? 10 : 80;
   n = Math.min(90, Math.max(1, n));
   const r = document.getElementById(which + 'AllocRange');
   const p = document.getElementById(which + 'AllocPercent');
@@ -4732,13 +4774,16 @@ function onStorageAllocUiChange() {
 
 function highlightActiveRetentionTier() {
   const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
+  const todayCnt = parseInt((document.getElementById('schedKeepToday') || {}).value, 10) || 0;
+  const perDay = parseInt((document.getElementById('schedKeepPerDay') || {}).value, 10) || 1;
   const days = parseInt((document.getElementById('schedKeepDays') || {}).value, 10) || 7;
+  const perWeek = parseInt((document.getElementById('schedKeepPerWeek') || {}).value, 10) || 1;
   const weeks = parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10) || 0;
   const cnt = parseInt((document.getElementById('schedKeep') || {}).value, 10) || 0;
   const map = {
     tierCardSmall: (pol === 'count' && cnt === 5),
-    tierCardMedium: (pol === 'smart' && days === 7),
-    tierCardLarge: (pol === 'tiered' && days === 14 && weeks === 4)
+    tierCardMedium: (pol === 'smart' && todayCnt === 0 && perDay === 1 && days === 7),
+    tierCardLarge: (pol === 'tiered' && todayCnt === 0 && perDay === 1 && days === 14 && perWeek === 1 && weeks === 4)
   };
   Object.keys(map).forEach(id => {
     const el = document.getElementById(id);
@@ -4748,7 +4793,10 @@ function highlightActiveRetentionTier() {
 
 function applyRetentionPreset(tier) {
   const polEl = document.getElementById('schedRetentionPolicy');
+  const todayEl = document.getElementById('schedKeepToday');
+  const perDayEl = document.getElementById('schedKeepPerDay');
   const daysEl = document.getElementById('schedKeepDays');
+  const perWeekEl = document.getElementById('schedKeepPerWeek');
   const weeksEl = document.getElementById('schedKeepWeeks');
   const cntEl = document.getElementById('schedKeep');
   if (tier === 'small') {
@@ -4756,13 +4804,75 @@ function applyRetentionPreset(tier) {
     if (cntEl) cntEl.value = 5;
   } else if (tier === 'medium') {
     if (polEl) polEl.value = 'smart';
+    if (todayEl) todayEl.value = 0;
+    if (perDayEl) perDayEl.value = 1;
     if (daysEl) daysEl.value = 7;
   } else if (tier === 'large') {
     if (polEl) polEl.value = 'tiered';
+    if (todayEl) todayEl.value = 0;
+    if (perDayEl) perDayEl.value = 1;
     if (daysEl) daysEl.value = 14;
+    if (perWeekEl) perWeekEl.value = 1;
     if (weeksEl) weeksEl.value = 4;
   }
   onSchedRetentionUiChange();
+}
+
+function evaluateAllocWarnings(label, enabled, usedBytes, budgetBytes, avgBytes, pct) {
+  if (!enabled || !budgetBytes || budgetBytes <= 0) return [];
+  const warns = [];
+  if (avgBytes > 0) {
+    const est = Math.floor(budgetBytes / avgBytes);
+    if (budgetBytes < avgBytes * 2) {
+      warns.push({
+        level: 'err',
+        msg: `${label} budget (${fmtBytes(budgetBytes)} at ${pct}%) is too small to hold even 2 backups (avg ${fmtBytes(avgBytes)}). Increase the percentage or free up space.`
+      });
+    } else if (budgetBytes < avgBytes * 5) {
+      warns.push({
+        level: 'warn',
+        msg: `${label} budget (${fmtBytes(budgetBytes)} at ${pct}%) only fits ~${est} backups (avg ${fmtBytes(avgBytes)}). Consider increasing the percentage or freeing up space.`
+      });
+    }
+  }
+  const usedPctOfBudget = Math.round((usedBytes / budgetBytes) * 100);
+  if (usedBytes >= budgetBytes) {
+    warns.push({
+      level: 'err',
+      msg: `${label} backups (${fmtBytes(usedBytes)}) reached/exceeded your ${pct}% budget (${fmtBytes(budgetBytes)}, ${usedPctOfBudget}%) — oldest backups will be pruned. Increase the percentage or free up space.`
+    });
+  } else if (usedBytes >= Math.floor(budgetBytes * 0.80)) {
+    warns.push({
+      level: 'warn',
+      msg: `${label} backups (${fmtBytes(usedBytes)}) are at ${usedPctOfBudget}% of your ${pct}% budget (${fmtBytes(budgetBytes)}) — approaching max limit. Increase the percentage or free up space to keep more history.`
+    });
+  }
+  return warns;
+}
+
+function renderAllocAlertBox(elId, warns) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!warns || !warns.length) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    el.className = 'bkp-alloc-alert';
+    return;
+  }
+  const hasErr = warns.some(w => w.level === 'err');
+  el.className = 'bkp-alloc-alert ' + (hasErr ? 'err' : 'warn');
+  el.innerHTML = warns.map(w => `<div>${hasErr && w.level === 'err' ? '&#9888; ' : '&#9888; '}${escHtml(w.msg)}</div>`).join('');
+  el.style.display = 'flex';
+}
+
+function openStorageLimitControls() {
+  schedBodyExpanded = true;
+  const body = document.getElementById('schedSettingsBody');
+  const btn = document.getElementById('btnToggleSchedBody');
+  if (body) body.style.display = 'block';
+  if (btn) btn.textContent = 'Hide Options';
+  const box = document.getElementById('localAllocCard');
+  if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function renderStorageAllocationUI() {
@@ -4771,7 +4881,7 @@ function renderStorageAllocationUI() {
   const lOn = !!(document.getElementById('localAllocEnabled') || {}).checked;
   const lPct = Math.min(90, Math.max(1, parseInt((document.getElementById('localAllocPercent') || {}).value, 10) || 10));
   const cOn = !!(document.getElementById('cloudAllocEnabled') || {}).checked;
-  const cPct = Math.min(90, Math.max(1, parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 50));
+  const cPct = Math.min(90, Math.max(1, parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 80));
   const cloudReady = isCloudReady();
 
   const scan = storageScanState || {};
@@ -4780,6 +4890,8 @@ function renderStorageAllocationUI() {
 
   let avgBytes = 50 * 1048576;
   let effectiveBudgetBytes = 0;
+  let localWarns = [];
+  let cloudWarns = [];
 
   // Local card
   if (loc && !loc.error) {
@@ -4804,11 +4916,13 @@ function renderStorageAllocationUI() {
     }
     const hint = document.getElementById('localBudgetHint');
     if (hint) hint.textContent = `Budget: ${fmtBytes(budgetBytes)} (${lPct}% of ${fmtBytes(loc.usableBytes)}) • est. ~${estCount} backup${estCount === 1 ? '' : 's'} (avg ${fmtBytes(avgBytes)})`;
+    localWarns = evaluateAllocWarnings('Local', lOn, loc.profileUsedBytes || 0, budgetBytes, avgBytes, lPct);
     if (lOn && budgetBytes > 0) effectiveBudgetBytes = budgetBytes;
   } else if (loc && loc.error) {
     const statsEl = document.getElementById('localStorageStats');
     if (statsEl) statsEl.textContent = 'Scan error: ' + loc.error;
   }
+  renderAllocAlertBox('localAllocAlert', localWarns);
 
   // Cloud card
   if (cloudCard) cloudCard.classList.toggle('disabled', !cloudReady);
@@ -4867,12 +4981,41 @@ function renderStorageAllocationUI() {
         ? `Budget: ${fmtBytes(budgetBytes)} (${cPct}% of ${fmtBytes(usableBytes)}) • est. ~${estCount} backup${estCount === 1 ? '' : 's'}`
         : 'Set Max Cap (GB) above to calculate a cloud % budget.';
     }
+    if (totalBytes > 0) {
+      cloudWarns = evaluateAllocWarnings('Cloud', cOn, cld.profileUsedBytes || 0, budgetBytes, avgBytes, cPct);
+    }
     if (cOn && budgetBytes > 0) {
       effectiveBudgetBytes = effectiveBudgetBytes > 0 ? Math.min(effectiveBudgetBytes, budgetBytes) : budgetBytes;
     }
   } else if (cld && cld.error) {
     const statsEl = document.getElementById('cloudStorageStats');
     if (statsEl) statsEl.textContent = 'Cloud scan error: ' + cld.error;
+  }
+  renderAllocAlertBox('cloudAllocAlert', cloudWarns);
+
+  // Combined persistent banner + sidebar alert dot
+  const allWarns = [...localWarns, ...cloudWarns];
+  const banner = document.getElementById('bkpStorageAlertBanner');
+  if (banner) {
+    if (!allWarns.length) {
+      banner.style.display = 'none';
+      banner.innerHTML = '';
+    } else {
+      const hasErr = allWarns.some(w => w.level === 'err');
+      banner.style.display = 'block';
+      banner.innerHTML = `<div class="alert ${hasErr ? 'err' : 'warn'}" style="align-items:flex-start;">
+        <div style="flex:1; display:flex; flex-direction:column; gap:3px;">
+          <strong>${hasErr ? 'Backup Storage Limit Warning' : 'Backup Storage Approaching Limit'}</strong>
+          ${allWarns.map(w => `<div style="font-size:12px;">${escHtml(w.msg)}</div>`).join('')}
+        </div>
+        <button type="button" class="btn btn-sm" onclick="openStorageLimitControls()">Adjust Limit</button>
+      </div>`;
+    }
+  }
+  const bkpDot = document.getElementById('navBackupsAlertDot');
+  if (bkpDot) {
+    bkpDot.classList.toggle('visible', allWarns.length > 0);
+    bkpDot.title = allWarns.length > 0 ? allWarns.map(w => w.msg).join(' | ') : 'Backup storage warning';
   }
 
   // Recommend retention tier from effective budget
@@ -4939,21 +5082,30 @@ async function loadBackupSchedule() {
   const enabled = !!s.enabled;
   const interval = s.intervalHours ?? 2;
   const pol = s.retentionPolicy || 'smart';
+  const todayCnt = s.keepTodayCount ?? 0;
+  const perDay = s.keepPerDay ?? 1;
   const days = s.keepDays ?? 7;
+  const perWeek = s.keepPerWeek ?? 1;
   const weeks = s.keepWeeks ?? 4;
   const cnt = s.keepCount ?? 12;
-  const lOn = !!s.localAllocEnabled;
+  const lOn = (s.localAllocEnabled !== undefined && s.localAllocEnabled !== null) ? !!s.localAllocEnabled : true;
   const lPct = s.localAllocPercent ?? 10;
-  const cOn = !!s.cloudAllocEnabled;
-  const cPct = s.cloudAllocPercent ?? 50;
+  const cOn = (s.cloudAllocEnabled !== undefined && s.cloudAllocEnabled !== null) ? !!s.cloudAllocEnabled : true;
+  const cPct = s.cloudAllocPercent ?? 80;
 
   document.getElementById('schedEnabled').checked = enabled;
   document.getElementById('schedInterval').value = interval;
   const sp = document.getElementById('schedRetentionPolicy');
+  const st = document.getElementById('schedKeepToday');
+  const spd = document.getElementById('schedKeepPerDay');
   const sd = document.getElementById('schedKeepDays');
+  const spw = document.getElementById('schedKeepPerWeek');
   const sw = document.getElementById('schedKeepWeeks');
   if (sp) sp.value = pol;
+  if (st) st.value = todayCnt;
+  if (spd) spd.value = perDay;
   if (sd) sd.value = days;
+  if (spw) spw.value = perWeek;
   if (sw) sw.value = weeks;
   document.getElementById('schedKeep').value = cnt;
 
@@ -4979,7 +5131,7 @@ async function loadBackupSchedule() {
   badge.innerHTML = `<span class="dot"></span>${enabled && t.exists ? 'ENABLED' : (enabled ? 'ON' : 'OFF')}`;
   document.getElementById('schedNextRun').textContent = (enabled && t.nextRunTime) ? t.nextRunTime : '—';
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
-  updateSchedSummary(enabled, interval, pol, days, weeks, cnt, lOn, lPct, cOn, cPct);
+  updateSchedSummary(enabled, interval, pol, todayCnt, perDay, days, perWeek, weeks, cnt, lOn, lPct, cOn, cPct);
 }
 
 async function saveBackupSchedule() {
@@ -4989,18 +5141,26 @@ async function saveBackupSchedule() {
   if (isCloudReady() && cs && cs.checked) {
     backupMode = (dl && dl.checked) ? 'cloud' : 'both';
   }
+  const rawKeepToday = parseInt((document.getElementById('schedKeepToday') || {}).value, 10);
+  const rawKeepPerDay = parseInt((document.getElementById('schedKeepPerDay') || {}).value, 10);
+  const rawKeepPerWeek = parseInt((document.getElementById('schedKeepPerWeek') || {}).value, 10);
+  const rawKeepWeeks = parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10);
+  const rawKeepCount = parseInt(document.getElementById('schedKeep').value, 10);
   const payload = {
     enabled: document.getElementById('schedEnabled').checked,
     intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2,
     retentionPolicy: (document.getElementById('schedRetentionPolicy') || {}).value || 'smart',
+    keepTodayCount: isNaN(rawKeepToday) ? 0 : Math.max(0, rawKeepToday),
+    keepPerDay: isNaN(rawKeepPerDay) ? 1 : Math.max(1, rawKeepPerDay),
     keepDays: parseInt((document.getElementById('schedKeepDays') || {}).value, 10) || 7,
-    keepWeeks: parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10) || 0,
-    keepCount: parseInt(document.getElementById('schedKeep').value, 10) || 0,
+    keepPerWeek: isNaN(rawKeepPerWeek) ? 1 : Math.max(1, rawKeepPerWeek),
+    keepWeeks: isNaN(rawKeepWeeks) ? 4 : Math.max(0, rawKeepWeeks),
+    keepCount: isNaN(rawKeepCount) ? 0 : Math.max(0, rawKeepCount),
     onlyIfRunning: document.getElementById('schedOnlyRunning').checked,
     localAllocEnabled: !!(document.getElementById('localAllocEnabled') || {}).checked,
     localAllocPercent: parseInt((document.getElementById('localAllocPercent') || {}).value, 10) || 10,
     cloudAllocEnabled: !!(document.getElementById('cloudAllocEnabled') || {}).checked,
-    cloudAllocPercent: parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 50,
+    cloudAllocPercent: parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 80,
     cloudQuotaGB: Math.max(0, parseFloat((document.getElementById('schedCloudQuotaGB') || {}).value) || 0),
     backupMode
   };
@@ -5465,9 +5625,13 @@ async function createBackup(btn = null) {
         msg += data.cloudUpload.ok ? ' + uploaded to cloud!' : (' | Cloud error: ' + data.cloudUpload.error);
       }
       toast(msg, data.cloudUpload && !data.cloudUpload.ok ? 'warn' : 'ok');
+      const sWarns = asArr(data.storageWarnings);
+      if (sWarns.length > 0) {
+        toast(sWarns[0].message, sWarns.some(w => w.level === 'err') ? 'err' : 'warn');
+      }
     } else toast(data.error, 'err');
   });
-  loadUnifiedBackups(); loadSaveHistory();
+  loadUnifiedBackups(); loadSaveHistory(); scanBackupStorage(false);
 }
 async function deleteBackup(name) { if (!confirm('Delete backup ' + name + '?')) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
 async function restoreBackup(kind, name) {

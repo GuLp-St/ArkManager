@@ -173,7 +173,10 @@ function Select-BackupsToPrune {
     param(
         [object[]]$Items,
         [string]$Policy = "smart",
+        [int]$KeepTodayCount = 0,
+        [int]$KeepPerDay = 1,
         [int]$DailyDays = 7,
+        [int]$KeepPerWeek = 1,
         [int]$KeepWeeks = 4,
         [int]$KeepCount = 12,
         [int64]$MaxBudgetBytes = 0,
@@ -247,8 +250,12 @@ function Select-BackupsToPrune {
         $today = $Now.Date
         $days = if ($DailyDays -lt 1) { 7 } else { $DailyDays }
         $weeks = if ($pol -eq "tiered" -and $KeepWeeks -gt 0) { $KeepWeeks } else { 0 }
+        $todayCap = if ($KeepTodayCount -le 0) { 0 } else { $KeepTodayCount }
+        $perDay = if ($KeepPerDay -lt 1) { 1 } else { $KeepPerDay }
+        $perWeek = if ($KeepPerWeek -lt 1) { 1 } else { $KeepPerWeek }
         $dailyCutoff = $today.AddDays(-$days)
         $weeklyCutoff = $today.AddDays(-($days + ($weeks * 7)))
+        $keptToday = 0
         $keptDays = @{}
         $keptWeeks = @{}
 
@@ -258,22 +265,33 @@ function Select-BackupsToPrune {
             # Always retain the single newest backup overall
             if ($i -eq 0) {
                 $retained.Add($entry)
-                if ($d -lt $today -and $d -ge $dailyCutoff) {
-                    $keptDays[$d.ToString("yyyy-MM-dd")] = $true
+                if ($d -ge $today) {
+                    $keptToday++
                 }
-                elseif ($weeks -gt 0 -and $d -lt $dailyCutoff -and $d -ge $weeklyCutoff) {
-                    $wkKey = $d.AddDays(-([int]$d.DayOfWeek)).ToString("yyyy-MM-dd")
-                    $keptWeeks[$wkKey] = $true
+                elseif ($d -ge $dailyCutoff) {
+                    $dayKey0 = $d.ToString("yyyy-MM-dd")
+                    $keptDays[$dayKey0] = 1
+                }
+                elseif ($weeks -gt 0 -and $d -ge $weeklyCutoff) {
+                    $wkKey0 = $d.AddDays(-([int]$d.DayOfWeek)).ToString("yyyy-MM-dd")
+                    $keptWeeks[$wkKey0] = 1
                 }
                 continue
             }
             if ($d -ge $today) {
-                $retained.Add($entry)
+                if ($todayCap -le 0 -or $keptToday -lt $todayCap) {
+                    $keptToday++
+                    $retained.Add($entry)
+                }
+                else {
+                    $toPrune.Add($entry.Item)
+                }
             }
             elseif ($d -ge $dailyCutoff) {
                 $dayKey = $d.ToString("yyyy-MM-dd")
-                if (-not $keptDays.ContainsKey($dayKey)) {
-                    $keptDays[$dayKey] = $true
+                $curDay = if ($keptDays.ContainsKey($dayKey)) { [int]$keptDays[$dayKey] } else { 0 }
+                if ($curDay -lt $perDay) {
+                    $keptDays[$dayKey] = $curDay + 1
                     $retained.Add($entry)
                 }
                 else {
@@ -282,8 +300,9 @@ function Select-BackupsToPrune {
             }
             elseif ($weeks -gt 0 -and $d -ge $weeklyCutoff) {
                 $wkKey = $d.AddDays(-([int]$d.DayOfWeek)).ToString("yyyy-MM-dd")
-                if (-not $keptWeeks.ContainsKey($wkKey)) {
-                    $keptWeeks[$wkKey] = $true
+                $curWk = if ($keptWeeks.ContainsKey($wkKey)) { [int]$keptWeeks[$wkKey] } else { 0 }
+                if ($curWk -lt $perWeek) {
+                    $keptWeeks[$wkKey] = $curWk + 1
                     $retained.Add($entry)
                 }
                 else {
@@ -393,6 +412,70 @@ function Get-LocalStorageBudgetInfo {
     }
 }
 
+function Format-StorageBytes {
+    param([int64]$Bytes)
+    if ($Bytes -le 0) { return "0 B" }
+    if ($Bytes -ge 1GB) { return ("{0:N2} GB" -f ($Bytes / 1GB)) }
+    if ($Bytes -ge 1MB) { return ("{0:N1} MB" -f ($Bytes / 1MB)) }
+    return ("{0:N0} KB" -f ($Bytes / 1KB))
+}
+
+function Get-StorageBudgetWarnings {
+    param(
+        [string]$Label = "Local",
+        [int64]$UsedBytes = 0,
+        [int64]$BudgetBytes = 0,
+        [int64]$AvgBackupBytes = 0,
+        [int]$AllocPercent = 10,
+        [bool]$Enabled = $true
+    )
+    if (-not $Enabled -or $BudgetBytes -le 0) { return @() }
+    $warnings = [System.Collections.Generic.List[object]]::new()
+    $bTxt = Format-StorageBytes -Bytes $BudgetBytes
+    $uTxt = Format-StorageBytes -Bytes $UsedBytes
+
+    if ($AvgBackupBytes -gt 0) {
+        $aTxt = Format-StorageBytes -Bytes $AvgBackupBytes
+        $estCount = [int][math]::Floor([double]$BudgetBytes / [double]$AvgBackupBytes)
+        if ($BudgetBytes -lt ($AvgBackupBytes * 2)) {
+            $warnings.Add(@{
+                level   = "err"
+                code    = "budget_too_small"
+                label   = $Label
+                message = "$Label backup budget ($bTxt at ${AllocPercent}%) is too small to hold even 2 backups (avg $aTxt). Increase the percentage or free up space."
+            })
+        }
+        elseif ($BudgetBytes -lt ($AvgBackupBytes * 5)) {
+            $warnings.Add(@{
+                level   = "warn"
+                code    = "budget_tight"
+                label   = $Label
+                message = "$Label backup budget ($bTxt at ${AllocPercent}%) only fits ~$estCount backups (avg $aTxt). Consider increasing the percentage or freeing up space."
+            })
+        }
+    }
+
+    $usedPctOfBudget = [int][math]::Round(([double]$UsedBytes / [double]$BudgetBytes) * 100.0)
+    if ($UsedBytes -ge $BudgetBytes) {
+        $warnings.Add(@{
+            level   = "err"
+            code    = "budget_exceeded"
+            label   = $Label
+            message = "$Label backups ($uTxt) reached/exceeded your ${AllocPercent}% budget ($bTxt, ${usedPctOfBudget}%) - oldest backups will be pruned. Increase the percentage or free up space."
+        })
+    }
+    elseif ($UsedBytes -ge [int64][math]::Floor([double]$BudgetBytes * 0.80)) {
+        $warnings.Add(@{
+            level   = "warn"
+            code    = "budget_near_max"
+            label   = $Label
+            message = "$Label backups ($uTxt) are at ${usedPctOfBudget}% of your ${AllocPercent}% budget ($bTxt) - approaching max limit. Increase the percentage or free up space to keep more history."
+        })
+    }
+
+    return @($warnings)
+}
+
 function Read-ProfileMeta {
     param([string]$RootDir, [string]$ProfileId)
     $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
@@ -405,11 +488,14 @@ function Read-ProfileMeta {
         backupMode           = "local"
         cloudAutoSync        = $false
         cloudRetentionPolicy = "smart"
+        cloudKeepTodayCount  = 0
+        cloudKeepPerDay      = 1
         cloudKeepDays        = 7
+        cloudKeepPerWeek     = 1
         cloudKeepWeeks       = 4
         cloudKeepCount       = 15
-        cloudAllocEnabled    = $false
-        cloudAllocPercent    = 50
+        cloudAllocEnabled    = $true
+        cloudAllocPercent    = 80
         clusterEnabled       = $false
         clusterId            = "ArkManagerCluster"
         networkMode          = "auto"
@@ -436,11 +522,29 @@ function Read-ProfileMeta {
         if ($null -ne $obj.PSObject.Properties["cloudRetentionPolicy"] -and @("smart", "count", "tiered") -contains ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()) {
             $defaults.cloudRetentionPolicy = ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()
         }
+        if ($null -ne $obj.PSObject.Properties["cloudKeepTodayCount"]) {
+            $ktc = [int]$obj.cloudKeepTodayCount
+            if ($ktc -lt 0) { $ktc = 0 }
+            if ($ktc -gt 100) { $ktc = 100 }
+            $defaults.cloudKeepTodayCount = $ktc
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudKeepPerDay"]) {
+            $kpd = [int]$obj.cloudKeepPerDay
+            if ($kpd -lt 1) { $kpd = 1 }
+            if ($kpd -gt 24) { $kpd = 24 }
+            $defaults.cloudKeepPerDay = $kpd
+        }
         if ($null -ne $obj.PSObject.Properties["cloudKeepDays"]) {
             $kd = [int]$obj.cloudKeepDays
             if ($kd -lt 1) { $kd = 1 }
             if ($kd -gt 90) { $kd = 90 }
             $defaults.cloudKeepDays = $kd
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudKeepPerWeek"]) {
+            $kpw = [int]$obj.cloudKeepPerWeek
+            if ($kpw -lt 1) { $kpw = 1 }
+            if ($kpw -gt 10) { $kpw = 10 }
+            $defaults.cloudKeepPerWeek = $kpw
         }
         if ($null -ne $obj.PSObject.Properties["cloudKeepWeeks"]) {
             $kw = [int]$obj.cloudKeepWeeks

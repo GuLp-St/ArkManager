@@ -426,11 +426,14 @@ function Get-AllProfilesSummary {
                 playersOnline        = $pCount
                 cloudAutoSync        = [bool]$meta.cloudAutoSync
                 cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
+                cloudKeepTodayCount  = if ($null -ne $meta.cloudKeepTodayCount) { [int]$meta.cloudKeepTodayCount } else { 0 }
+                cloudKeepPerDay      = if ($null -ne $meta.cloudKeepPerDay -and [int]$meta.cloudKeepPerDay -ge 1) { [int]$meta.cloudKeepPerDay } else { 1 }
                 cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+                cloudKeepPerWeek     = if ($null -ne $meta.cloudKeepPerWeek -and [int]$meta.cloudKeepPerWeek -ge 1) { [int]$meta.cloudKeepPerWeek } else { 1 }
                 cloudKeepWeeks       = if ($null -ne $meta.cloudKeepWeeks) { [int]$meta.cloudKeepWeeks } else { 4 }
                 cloudKeepCount       = [int]$meta.cloudKeepCount
                 cloudAllocEnabled    = [bool]$meta.cloudAllocEnabled
-                cloudAllocPercent    = if ($null -ne $meta.cloudAllocPercent -and [int]$meta.cloudAllocPercent -ge 1) { [int]$meta.cloudAllocPercent } else { 50 }
+                cloudAllocPercent    = if ($null -ne $meta.cloudAllocPercent -and [int]$meta.cloudAllocPercent -ge 1) { [int]$meta.cloudAllocPercent } else { 80 }
                 clusterEnabled       = [bool]$meta.clusterEnabled
                 clusterId            = [string]$meta.clusterId
             })
@@ -712,14 +715,17 @@ function Read-BackupSettings {
         enabled           = $true
         intervalHours     = 2
         retentionPolicy   = "smart"
+        keepTodayCount    = 0
+        keepPerDay        = 1
         keepDays          = 7
+        keepPerWeek       = 1
         keepWeeks         = 4
         keepCount         = 12
         onlyIfRunning     = $true
-        localAllocEnabled = $false
+        localAllocEnabled = $true
         localAllocPercent = 10
-        cloudAllocEnabled = $false
-        cloudAllocPercent = 50
+        cloudAllocEnabled = $true
+        cloudAllocPercent = 80
     }
     if (-not (Test-Path $BackupSettingsPath)) { return $defaults }
     try {
@@ -730,11 +736,29 @@ function Read-BackupSettings {
         if ($null -ne $obj.PSObject.Properties["retentionPolicy"] -and @("smart", "count", "tiered") -contains ([string]$obj.retentionPolicy).ToLowerInvariant()) {
             $defaults.retentionPolicy = ([string]$obj.retentionPolicy).ToLowerInvariant()
         }
+        if ($null -ne $obj.PSObject.Properties["keepTodayCount"]) {
+            $ktc = [int]$obj.keepTodayCount
+            if ($ktc -lt 0) { $ktc = 0 }
+            if ($ktc -gt 100) { $ktc = 100 }
+            $defaults.keepTodayCount = $ktc
+        }
+        if ($null -ne $obj.PSObject.Properties["keepPerDay"]) {
+            $kpd = [int]$obj.keepPerDay
+            if ($kpd -lt 1) { $kpd = 1 }
+            if ($kpd -gt 24) { $kpd = 24 }
+            $defaults.keepPerDay = $kpd
+        }
         if ($null -ne $obj.PSObject.Properties["keepDays"]) {
             $kd = [int]$obj.keepDays
             if ($kd -lt 1) { $kd = 1 }
             if ($kd -gt 90) { $kd = 90 }
             $defaults.keepDays = $kd
+        }
+        if ($null -ne $obj.PSObject.Properties["keepPerWeek"]) {
+            $kpw = [int]$obj.keepPerWeek
+            if ($kpw -lt 1) { $kpw = 1 }
+            if ($kpw -gt 10) { $kpw = 10 }
+            $defaults.keepPerWeek = $kpw
         }
         if ($null -ne $obj.PSObject.Properties["keepWeeks"]) {
             $kw = [int]$obj.keepWeeks
@@ -1724,8 +1748,11 @@ function Get-BackupTaskStatus {
 
 function Sync-BackupScheduledTask {
     param([hashtable]$Settings)
+    $ktcVal = if ($null -ne $Settings.keepTodayCount) { [int]$Settings.keepTodayCount } else { 0 }
+    $kpdVal = if ($null -ne $Settings.keepPerDay -and [int]$Settings.keepPerDay -ge 1) { [int]$Settings.keepPerDay } else { 1 }
+    $kpwVal = if ($null -ne $Settings.keepPerWeek -and [int]$Settings.keepPerWeek -ge 1) { [int]$Settings.keepPerWeek } else { 1 }
     $kwVal = if ($null -ne $Settings.keepWeeks) { [int]$Settings.keepWeeks } else { 4 }
-    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -RetentionPolicy ' + $Settings.retentionPolicy + ' -KeepDays ' + $Settings.keepDays + ' -KeepWeeks ' + $kwVal + ' -KeepCount ' + $Settings.keepCount
+    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -RetentionPolicy ' + $Settings.retentionPolicy + ' -KeepTodayCount ' + $ktcVal + ' -KeepPerDay ' + $kpdVal + ' -KeepDays ' + $Settings.keepDays + ' -KeepPerWeek ' + $kpwVal + ' -KeepWeeks ' + $kwVal + ' -KeepCount ' + $Settings.keepCount
     if ($Settings.localAllocEnabled) {
         $lapVal = if ($null -ne $Settings.localAllocPercent -and [int]$Settings.localAllocPercent -ge 1) { [int]$Settings.localAllocPercent } else { 10 }
         $psArgs += ' -LocalAllocEnabled -LocalAllocPercent ' + $lapVal
@@ -3460,9 +3487,16 @@ function Get-OnboardingStatus {
                     modCount                  = $allMods.Count
                     usingDefaultAdminPassword = ($cfg["ADMIN_PASSWORD"] -eq "ChangeMeAdmin123")
                 }
-                updates           = (Read-UpdateCacheSummary)
-                managerUpdate     = (Read-ManagerUpdateCache)
-                lastSelfUpdate    = (Read-LastSelfUpdate)
+                updates               = (Read-UpdateCacheSummary)
+                managerUpdate         = (Read-ManagerUpdateCache)
+                lastSelfUpdate        = (Read-LastSelfUpdate)
+                backupStorageWarnings = @(try {
+                    $bsStat = Read-BackupSettings
+                    if ($bsStat.localAllocEnabled) {
+                        $lbStat = Get-LocalStorageBudgetInfo -RootDir $RootDir -ProfileId $activeId -AllocPercent $bsStat.localAllocPercent
+                        Get-StorageBudgetWarnings -Label "Local" -UsedBytes $lbStat.profileUsedBytes -BudgetBytes $lbStat.budgetBytes -AvgBackupBytes $lbStat.avgBackupBytes -AllocPercent $bsStat.localAllocPercent -Enabled $true
+                    } else { @() }
+                } catch { @() })
             }
             continue
         }
@@ -3651,10 +3685,25 @@ function Get-OnboardingStatus {
                 $crp = ([string]$body["cloudRetentionPolicy"]).Trim().ToLowerInvariant()
                 if (@("smart", "count", "tiered") -contains $crp) { $updates["cloudRetentionPolicy"] = $crp }
             }
+            if ($body.ContainsKey("cloudKeepTodayCount")) {
+                $cktc = [int]$body["cloudKeepTodayCount"]
+                if ($cktc -lt 0 -or $cktc -gt 100) { $cktc = 0 }
+                $updates["cloudKeepTodayCount"] = $cktc
+            }
+            if ($body.ContainsKey("cloudKeepPerDay")) {
+                $ckpd = [int]$body["cloudKeepPerDay"]
+                if ($ckpd -lt 1 -or $ckpd -gt 24) { $ckpd = 1 }
+                $updates["cloudKeepPerDay"] = $ckpd
+            }
             if ($body.ContainsKey("cloudKeepDays")) {
                 $ckd = [int]$body["cloudKeepDays"]
                 if ($ckd -lt 1 -or $ckd -gt 90) { $ckd = 7 }
                 $updates["cloudKeepDays"] = $ckd
+            }
+            if ($body.ContainsKey("cloudKeepPerWeek")) {
+                $ckpw = [int]$body["cloudKeepPerWeek"]
+                if ($ckpw -lt 1 -or $ckpw -gt 10) { $ckpw = 1 }
+                $updates["cloudKeepPerWeek"] = $ckpw
             }
             if ($body.ContainsKey("cloudKeepWeeks")) {
                 $ckw = [int]$body["cloudKeepWeeks"]
@@ -4572,10 +4621,15 @@ function Get-OnboardingStatus {
                 catch {
                     $cloudUpload = @{ ok = $false; error = $_.Exception.Message }
                 }
+                $storageWarnings = [System.Collections.Generic.List[object]]::new()
+                if ($null -ne $cloudUpload -and $null -ne $cloudUpload.storageWarnings) {
+                    foreach ($cw in @($cloudUpload.storageWarnings)) { $storageWarnings.Add($cw) }
+                }
                 if (-not $localRemoved) {
                     try {
                         $bsNow = Read-BackupSettings
                         [int64]$maxLocalBudget = 0
+                        $lbInfo = $null
                         if ($bsNow.localAllocEnabled) {
                             try {
                                 $lbInfo = Get-LocalStorageBudgetInfo -RootDir $RootDir -ProfileId $curId -AllocPercent $bsNow.localAllocPercent
@@ -4583,9 +4637,18 @@ function Get-OnboardingStatus {
                             } catch { }
                         }
                         $localList = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File)
-                        $localPrune = @(Select-BackupsToPrune -Items $localList -Policy $bsNow.retentionPolicy -DailyDays $bsNow.keepDays -KeepWeeks $bsNow.keepWeeks -KeepCount $bsNow.keepCount -MaxBudgetBytes $maxLocalBudget)
+                        $localPrune = @(Select-BackupsToPrune -Items $localList -Policy $bsNow.retentionPolicy -KeepTodayCount $bsNow.keepTodayCount -KeepPerDay $bsNow.keepPerDay -DailyDays $bsNow.keepDays -KeepPerWeek $bsNow.keepPerWeek -KeepWeeks $bsNow.keepWeeks -KeepCount $bsNow.keepCount -MaxBudgetBytes $maxLocalBudget)
                         foreach ($lfOld in $localPrune) {
                             Remove-Item -LiteralPath $lfOld.FullName -Force -ErrorAction SilentlyContinue
+                        }
+                        if ($bsNow.localAllocEnabled -and $maxLocalBudget -gt 0) {
+                            $remLocal = @(Get-ChildItem -LiteralPath $BackupDir -Filter "*.zip" -File -ErrorAction SilentlyContinue)
+                            [int64]$remBytes = 0
+                            foreach ($rz in $remLocal) { $remBytes += [int64]$rz.Length }
+                            [int64]$avgB = if ($remLocal.Count -gt 0) { [int64][math]::Round([double]$remBytes / [double]$remLocal.Count) } else { [int64]$info.Length }
+                            foreach ($lw in @(Get-StorageBudgetWarnings -Label "Local" -UsedBytes $remBytes -BudgetBytes $maxLocalBudget -AvgBackupBytes $avgB -AllocPercent $bsNow.localAllocPercent -Enabled $true)) {
+                                $storageWarnings.Add($lw)
+                            }
                         }
                     } catch { }
                 }
@@ -4599,10 +4662,13 @@ function Get-OnboardingStatus {
                 else {
                     "Created backup $zipName"
                 }
-                Send-Json -Response $res -Data @{ ok = $true; name = $zipName; sizeMB = $sizeMB; backupMode = $bMode; localRemoved = $localRemoved; message = $msg; cloudUpload = $cloudUpload }
+                Send-Json -Response $res -Data @{ ok = $true; name = $zipName; sizeMB = $sizeMB; backupMode = $bMode; localRemoved = $localRemoved; message = $msg; cloudUpload = $cloudUpload; storageWarnings = @($storageWarnings) }
                 $cErr = ($null -ne $cloudUpload -and -not $cloudUpload.ok)
                 $cTxt = if ($cErr) { " | cloud error: " + $cloudUpload.error } elseif ($null -ne $cloudUpload -and $cloudUpload.ok) { " | cloud upload OK" } else { "" }
-                Write-MgrLog -Category "backups" -Level $(if ($cErr) { "warn" } else { "ok" }) -ProfileId $curId -Action "Manual Backup" -Detail "$msg ($sizeMB MB)$cTxt"
+                Write-MgrLog -Category "backups" -Level $(if ($cErr -or $storageWarnings.Count -gt 0) { "warn" } else { "ok" }) -ProfileId $curId -Action "Manual Backup" -Detail "$msg ($sizeMB MB)$cTxt"
+                foreach ($sw in $storageWarnings) {
+                    Write-MgrLog -Category "backups" -Level "warn" -ProfileId $curId -Action "Backup Storage Warning" -Detail $sw.message
+                }
             }
             finally {
                 if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -4725,7 +4791,21 @@ function Get-OnboardingStatus {
                     }
                 }
             }
-            Send-Json -Response $res -Data @{ ok = $true; local = $localInfo; cloud = $cloudInfo; settings = $bs }
+            $scanWarnings = [System.Collections.Generic.List[object]]::new()
+            if ($localInfo -and -not $localInfo.error -and $bs.localAllocEnabled) {
+                foreach ($lw in @(Get-StorageBudgetWarnings -Label "Local" -UsedBytes $localInfo.profileUsedBytes -BudgetBytes $localInfo.budgetBytes -AvgBackupBytes $localInfo.avgBackupBytes -AllocPercent $bs.localAllocPercent -Enabled $true)) {
+                    $scanWarnings.Add($lw)
+                }
+            }
+            if ($cloudInfo -and -not $cloudInfo.error -and $bs.cloudAllocEnabled -and $cloudInfo.usableBytes -gt 0) {
+                $cpct = [math]::Min(90, [math]::Max(1, [int]$bs.cloudAllocPercent))
+                [int64]$cBudget = [int64][math]::Floor([double]$cloudInfo.usableBytes * ($cpct / 100.0))
+                [int64]$cAvg = if ($localInfo -and $localInfo.avgBackupBytes -gt 0) { [int64]$localInfo.avgBackupBytes } else { [int64]50MB }
+                foreach ($cw in @(Get-StorageBudgetWarnings -Label "Cloud" -UsedBytes $cloudInfo.profileUsedBytes -BudgetBytes $cBudget -AvgBackupBytes $cAvg -AllocPercent $cpct -Enabled $true)) {
+                    $scanWarnings.Add($cw)
+                }
+            }
+            Send-Json -Response $res -Data @{ ok = $true; local = $localInfo; cloud = $cloudInfo; settings = $bs; warnings = @($scanWarnings) }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/backups/bulk-delete") {
@@ -4799,7 +4879,10 @@ function Get-OnboardingStatus {
             $intervalHours = if ($body.ContainsKey("intervalHours")) { [int]$body["intervalHours"] } else { $current.intervalHours }
             $retentionPolicy = if ($body.ContainsKey("retentionPolicy")) { ([string]$body["retentionPolicy"]).Trim().ToLowerInvariant() } else { $current.retentionPolicy }
             if (@("smart", "count", "tiered") -notcontains $retentionPolicy) { $retentionPolicy = "smart" }
+            $keepTodayCount = if ($body.ContainsKey("keepTodayCount")) { [int]$body["keepTodayCount"] } else { $current.keepTodayCount }
+            $keepPerDay = if ($body.ContainsKey("keepPerDay")) { [int]$body["keepPerDay"] } else { $current.keepPerDay }
             $keepDays = if ($body.ContainsKey("keepDays")) { [int]$body["keepDays"] } else { $current.keepDays }
+            $keepPerWeek = if ($body.ContainsKey("keepPerWeek")) { [int]$body["keepPerWeek"] } else { $current.keepPerWeek }
             $keepWeeks = if ($body.ContainsKey("keepWeeks")) { [int]$body["keepWeeks"] } else { $current.keepWeeks }
             $keepCount = if ($body.ContainsKey("keepCount")) { [int]$body["keepCount"] } else { $current.keepCount }
             $onlyIfRunning = if ($body.ContainsKey("onlyIfRunning")) { [bool]$body["onlyIfRunning"] } else { $current.onlyIfRunning }
@@ -4810,8 +4893,17 @@ function Get-OnboardingStatus {
             if ($intervalHours -lt 1 -or $intervalHours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Interval must be between 1 and 168 hours." } -StatusCode 400; continue
             }
+            if ($keepTodayCount -lt 0 -or $keepTodayCount -gt 100) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Today keep count must be between 0 (all) and 100." } -StatusCode 400; continue
+            }
+            if ($keepPerDay -lt 1 -or $keepPerDay -gt 24) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Keep per past day must be between 1 and 24." } -StatusCode 400; continue
+            }
             if ($keepDays -lt 1 -or $keepDays -gt 90) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Past days must be between 1 and 90." } -StatusCode 400; continue
+            }
+            if ($keepPerWeek -lt 1 -or $keepPerWeek -gt 10) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Keep per past week must be between 1 and 10." } -StatusCode 400; continue
             }
             if ($keepWeeks -lt 0 -or $keepWeeks -gt 52) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Past weeks must be between 0 and 52." } -StatusCode 400; continue
@@ -4829,7 +4921,10 @@ function Get-OnboardingStatus {
                 enabled           = $enabled
                 intervalHours     = $intervalHours
                 retentionPolicy   = $retentionPolicy
+                keepTodayCount    = $keepTodayCount
+                keepPerDay        = $keepPerDay
                 keepDays          = $keepDays
+                keepPerWeek       = $keepPerWeek
                 keepWeeks         = $keepWeeks
                 keepCount         = $keepCount
                 onlyIfRunning     = $onlyIfRunning
@@ -4853,7 +4948,10 @@ function Get-OnboardingStatus {
             # Mirror unified retention policy to cloud profile metadata so Local & Cloud stay in sync
             $metaUpd = @{
                 cloudRetentionPolicy = $retentionPolicy
+                cloudKeepTodayCount  = $keepTodayCount
+                cloudKeepPerDay      = $keepPerDay
                 cloudKeepDays        = $keepDays
+                cloudKeepPerWeek     = $keepPerWeek
                 cloudKeepWeeks       = $keepWeeks
                 cloudKeepCount       = $keepCount
                 cloudAllocEnabled    = $cloudAllocEnabled
@@ -4867,10 +4965,11 @@ function Get-OnboardingStatus {
                 }
             }
             [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta $metaUpd)
+            $todayTxt = if ($keepTodayCount -gt 0) { "latest $keepTodayCount today" } else { "all today" }
             $retDesc = if ($retentionPolicy -eq "smart") {
-                "all today + 1/day for past ${keepDays}d"
+                "$todayTxt + ${keepPerDay}/day for past ${keepDays}d"
             } elseif ($retentionPolicy -eq "tiered") {
-                "all today + 1/day ${keepDays}d" + $(if ($keepWeeks -gt 0) { " + 1/wk ${keepWeeks}w" } else { "" })
+                "$todayTxt + ${keepPerDay}/day ${keepDays}d" + $(if ($keepWeeks -gt 0) { " + ${keepPerWeek}/wk ${keepWeeks}w" } else { "" })
             } elseif ($keepCount -eq 0) {
                 "unlimited"
             } else {

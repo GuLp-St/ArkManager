@@ -1620,11 +1620,14 @@ function Sync-CloudProfileBundle {
             clusterId      = [string]$meta.clusterId
             cloudAutoSync        = [bool]$meta.cloudAutoSync
             cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
+            cloudKeepTodayCount  = if ($null -ne $meta.cloudKeepTodayCount) { [int]$meta.cloudKeepTodayCount } else { 0 }
+            cloudKeepPerDay      = if ($null -ne $meta.cloudKeepPerDay -and [int]$meta.cloudKeepPerDay -ge 1) { [int]$meta.cloudKeepPerDay } else { 1 }
             cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+            cloudKeepPerWeek     = if ($null -ne $meta.cloudKeepPerWeek -and [int]$meta.cloudKeepPerWeek -ge 1) { [int]$meta.cloudKeepPerWeek } else { 1 }
             cloudKeepWeeks       = if ($null -ne $meta.cloudKeepWeeks) { [int]$meta.cloudKeepWeeks } else { 4 }
             cloudKeepCount       = [int]$meta.cloudKeepCount
             cloudAllocEnabled    = [bool]$meta.cloudAllocEnabled
-            cloudAllocPercent    = if ($null -ne $meta.cloudAllocPercent -and [int]$meta.cloudAllocPercent -ge 1) { [int]$meta.cloudAllocPercent } else { 50 }
+            cloudAllocPercent    = if ($null -ne $meta.cloudAllocPercent -and [int]$meta.cloudAllocPercent -ge 1) { [int]$meta.cloudAllocPercent } else { 80 }
             hasBundle      = $true
             latestBackup   = $latestBackup
             updatedAt      = (Get-Date).ToUniversalTime().ToString("o")
@@ -1657,10 +1660,14 @@ function Upload-CloudProfileBackupZip {
 
     $pruned = 0
     $policy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
+    $keepTodayCount = if ($null -ne $meta.cloudKeepTodayCount) { [int]$meta.cloudKeepTodayCount } else { 0 }
+    $keepPerDay = if ($null -ne $meta.cloudKeepPerDay -and [int]$meta.cloudKeepPerDay -ge 1) { [int]$meta.cloudKeepPerDay } else { 1 }
     $keepDays = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+    $keepPerWeek = if ($null -ne $meta.cloudKeepPerWeek -and [int]$meta.cloudKeepPerWeek -ge 1) { [int]$meta.cloudKeepPerWeek } else { 1 }
     $keepWeeks = if ($null -ne $meta.cloudKeepWeeks) { [int]$meta.cloudKeepWeeks } else { 4 }
     $keepCount = [int]$meta.cloudKeepCount
     [int64]$maxCloudBudgetBytes = 0
+    $usage = $null
     if ($meta.cloudAllocEnabled -and [int]$meta.cloudAllocPercent -gt 0) {
         try {
             $usage = Get-CloudStorageUsageInfo -Config $Config -ProfileId $pidClean
@@ -1671,11 +1678,24 @@ function Upload-CloudProfileBackupZip {
         } catch { }
     }
     $cloudList = @(Get-CloudProfileBackups -Config $Config -ProfileId $pidClean)
-    $toPrune = @(Select-BackupsToPrune -Items $cloudList -Policy $policy -DailyDays $keepDays -KeepWeeks $keepWeeks -KeepCount $keepCount -MaxBudgetBytes $maxCloudBudgetBytes)
+    $toPrune = @(Select-BackupsToPrune -Items $cloudList -Policy $policy -KeepTodayCount $keepTodayCount -KeepPerDay $keepPerDay -DailyDays $keepDays -KeepPerWeek $keepPerWeek -KeepWeeks $keepWeeks -KeepCount $keepCount -MaxBudgetBytes $maxCloudBudgetBytes)
+    $prunedNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($old in $toPrune) {
         try {
             Invoke-CloudDeleteRaw -Config $Config -SubKey ("profiles/$pidClean/backups/" + $old.name)
+            [void]$prunedNames.Add([string]$old.name)
             $pruned++
+        } catch { }
+    }
+
+    $cloudWarnings = @()
+    if ($meta.cloudAllocEnabled -and $maxCloudBudgetBytes -gt 0) {
+        try {
+            $remaining = @($cloudList | Where-Object { -not $prunedNames.Contains([string]$_.name) })
+            [int64]$remBytes = 0
+            foreach ($r in $remaining) { $remBytes += [int64]$r.sizeBytes }
+            [int64]$avgB = if ($remaining.Count -gt 0) { [int64][math]::Round([double]$remBytes / [double]$remaining.Count) } else { [int64](Get-Item -LiteralPath $LocalZipPath).Length }
+            $cloudWarnings = @(Get-StorageBudgetWarnings -Label "Cloud" -UsedBytes $remBytes -BudgetBytes $maxCloudBudgetBytes -AvgBackupBytes $avgB -AllocPercent ([int]$meta.cloudAllocPercent) -Enabled $true)
         } catch { }
     }
 
@@ -1685,11 +1705,12 @@ function Upload-CloudProfileBackupZip {
 
     $sizeMB = [math]::Round(((Get-Item -LiteralPath $LocalZipPath).Length) / 1MB, 2)
     return @{
-        ok      = $true
-        name    = $zipName
-        sizeMB  = $sizeMB
-        pruned  = $pruned
-        message = "Uploaded $zipName ($sizeMB MB) to cloud profile '$pidClean'" + $(if ($pruned -gt 0) { " | pruned $pruned old" } else { "" })
+        ok              = $true
+        name            = $zipName
+        sizeMB          = $sizeMB
+        pruned          = $pruned
+        storageWarnings = @($cloudWarnings)
+        message         = "Uploaded $zipName ($sizeMB MB) to cloud profile '$pidClean'" + $(if ($pruned -gt 0) { " | pruned $pruned old" } else { "" })
     }
 }
 
