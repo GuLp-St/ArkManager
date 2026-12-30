@@ -579,10 +579,6 @@
             <span><strong>Crash Auto-Restart Watchdog</strong><br><span class="muted" style="font-size:11.5px;">24/7 Manager background &bull; <span id="watchdogHeartbeatPill">active</span></span></span>
             <input type="checkbox" id="autoCrashRestart" checked>
           </label>
-          <label class="toggle-item mb">
-            <span><strong>Auto-Kick Phantom Players</strong><br><span class="muted" style="font-size:11.5px;">Auto-kicks stuck sessions after crash / timeout</span></span>
-            <input type="checkbox" id="autoKickPhantomPlayers" checked>
-          </label>
           <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
             <div style="margin-bottom:7px;">
               <strong style="font-size:12.5px;">Auto-Start on Windows Boot</strong>
@@ -828,6 +824,14 @@
           <div class="copy-box"><span id="netResolvedAddr">—</span><button class="btn btn-sm" onclick="copyText('netResolvedAddr')">Copy</button></div>
           <div class="stat-label" style="margin-top:10px;">Players In-Game Console (press Tab in ARK)</div>
           <div class="copy-box"><span id="netResolvedConsole">—</span><button class="btn btn-sm" onclick="copyText('netResolvedConsole')">Copy</button></div>
+
+          <label class="toggle-item" style="margin-top:12px; justify-content:space-between;">
+            <span><strong>Auto-Kick Phantom Players</strong><br><span class="muted" style="font-size:11.5px;">Auto-kicks stuck sessions after crash / timeout</span></span>
+            <span class="switch-toggle">
+              <input type="checkbox" id="autoKickPhantomPlayers" checked onchange="saveAutoKickPhantomToggle(this.checked)">
+              <span class="switch-slider"></span>
+            </span>
+          </label>
 
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:auto; padding-top:12px;">
             <span class="muted" style="font-size:11.5px;" id="netSummaryLine">—</span>
@@ -2067,7 +2071,7 @@ async function switchTab(tab) {
   if (tab === 'dashboard') { loadSaveHistory(); loadChat(); }
   if (tab === 'players') refreshActivePlayersSubTab();
   if (tab === 'updates') { loadAutomation(); loadRemoteControl(); checkUpdates(true); checkManagerUpdate(true); }
-  if (tab === 'network') { loadNetwork(); loadPortalSync(); }
+  if (tab === 'network') { loadNetwork(); loadPortalSync(); loadAutomation(); }
   if (tab === 'settings') loadUnifiedSettings();
   if (tab === 'mods') loadMods();
   if (tab === 'backups') loadBackups();
@@ -2749,7 +2753,7 @@ async function switchLocalProfile(profileId) {
   else if (tab === 'mods') loadMods();
   else if (tab === 'backups') loadBackups();
   else if (tab === 'players') refreshActivePlayersSubTab();
-  else if (tab === 'network') { loadNetwork(); loadPortalSync(); }
+  else if (tab === 'network') { loadNetwork(); loadPortalSync(); loadAutomation(); }
   else if (tab === 'updates') { loadAutomation(); checkUpdates(true); }
 }
 
@@ -3711,6 +3715,24 @@ async function saveAutomation() {
   const { data } = await api('/api/automation', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   if (data.ok) onAutoCheckUiChange();
+}
+async function saveAutoKickPhantomToggle(enabled) {
+  const el = document.getElementById('autoKickPhantomPlayers');
+  if (el) el.disabled = true;
+  try {
+    const { data } = await api('/api/automation', 'POST', { autoKickPhantomPlayers: !!enabled });
+    if (data && data.ok) {
+      toast(enabled ? 'Auto-Kick Phantom Players enabled.' : 'Auto-Kick Phantom Players disabled.', 'ok');
+    } else {
+      toast((data && data.error) || 'Failed to update Auto-Kick Phantom Players.', 'err');
+      await loadAutomation();
+    }
+  } catch (e) {
+    toast('Failed to update Auto-Kick Phantom Players.', 'err');
+    await loadAutomation();
+  } finally {
+    if (el) el.disabled = false;
+  }
 }
 async function confirmAndUpdateServer() {
   const players = Number(lastOnlinePlayersCount || 0);
