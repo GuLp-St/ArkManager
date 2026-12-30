@@ -3356,6 +3356,8 @@ async function deleteActiveProfile() {
   await openDeleteProfileModal(activeProfileIdState);
 }
 
+let prevDashServerState = '';
+
 async function refreshStatus() {
   try {
     const { data } = await api('/api/status');
@@ -3386,6 +3388,10 @@ async function refreshStatus() {
     document.getElementById('dashSession').textContent = c.sessionName || 'ARK Server';
     document.getElementById('dashSubtitle').textContent = `Map: ${c.mapName} • ${c.modCount} Mod(s) • Max ${c.maxPlayers} Players • RCON ${c.rconEnabled ? 'On' : 'Off'}`;
     const srvState = s.state || (s.running ? 'online' : 'offline');
+    if (prevDashServerState === 'starting' && srvState === 'online' && typeof loadMods === 'function') {
+      loadMods();
+    }
+    prevDashServerState = srvState;
     const setBadge = (id) => {
       const el = document.getElementById(id);
       el.className = 'badge ' + (srvState === 'online' ? 'online' : (srvState === 'starting' ? 'warn' : 'offline'));

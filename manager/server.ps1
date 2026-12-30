@@ -375,8 +375,8 @@ function Get-ModLocalStatusMap {
     $map = @{}
     foreach ($id in @($ModIds)) {
         if (-not ($id -match '^\d+$')) { continue }
-        $modFile = Join-Path $ModsDir ($id + ".mod")
-        if (-not (Test-Path -LiteralPath $modFile)) {
+        $mInfo = Get-LocalModMarkerInfo -ModsDir $ModsDir -ModId $id
+        if (-not $mInfo.installed) {
             $map[$id] = "missing"
         }
         elseif ($cacheOutdated.ContainsKey($id)) {
@@ -1790,8 +1790,8 @@ function Get-UseCacheDeferredInfo {
     $allMods = Get-AllConfiguredModIds -Cfg $cfg
     $missing = [System.Collections.Generic.List[string]]::new()
     foreach ($id in $allMods) {
-        $modFile = Join-Path $ModsDir ($id + ".mod")
-        if (-not (Test-Path -LiteralPath $modFile)) {
+        $mInfo = Get-LocalModMarkerInfo -ModsDir $ModsDir -ModId $id
+        if (-not $mInfo.installed) {
             $missing.Add($id)
         }
     }
@@ -2069,15 +2069,19 @@ function Invoke-UpdateCheck {
         }
 
         foreach ($id in $modIds) {
-            $modFile = Join-Path $ModsDir ($id + ".mod")
+            $mInfo = Get-LocalModMarkerInfo -ModsDir $ModsDir -ModId $id
             $localUtc = $null
             $isMissing = $true
             $localStr = "Not downloaded yet"
-            if (Test-Path -LiteralPath $modFile) {
-                $dt = (Get-Item -LiteralPath $modFile).LastWriteTimeUtc
-                $localUtc = [int64](($dt - [datetime]'1970-01-01T00:00:00Z').TotalSeconds)
-                $localStr = $dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+            if ($mInfo.installed) {
                 $isMissing = $false
+                if ($null -ne $mInfo.lastWriteUtc) {
+                    $dt = [datetime]$mInfo.lastWriteUtc
+                    $localUtc = [int64](($dt - [datetime]'1970-01-01T00:00:00Z').TotalSeconds)
+                    $localStr = $dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                } else {
+                    $localStr = "Installed"
+                }
             }
             $title = if ($KnownMods.ContainsKey($id)) { $KnownMods[$id] } else { "Workshop Mod $id" }
             $remoteUtc = $null
@@ -2140,10 +2144,10 @@ function Sync-UpdateCacheToConfiguredMods {
         $filteredMods = @($cachedMods | Where-Object { $null -ne $_ -and ($cfgIds -contains ([string]$_.id)) })
         $changed = ($filteredMods.Count -ne $cachedMods.Count)
         foreach ($m in $filteredMods) {
-            $modFile = Join-Path $ModsDir (([string]$m.id) + ".mod")
+            $mInfo = Get-LocalModMarkerInfo -ModsDir $ModsDir -ModId ([string]$m.id)
             $hasMissingProp = ($null -ne $m.PSObject.Properties["missingLocal"])
             $curMissing = if ($hasMissingProp) { [bool]$m.missingLocal } else { $false }
-            if (-not (Test-Path -LiteralPath $modFile)) {
+            if (-not $mInfo.installed) {
                 if (-not $hasMissingProp -or -not $curMissing -or [bool]$m.updateAvailable -or ([string]$m.localUpdated -ne "Not downloaded yet")) {
                     $m | Add-Member -NotePropertyName missingLocal -NotePropertyValue $true -Force
                     $m | Add-Member -NotePropertyName updateAvailable -NotePropertyValue $false -Force
@@ -2153,8 +2157,8 @@ function Sync-UpdateCacheToConfiguredMods {
             }
             else {
                 if (-not $hasMissingProp -or $curMissing -or ([string]$m.localUpdated -in @("Missing", "Not downloaded yet"))) {
-                    $dt = (Get-Item -LiteralPath $modFile).LastWriteTimeUtc
-                    $m | Add-Member -NotePropertyName localUpdated -NotePropertyValue ($dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")) -Force
+                    $lStr = if ($null -ne $mInfo.lastWriteUtc) { ([datetime]$mInfo.lastWriteUtc).ToLocalTime().ToString("yyyy-MM-dd HH:mm") } else { "Installed" }
+                    $m | Add-Member -NotePropertyName localUpdated -NotePropertyValue $lStr -Force
                     $m | Add-Member -NotePropertyName missingLocal -NotePropertyValue $false -Force
                     $m | Add-Member -NotePropertyName updateAvailable -NotePropertyValue $false -Force
                     $changed = $true

@@ -839,6 +839,47 @@ function Sync-ProfileInstance {
     return @{ ok = $true; linked = $true; hardlinks = $hardlinkCount }
 }
 
+function Get-LocalModMarkerInfo {
+    param(
+        [string]$ModsDir,
+        [string]$ModId
+    )
+    if ([string]::IsNullOrWhiteSpace($ModsDir) -or [string]::IsNullOrWhiteSpace($ModId)) {
+        return @{ installed = $false; hasModFile = $false; markerPath = $null; lastWriteUtc = $null }
+    }
+    $cleanId = ([string]$ModId).Trim()
+    $modFile = Join-Path $ModsDir ($cleanId + ".mod")
+    if (Test-Path -LiteralPath $modFile) {
+        try {
+            $fi = Get-Item -LiteralPath $modFile -ErrorAction Stop
+            return @{ installed = $true; hasModFile = $true; markerPath = $modFile; lastWriteUtc = $fi.LastWriteTimeUtc }
+        } catch {
+            return @{ installed = $true; hasModFile = $true; markerPath = $modFile; lastWriteUtc = $null }
+        }
+    }
+    $modDir = Join-Path $ModsDir $cleanId
+    if (Test-Path -LiteralPath $modDir) {
+        try {
+            $children = @(Get-ChildItem -LiteralPath $modDir -Force -ErrorAction SilentlyContinue)
+            if ($children.Count -gt 0) {
+                $marker = $modDir
+                $modInfo = Join-Path $modDir "mod.info"
+                $modMeta = Join-Path $modDir "modmeta.info"
+                if (Test-Path -LiteralPath $modInfo) { $marker = $modInfo }
+                elseif (Test-Path -LiteralPath $modMeta) { $marker = $modMeta }
+                $mi = Get-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+                return @{
+                    installed    = $true
+                    hasModFile   = $false
+                    markerPath   = $marker
+                    lastWriteUtc = if ($mi) { $mi.LastWriteTimeUtc } else { $null }
+                }
+            }
+        } catch { }
+    }
+    return @{ installed = $false; hasModFile = $false; markerPath = $null; lastWriteUtc = $null }
+}
+
 function Get-LocalProfileIds {
     param([string]$RootDir)
     $proot = Get-ProfilesRoot -RootDir $RootDir

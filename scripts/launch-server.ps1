@@ -230,11 +230,14 @@ if ($meta.clusterEnabled) {
 # Always tag process with profile ID for reliable multi-server PID tracking
 Add-CliFlag -FlagName "-ArkProfile" -Value $p.ProfileId
 
-# Detect missing local .mod files so -usecache is automatically deferred on fresh installs
+# Detect missing local mod files so -usecache is automatically deferred on fresh installs
 $sharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
 $missingMods = @()
 if ($allModsList.Count -gt 0) {
-    $missingMods = @($allModsList | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sharedModsDir ("$_" + ".mod"))) })
+    $missingMods = @($allModsList | Where-Object {
+        $info = Get-LocalModMarkerInfo -ModsDir $sharedModsDir -ModId $_
+        (-not $info.installed) -or (-not $info.hasModFile)
+    })
 }
 $useCacheDeferred = $false
 if ($missingMods.Count -gt 0 -and $seenFlags.ContainsKey("-automanagedmods") -and $seenFlags.ContainsKey("-usecache")) {
@@ -400,103 +403,170 @@ if ($allModsList.Count -gt 0) {
                 $modLog = Join-Path $p.LogsDir "mod-download.log"
                 $consoleLogPath = Join-Path $tpSteamCmdDir "logs\console_log.txt"
                 $workshopDir = Join-Path $tpSteamCmdDir "steamapps\workshop"
-                $startOffset = 0L
-                if (Test-Path -LiteralPath $consoleLogPath) {
-                    try { $startOffset = (Get-Item -LiteralPath $consoleLogPath).Length } catch { $startOffset = 0L }
+                $allLogText = [System.Text.StringBuilder]::new()
+
+                function Test-WorkshopModDownloaded {
+                    param([string]$ModId)
+                    $wsDir = Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $ModId)
+                    if (-not (Test-Path -LiteralPath $wsDir)) { return $false }
+                    try {
+                        return (@(Get-ChildItem -LiteralPath $wsDir -Force -ErrorAction SilentlyContinue).Count -gt 0)
+                    } catch {
+                        return $false
+                    }
                 }
-                $scArgs = [System.Collections.Generic.List[string]]::new()
-                $scArgs.Add("+login")
-                $scArgs.Add("anonymous")
-                foreach ($mid in $modsToSync) {
-                    $scArgs.Add("+workshop_download_item")
-                    $scArgs.Add("346110")
-                    $scArgs.Add($mid)
-                }
-                $scArgs.Add("+quit")
-                Write-Host "[INFO] Downloading $($modsToSync.Count) Workshop mod(s): $($modsToSync -join ', ')..." -ForegroundColor Cyan
-                Write-Host "       Log: $modLog"
-                try {
-                    $scProc = Start-Process -FilePath $tpSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $tpSteamCmdDir -NoNewWindow -PassThru
-                    $null = $scProc.Handle
-                    $lastMb = -1.0
-                    $lastMod = ""
-                    $lastBeat = Get-Date
+
+                function Invoke-SteamCmdWorkshopDownload {
+                    param(
+                        [string[]]$ModIds,
+                        [switch]$Validate,
+                        [string]$Label = "batch"
+                    )
+                    $startOffset = 0L
+                    if (Test-Path -LiteralPath $consoleLogPath) {
+                        try { $startOffset = (Get-Item -LiteralPath $consoleLogPath).Length } catch { $startOffset = 0L }
+                    }
+                    $scArgs = [System.Collections.Generic.List[string]]::new()
+                    $scArgs.Add("+login")
+                    $scArgs.Add("anonymous")
+                    foreach ($mid in $ModIds) {
+                        $scArgs.Add("+workshop_download_item")
+                        $scArgs.Add("346110")
+                        $scArgs.Add($mid)
+                        if ($Validate) { $scArgs.Add("validate") }
+                    }
+                    $scArgs.Add("+quit")
+
                     $doneIds = @{}
-                    $curId = $modsToSync[0]
-                    while (-not $scProc.HasExited) {
-                        Start-Sleep -Seconds 5
-                        if ($scProc.HasExited) { break }
-                        $newText = ""
+                    $scExit = $null
+                    $finalText = ""
+                    try {
+                        $scProc = Start-Process -FilePath $tpSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $tpSteamCmdDir -NoNewWindow -PassThru
+                        $null = $scProc.Handle
+                        $lastMb = -1.0
+                        $lastMod = ""
+                        $lastBeat = Get-Date
+                        $curId = $ModIds[0]
+                        while (-not $scProc.HasExited) {
+                            Start-Sleep -Seconds 5
+                            if ($scProc.HasExited) { break }
+                            $newText = ""
+                            if (Test-Path -LiteralPath $consoleLogPath) {
+                                try {
+                                    $fs = [System.IO.File]::Open($consoleLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                                    try {
+                                        if ($fs.Length -lt $startOffset) { $startOffset = 0L }
+                                        if ($fs.Length -gt $startOffset) {
+                                            $fs.Seek($startOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
+                                            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+                                            $newText = $sr.ReadToEnd()
+                                            $sr.Dispose()
+                                        }
+                                    } finally {
+                                        $fs.Dispose()
+                                    }
+                                } catch { }
+                            }
+                            if ($newText) {
+                                $dlMatches = [regex]::Matches($newText, 'Downloading item (\d+)')
+                                if ($dlMatches.Count -gt 0) {
+                                    $curId = $dlMatches[$dlMatches.Count - 1].Groups[1].Value
+                                }
+                                foreach ($sm in [regex]::Matches($newText, 'Success\. Downloaded item (\d+)')) {
+                                    $doneIds[$sm.Groups[1].Value] = $true
+                                }
+                            }
+                            $totalBytes = 0L
+                            if (Test-Path -LiteralPath $workshopDir) {
+                                try {
+                                    $wsFiles = Get-ChildItem -LiteralPath $workshopDir -Recurse -File -ErrorAction SilentlyContinue
+                                    foreach ($wf in $wsFiles) { $totalBytes += $wf.Length }
+                                } catch { }
+                            }
+                            $mb = [math]::Round($totalBytes / 1MB, 1)
+                            $elapsedBeat = ((Get-Date) - $lastBeat).TotalSeconds
+                            if ($mb -ne $lastMb -or $curId -ne $lastMod -or $elapsedBeat -ge 15) {
+                                Write-Host ("[PROGRESS] [{0}] Mod {1} ({2}/{3} done) - {4} MB downloaded so far..." -f $Label, $curId, $doneIds.Count, $ModIds.Count, $mb) -ForegroundColor DarkCyan
+                                $lastMb = $mb
+                                $lastMod = $curId
+                                $lastBeat = Get-Date
+                            }
+                        }
+                        $scProc.WaitForExit()
                         if (Test-Path -LiteralPath $consoleLogPath) {
                             try {
-                                $fs = [System.IO.File]::Open($consoleLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                                $fs2 = [System.IO.File]::Open($consoleLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
                                 try {
-                                    if ($fs.Length -lt $startOffset) { $startOffset = 0L }
-                                    if ($fs.Length -gt $startOffset) {
-                                        $fs.Seek($startOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
-                                        $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
-                                        $newText = $sr.ReadToEnd()
-                                        $sr.Dispose()
+                                    if ($fs2.Length -lt $startOffset) { $startOffset = 0L }
+                                    if ($fs2.Length -gt $startOffset) {
+                                        $fs2.Seek($startOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
+                                        $sr2 = New-Object System.IO.StreamReader($fs2, [System.Text.Encoding]::UTF8)
+                                        $finalText = $sr2.ReadToEnd()
+                                        $sr2.Dispose()
                                     }
                                 } finally {
-                                    $fs.Dispose()
+                                    $fs2.Dispose()
                                 }
                             } catch { }
                         }
-                        if ($newText) {
-                            $dlMatches = [regex]::Matches($newText, 'Downloading item (\d+)')
-                            if ($dlMatches.Count -gt 0) {
-                                $curId = $dlMatches[$dlMatches.Count - 1].Groups[1].Value
-                            }
-                            foreach ($sm in [regex]::Matches($newText, 'Success\. Downloaded item (\d+)')) {
+                        if ($finalText) {
+                            foreach ($sm in [regex]::Matches($finalText, 'Success\. Downloaded item (\d+)')) {
                                 $doneIds[$sm.Groups[1].Value] = $true
                             }
+                            [void]$allLogText.AppendLine("=== [$Label] $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ===")
+                            [void]$allLogText.AppendLine($finalText)
                         }
-                        $totalBytes = 0L
-                        if (Test-Path -LiteralPath $workshopDir) {
-                            try {
-                                $wsFiles = Get-ChildItem -LiteralPath $workshopDir -Recurse -File -ErrorAction SilentlyContinue
-                                foreach ($wf in $wsFiles) { $totalBytes += $wf.Length }
-                            } catch { }
-                        }
-                        $mb = [math]::Round($totalBytes / 1MB, 1)
-                        $elapsedBeat = ((Get-Date) - $lastBeat).TotalSeconds
-                        if ($mb -ne $lastMb -or $curId -ne $lastMod -or $elapsedBeat -ge 15) {
-                            Write-Host ("[PROGRESS] Mod {0} ({1}/{2} done) - {3} MB downloaded so far..." -f $curId, $doneIds.Count, $modsToSync.Count, $mb) -ForegroundColor DarkCyan
-                            $lastMb = $mb
-                            $lastMod = $curId
-                            $lastBeat = Get-Date
-                        }
+                        $scExit = $scProc.ExitCode
+                    } catch {
+                        [void]$allLogText.AppendLine("=== [$Label ERROR] $($_.Exception.Message) ===")
+                        Write-Host "[WARNING] SteamCMD [$Label] error: $($_.Exception.Message)" -ForegroundColor Yellow
                     }
-                    $scProc.WaitForExit()
-                    $finalText = ""
-                    if (Test-Path -LiteralPath $consoleLogPath) {
-                        try {
-                            $fs2 = [System.IO.File]::Open($consoleLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-                            try {
-                                if ($fs2.Length -lt $startOffset) { $startOffset = 0L }
-                                if ($fs2.Length -gt $startOffset) {
-                                    $fs2.Seek($startOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
-                                    $sr2 = New-Object System.IO.StreamReader($fs2, [System.Text.Encoding]::UTF8)
-                                    $finalText = $sr2.ReadToEnd()
-                                    $sr2.Dispose()
-                                }
-                            } finally {
-                                $fs2.Dispose()
+                    return @{
+                        exitCode     = $scExit
+                        succeededIds = $doneIds
+                        logText      = $finalText
+                    }
+                }
+
+                # Pass 1: Fast batch download for all missing/outdated mods
+                Write-Host "[INFO] Downloading $($modsToSync.Count) Workshop mod(s): $($modsToSync -join ', ')..." -ForegroundColor Cyan
+                Write-Host "       Log: $modLog"
+                $batchRes = Invoke-SteamCmdWorkshopDownload -ModIds @($modsToSync) -Label "batch"
+                $allSucceeded = @{}
+                foreach ($k in $batchRes.succeededIds.Keys) { $allSucceeded[$k] = $true }
+
+                # Pass 2: Retry any timed-out / dropped mods individually (up to 3 attempts each)
+                $failedMods = @($modsToSync | Where-Object {
+                    (-not $allSucceeded.ContainsKey($_)) -or (-not (Test-WorkshopModDownloaded -ModId $_))
+                })
+                if ($failedMods.Count -gt 0) {
+                    Write-Host "[WARNING] $($failedMods.Count) mod(s) did not finish in batch (common SteamCMD timeout): $($failedMods -join ', ')" -ForegroundColor Yellow
+                    foreach ($mid in $failedMods) {
+                        $modOk = $false
+                        for ($attempt = 1; $attempt -le 3; $attempt++) {
+                            Write-Host ("[RETRY] Downloading mod {0} individually (attempt {1}/3)..." -f $mid, $attempt) -ForegroundColor Yellow
+                            Start-Sleep -Seconds 3
+                            $rRes = Invoke-SteamCmdWorkshopDownload -ModIds @($mid) -Validate -Label "retry $mid #$attempt"
+                            if ($rRes.succeededIds.ContainsKey($mid) -and (Test-WorkshopModDownloaded -ModId $mid)) {
+                                $allSucceeded[$mid] = $true
+                                $modOk = $true
+                                Write-Host "[OK] Mod $mid downloaded on retry #$attempt!" -ForegroundColor Green
+                                break
                             }
-                        } catch { }
+                            if ($attempt -lt 3) {
+                                Write-Host "[WARNING] Retry #$attempt for mod $mid did not complete (exit $($rRes.exitCode)). Retrying..." -ForegroundColor Yellow
+                            }
+                        }
+                        if (-not $modOk) {
+                            Write-Host "[WARNING] Mod $mid failed after 3 individual retries. Check $modLog (ARK's -automanagedmods will try once more on boot)." -ForegroundColor Yellow
+                        }
                     }
-                    if ($finalText) {
-                        [System.IO.File]::WriteAllText($modLog, $finalText, $utf8NoBom)
-                    }
-                    $scExit = $scProc.ExitCode
-                    if ($null -ne $scExit -and $scExit -ne 0) {
-                        Write-Host "[WARNING] SteamCMD exited with code $scExit. Check $modLog for details." -ForegroundColor Yellow
-                    } else {
-                        Write-Host "[OK] SteamCMD download finished." -ForegroundColor Green
-                    }
-                } catch {
-                    Write-Host "[WARNING] SteamCMD download failed: $($_.Exception.Message). Check $modLog" -ForegroundColor Yellow
+                } else {
+                    Write-Host "[OK] SteamCMD batch download finished for all $($modsToSync.Count) mod(s)." -ForegroundColor Green
+                }
+
+                if ($allLogText.Length -gt 0) {
+                    [System.IO.File]::WriteAllText($modLog, $allLogText.ToString(), $utf8NoBom)
                 }
 
                 # Extract each synced mod using long-path (\\?\) extractor
@@ -505,7 +575,7 @@ if ($allModsList.Count -gt 0) {
                     foreach ($mid in $modsToSync) {
                         $idx++
                         $wsModDir = Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $mid)
-                        if (-not (Test-Path -LiteralPath $wsModDir)) {
+                        if (-not (Test-WorkshopModDownloaded -ModId $mid)) {
                             Write-Host "[WARNING] Workshop folder not found for mod $mid ($wsModDir) - skipping extraction." -ForegroundColor Yellow
                             continue
                         }
@@ -533,8 +603,11 @@ if ($allModsList.Count -gt 0) {
             }
         }
 
-        # Bypass ARK's built-in 260-char path-limited extractor when every mod is already extracted cleanly
-        $stillMissing = @($allModsList | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sharedModsDir ("$_" + ".mod"))) })
+        # Bypass ARK's built-in 260-char path-limited extractor when every mod has a valid .mod file extracted cleanly
+        $stillMissing = @($allModsList | Where-Object {
+            $mInfo = Get-LocalModMarkerInfo -ModsDir $sharedModsDir -ModId $_
+            -not $mInfo.hasModFile
+        })
         if ($stillMissing.Count -eq 0 -and $seenFlags.ContainsKey("-automanagedmods")) {
             $filteredFlags2 = [System.Collections.Generic.List[string]]::new()
             foreach ($fl in $cliFlagsList) {
