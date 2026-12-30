@@ -708,7 +708,27 @@ function Remove-ProfileInstanceSafe {
                 $checkStack.Push($sd)
             }
         }
-        Remove-Item -LiteralPath $InstanceDir -Recurse -Force
+        try {
+            Remove-Item -LiteralPath $InstanceDir -Recurse -Force -ErrorAction Stop
+        } catch {
+            $normInst = [System.IO.Path]::GetFullPath($InstanceDir).TrimEnd('\')
+            $emptyDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-empty-" + [Guid]::NewGuid().ToString("N"))
+            try {
+                New-Item -ItemType Directory -Force -Path $emptyDir | Out-Null
+                $null = & robocopy.exe $emptyDir $normInst /MIR /XJ /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP 2>&1
+                if ($LASTEXITCODE -ge 8) { throw "robocopy /MIR failed with exit code $LASTEXITCODE" }
+            } finally {
+                if (Test-Path -LiteralPath $emptyDir) {
+                    Remove-Item -LiteralPath $emptyDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
+            if (Test-Path -LiteralPath $normInst) {
+                $null = & cmd.exe /c "rd /s /q `"\\?\$normInst`"" 2>&1
+            }
+            if (Test-Path -LiteralPath $normInst) {
+                Remove-Item -LiteralPath $normInst -Recurse -Force -ErrorAction Stop
+            }
+        }
     }
 }
 
@@ -1214,7 +1234,27 @@ function Remove-LocalProfile {
     # Safely unlink junctions BEFORE deleting profile folder
     Remove-ProfileInstanceSafe -InstanceDir $p.InstanceDir
     if (Test-Path -LiteralPath $p.ProfileDir) {
-        Remove-Item -LiteralPath $p.ProfileDir -Recurse -Force
+        try {
+            Remove-Item -LiteralPath $p.ProfileDir -Recurse -Force -ErrorAction Stop
+        } catch {
+            $normProf = [System.IO.Path]::GetFullPath($p.ProfileDir).TrimEnd('\')
+            $emptyDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-empty-" + [Guid]::NewGuid().ToString("N"))
+            try {
+                New-Item -ItemType Directory -Force -Path $emptyDir | Out-Null
+                $null = & robocopy.exe $emptyDir $normProf /MIR /XJ /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP 2>&1
+                if ($LASTEXITCODE -ge 8) { throw "robocopy /MIR failed with exit code $LASTEXITCODE" }
+            } finally {
+                if (Test-Path -LiteralPath $emptyDir) {
+                    Remove-Item -LiteralPath $emptyDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
+            if (Test-Path -LiteralPath $normProf) {
+                $null = & cmd.exe /c "rd /s /q `"\\?\$normProf`"" 2>&1
+            }
+            if (Test-Path -LiteralPath $normProf) {
+                Remove-Item -LiteralPath $normProf -Recurse -Force -ErrorAction Stop
+            }
+        }
     }
 
     $remaining = @(Get-LocalProfileIds -RootDir $RootDir)

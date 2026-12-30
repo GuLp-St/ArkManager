@@ -19,9 +19,15 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 0
 )
 
-REM Sanity check that this script lives inside an ARK Server Manager folder
-if not exist "%ROOT%\ARK-Manager.bat" if not exist "%ROOT%\manager\server.ps1" (
-    echo [ERROR] Could not find ARK-Manager.bat or manager\server.ps1 in:
+REM Sanity check that this script lives inside an ARK Server Manager folder (also allows re-running after a partial uninstall)
+set "IS_ARK_DIR=0"
+if exist "%ROOT%\ARK-Manager.bat" set "IS_ARK_DIR=1"
+if exist "%ROOT%\manager\server.ps1" set "IS_ARK_DIR=1"
+if exist "%ROOT%\server" set "IS_ARK_DIR=1"
+if exist "%ROOT%\profiles" set "IS_ARK_DIR=1"
+if exist "%ROOT%\steamcmd" set "IS_ARK_DIR=1"
+if "%IS_ARK_DIR%"=="0" (
+    echo [ERROR] Could not find any ARK Server Manager files or folders in:
     echo         %ROOT%
     echo [INFO] Aborting to avoid deleting unrelated files.
     pause
@@ -210,6 +216,46 @@ function Clear-ReadOnlyRecursive {
             } catch { }
         }
     } catch { }
+}
+
+function Remove-DirectoryLongPathSafe {
+    param([Parameter(Mandatory = $true)][string]$TargetPath)
+    if (-not (Test-Path -LiteralPath $TargetPath)) { return }
+    $normTarget = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd('\')
+    if (Test-IsReparsePointLocal -Path $normTarget) {
+        [System.IO.Directory]::Delete($normTarget, $false)
+        return
+    }
+    Clear-ReadOnlyRecursive -TargetPath $normTarget
+    try {
+        Remove-Item -LiteralPath $normTarget -Recurse -Force -ErrorAction Stop
+        if (-not (Test-Path -LiteralPath $normTarget)) { return }
+    } catch { }
+
+    # Fallback for Windows MAX_PATH (>260 chars) on deeply nested ARK mod assets
+    $emptyDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-empty-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        New-Item -ItemType Directory -Force -Path $emptyDir | Out-Null
+        $null = & robocopy.exe $emptyDir $normTarget /MIR /XJ /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP 2>&1
+        $rc = $LASTEXITCODE
+        if ($rc -ge 8) {
+            throw "robocopy /MIR failed with exit code $rc"
+        }
+    } finally {
+        if (Test-Path -LiteralPath $emptyDir) {
+            Remove-Item -LiteralPath $emptyDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if (Test-Path -LiteralPath $normTarget) {
+        $null = & cmd.exe /c "rd /s /q `"\\?\$normTarget`"" 2>&1
+    }
+    if (Test-Path -LiteralPath $normTarget) {
+        Remove-Item -LiteralPath $normTarget -Recurse -Force -ErrorAction Stop
+    }
+    if (Test-Path -LiteralPath $normTarget) {
+        throw "Directory still exists after long-path removal: $normTarget"
+    }
 }
 
 function Test-IsProtectedFolder {
@@ -425,8 +471,7 @@ if ($isProtected) {
                     [System.IO.Directory]::Delete($target, $false)
                 } else {
                     [void](Remove-AllJunctionsSafe -BaseDir $target)
-                    Clear-ReadOnlyRecursive -TargetPath $target
-                    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+                    Remove-DirectoryLongPathSafe -TargetPath $target
                 }
             } else {
                 Clear-ReadOnlyRecursive -TargetPath $target
@@ -459,9 +504,11 @@ foreach ($child in @(Get-ChildItem -LiteralPath $normRoot -Force -ErrorAction Si
     try {
         if ($child.PSIsContainer -and (Test-IsReparsePointLocal -Path $child.FullName)) {
             [System.IO.Directory]::Delete($child.FullName, $false)
+        } elseif ($child.PSIsContainer) {
+            Remove-DirectoryLongPathSafe -TargetPath $child.FullName
         } else {
             Clear-ReadOnlyRecursive -TargetPath $child.FullName
-            Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop
+            Remove-Item -LiteralPath $child.FullName -Force -ErrorAction Stop
         }
         Write-Host "  - Removed: $($child.Name)"
     } catch {
