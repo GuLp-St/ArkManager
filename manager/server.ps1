@@ -152,6 +152,19 @@ $ProfilesScript = Join-Path $ScriptsDir "profiles.ps1"
 if (Test-Path $ProfilesScript) {
     . $ProfilesScript
 }
+function Write-MgrLog {
+    param(
+        [string]$Category = "system",
+        [string]$Action = "",
+        [string]$Detail = "",
+        [string]$Level = "info",
+        [string]$ProfileId = ""
+    )
+    if (Get-Command -Name "Write-ManagerActivityLog" -ErrorAction SilentlyContinue) {
+        $pidUse = if ([string]::IsNullOrWhiteSpace($ProfileId)) { [string]$script:CurrentProfileId } else { $ProfileId }
+        Write-ManagerActivityLog -RootDir $RootDir -Category $Category -Action $Action -Detail $Detail -Level $Level -ProfileId $pidUse
+    }
+}
 $CloudStorageScript = Join-Path $ScriptsDir "cloud-storage.ps1"
 if (Test-Path $CloudStorageScript) {
     . $CloudStorageScript
@@ -1712,6 +1725,9 @@ function Invoke-UpdateCheck {
         modError         = $modError
     }
     Write-TextNoBom -Path $UpdateCachePath -Content ($result | ConvertTo-Json -Depth 6)
+    $uLvl = if ($serverUpdateAvailable -or $modUpdatesCount -gt 0) { "warn" } else { "info" }
+    $uSrvTxt = if ($serverError) { "Server check error" } elseif ($serverUpdateAvailable) { "Server update available ($installedBuild -> $latestBuild)" } else { "Server up to date ($installedBuild)" }
+    Write-MgrLog -Category "updates" -Level $uLvl -Action "Update Check" -Detail "$uSrvTxt; $modUpdatesCount mod update(s); $missingModsCount missing local."
     return $result
 }
 
@@ -2719,6 +2735,7 @@ function Invoke-ProfileMaintenance {
             catch {
                 $script:IntentionalStopByProfile[$ProfileId] = $false
                 $script:MaintStatusTextByProfile[$ProfileId] = "Last run failed (RCON): " + $_.Exception.Message
+                Write-MgrLog -Category "maintenance" -Level "error" -ProfileId $ProfileId -Action ($(if ($ForceImmediate) { "Manual Maintenance Failed" } else { "Scheduled Maintenance Failed" })) -Detail ("RCON error: " + $_.Exception.Message)
                 return @{ ok = $false; error = $_.Exception.Message }
             }
             $waited = 0
@@ -2728,6 +2745,7 @@ function Invoke-ProfileMaintenance {
             }
             if (Get-CurrentServerProc -ProfileId $ProfileId) {
                 $script:MaintStatusTextByProfile[$ProfileId] = "Server did not exit in 25s during maintenance"
+                Write-MgrLog -Category "maintenance" -Level "error" -ProfileId $ProfileId -Action ($(if ($ForceImmediate) { "Manual Maintenance Failed" } else { "Scheduled Maintenance Failed" })) -Detail "Server did not exit within 25s."
                 return @{ ok = $false; error = "Server did not exit within 25s." }
             }
             if ($Auto.maintBackupBeforeRestart -and (Test-Path $BackupScript)) {
@@ -2737,12 +2755,16 @@ function Invoke-ProfileMaintenance {
             $script:IntentionalStopByProfile[$ProfileId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $ProfileId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$ProfileId] = (Get-Date).AddMinutes(-5)
+            $mActPrefix = if ($ForceImmediate) { "Manual Maintenance" } else { "Scheduled Maintenance" }
+            $mBkTxt = if ($Auto.maintBackupBeforeRestart) { " + Backup" } else { "" }
             if ($Auto.maintWildDinoWipe) {
                 $script:PendingPostRestartWipeByProfile[$ProfileId] = Get-Date
                 $script:MaintStatusTextByProfile[$ProfileId] = "Restarted - waiting for server boot to run wild dino wipe"
+                Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $ProfileId -Action $mActPrefix -Detail "Restart$mBkTxt initiated; wild dino wipe queued for post-boot."
                 return @{ ok = $true; message = "Maintenance restart started! Wild dino wipe will run automatically once the server is online." }
             }
             $script:MaintStatusTextByProfile[$ProfileId] = "Last restart completed at " + (Get-Date -Format "HH:mm")
+            Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $ProfileId -Action $mActPrefix -Detail "Restart$mBkTxt completed."
             return @{ ok = $true; message = "Scheduled maintenance restart started!" }
         }
         else {
@@ -2752,9 +2774,11 @@ function Invoke-ProfileMaintenance {
             }
             catch {
                 $script:MaintStatusTextByProfile[$ProfileId] = "Wild dino wipe failed: " + $_.Exception.Message
+                Write-MgrLog -Category "maintenance" -Level "error" -ProfileId $ProfileId -Action ($(if ($ForceImmediate) { "Manual Dino Wipe Failed" } else { "Scheduled Dino Wipe Failed" })) -Detail $_.Exception.Message
                 return @{ ok = $false; error = $_.Exception.Message }
             }
             $script:MaintStatusTextByProfile[$ProfileId] = "Wild dino wipe completed at " + (Get-Date -Format "HH:mm")
+            Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $ProfileId -Action ($(if ($ForceImmediate) { "Manual Dino Wipe" } else { "Scheduled Dino Wipe" })) -Detail "Executed DestroyWildDinos."
             return @{ ok = $true; message = "Scheduled wild dino wipe completed!" }
         }
     }
@@ -2793,6 +2817,7 @@ function Invoke-Watchdog {
                 }
                 elseif ($auto.crashAutoRestart -and $script:WasRunningByProfile[$profId] -and -not $script:IntentionalStopByProfile[$profId]) {
                     Write-Host ("[WATCHDOG {0}] Profile '$profId' exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
+                    Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Crash Auto-Restart" -Detail "Server exited unexpectedly; auto-restarting."
                     $script:IntentionalStopByProfile[$profId] = $false
                     if (Test-Path $LaunchScript) {
                         Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $profId) -WorkingDirectory $RootDir
@@ -2819,6 +2844,7 @@ function Invoke-Watchdog {
                     if (($now - $queuedAt).TotalMinutes -gt 30) {
                         $script:PendingPostRestartWipeByProfile.Remove($profId)
                         $script:MaintStatusTextByProfile[$profId] = "Pending wild dino wipe timed out (30m)"
+                        Write-MgrLog -Category "maintenance" -Level "warn" -ProfileId $profId -Action "Post-Restart Dino Wipe Timeout" -Detail "Timed out after 30 minutes waiting for server boot."
                     }
                     elseif ($proc) {
                         $cfgW = Read-ConfigBat
@@ -2834,6 +2860,7 @@ function Invoke-Watchdog {
                                 }
                                 $script:PendingPostRestartWipeByProfile.Remove($profId)
                                 $script:MaintStatusTextByProfile[$profId] = "Restart + wild dino wipe completed at " + $now.ToString("HH:mm")
+                                Write-MgrLog -Category "maintenance" -Level "ok" -ProfileId $profId -Action "Post-Restart Dino Wipe" -Detail "Executed DestroyWildDinos after maintenance restart."
                                 Write-Host ("[WATCHDOG {0}] Profile '$profId' post-restart DestroyWildDinos completed." -f $now.ToString("HH:mm:ss")) -ForegroundColor Green
                             }
                             catch { }
@@ -2862,7 +2889,11 @@ function Invoke-Watchdog {
                         $pCntM = if ($prM.rconOnline) { @($prM.players).Count } else { 0 }
                         if ($auto.maintDelayIfPlayers -and $pCntM -gt 0 -and -not ($auto.maintForceAtWindowEnd -and $win.minsRemaining -le 5)) {
                             $winEndNote = if ($win.exactTime) { "exact time $($auto.maintWindowStart)" } else { "window ends $($auto.maintWindowEnd)" }
+                            $prevMaintTxt = [string]$script:MaintStatusTextByProfile[$profId]
                             $script:MaintStatusTextByProfile[$profId] = "Delayed - waiting for $pCntM online player(s) to log off ($winEndNote)"
+                            if ($prevMaintTxt -notlike "Delayed*") {
+                                Write-MgrLog -Category "maintenance" -Level "warn" -ProfileId $profId -Action "Maintenance Delayed" -Detail "Waiting for $pCntM online player(s) to log off ($winEndNote)."
+                            }
                         }
                         else {
                             Write-Host ("[WATCHDOG {0}] Running scheduled maintenance for '$profId'..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Cyan
@@ -2902,6 +2933,10 @@ $Prefix = "http://localhost:$Port/"
 $Listener = New-Object System.Net.HttpListener
 $Listener.Prefixes.Add($Prefix)
 $Listener.Start()
+if (Get-Command -Name "Invoke-PruneManagerActivityLog" -ErrorAction SilentlyContinue) {
+    [void](Invoke-PruneManagerActivityLog -RootDir $RootDir)
+}
+Write-MgrLog -Category "system" -Level "ok" -Action "Manager Started" -Detail "ARK Server Manager UI listening on $Prefix (active profile: $($script:CurrentProfileId))."
 
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "  ARK Server Manager UI v2 running at $Prefix" -ForegroundColor Green
@@ -3400,6 +3435,7 @@ function Get-OnboardingStatus {
             [void](Write-ManagerState -RootDir $RootDir -State $st)
             [void](Set-ActiveProfileContext -ProfileId $profId)
             $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $profId
+            Write-MgrLog -Category "config" -Level "info" -ProfileId $profId -Action "Switched Profile" -Detail "Active profile set to '$($meta.displayName)' ($profId)."
             Send-Json -Response $res -Data @{ ok = $true; activeProfileId = $profId; profile = $meta; message = "Switched to profile '$($meta.displayName)'." }
             continue
         }
@@ -3414,6 +3450,9 @@ function Get-OnboardingStatus {
             $adminPw = if ($body.ContainsKey("adminPassword")) { [string]$body["adminPassword"] } else { "" }
             $copySaves = ($body["copySaves"] -eq $true)
             $created = New-LocalProfile -RootDir $RootDir -ProfileId $profId -DisplayName $displayName -CloneFromProfileId $cloneFrom -SessionName $sessionName -MapName $mapName -MapModId $mapModId -AdminPassword $adminPw -CopySaves $copySaves
+            if ($created.ok) {
+                Write-MgrLog -Category "config" -Level "ok" -ProfileId $created.profile.profileId -Action "Created Profile" -Detail "Created profile '$($created.profile.displayName)' (map=$mapName)."
+            }
             if ($body["select"] -ne $false) {
                 $st = Read-ManagerState -RootDir $RootDir
                 $st.activeProfileId = $created.profile.profileId
@@ -3447,6 +3486,7 @@ function Get-OnboardingStatus {
                 $res.Headers.Add("Cache-Control", "no-store")
                 $res.OutputStream.Write($zipBytes, 0, $zipBytes.Length)
                 $res.Close()
+                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Profile Exported" -Detail "Exported $dlName (includeSave=$includeSave, $([math]::Round($zipBytes.Length / 1MB, 2)) MB)."
             }
             finally {
                 if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
@@ -3468,6 +3508,7 @@ function Get-OnboardingStatus {
                     continue
                 }
                 $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts
+                Write-MgrLog -Category "backups" -Level $(if ($impRes.ok) { "ok" } else { "error" }) -ProfileId $(if ($impRes.profileId) { $impRes.profileId } else { $targetPid }) -Action "Local Profile Import" -Detail $(if ($impRes.ok) { $impRes.message } else { $impRes.error })
                 Send-Json -Response $res -Data $impRes
             }
             finally {
@@ -3527,7 +3568,9 @@ function Get-OnboardingStatus {
         if ($method -eq "POST" -and $path -eq "/api/profiles/delete") {
             $body = Read-RequestJson -Request $req
             $targetId = [string]$body["profileId"]
-            Send-Json -Response $res -Data (Remove-LocalProfile -RootDir $RootDir -ProfileId $targetId)
+            $delRes = Remove-LocalProfile -RootDir $RootDir -ProfileId $targetId
+            Write-MgrLog -Category "config" -Level $(if ($delRes.ok) { "warn" } else { "error" }) -ProfileId $targetId -Action "Deleted Profile" -Detail $(if ($delRes.ok) { "Removed profile '$targetId'." } else { $delRes.error })
+            Send-Json -Response $res -Data $delRes
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/profiles/sync-instance") {
@@ -3548,6 +3591,7 @@ function Get-OnboardingStatus {
             }
             $portCheck = Test-ProfilePortConflicts -RootDir $RootDir -ProfileId $targetId
             if ($portCheck.hasConflict) {
+                Write-MgrLog -Category "server" -Level "warn" -ProfileId $targetId -Action "Server Start Blocked" -Detail "Port conflict: $($portCheck.message)"
                 Send-Json -Response $res -Data @{ ok = $false; error = "Port conflict: $($portCheck.message). Change ports in Server Settings first." } -StatusCode 409
                 continue
             }
@@ -3559,6 +3603,7 @@ function Get-OnboardingStatus {
             $script:IntentionalStopByProfile[$targetId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            Write-MgrLog -Category "server" -Level "ok" -ProfileId $targetId -Action "Server Start" -Detail "Launch initiated for profile '$targetId'."
             Send-Json -Response $res -Data @{ ok = $true; profileId = $targetId; message = "Server launch initiated for '$targetId'!" }
             continue
         }
@@ -3576,6 +3621,7 @@ function Get-OnboardingStatus {
             }
             if ($force) {
                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                Write-MgrLog -Category "server" -Level "warn" -ProfileId $targetId -Action "Force Stop" -Detail "Killed ShooterGameServer process (PID $($proc.Id))."
                 Send-Json -Response $res -Data @{ ok = $true; message = "Server '$targetId' force-stopped." }
                 continue
             }
@@ -3593,9 +3639,11 @@ function Get-OnboardingStatus {
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
                 $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
                 $stopNote = if ($bdRes.broadcast -and $bdRes.delaySeconds -gt 0) { "Broadcast sent (waited $($bdRes.delaySeconds)s), saved world, and sent DoExit" } elseif ($bdRes.broadcast) { "Broadcast sent, saved world, and sent DoExit" } elseif ($bdRes.delaySeconds -gt 0) { "Waited $($bdRes.delaySeconds)s, saved world, and sent DoExit" } else { "Saved world and sent DoExit" }
+                Write-MgrLog -Category "server" -Level "ok" -ProfileId $targetId -Action "Graceful Stop" -Detail "$stopNote via RCON."
                 Send-Json -Response $res -Data @{ ok = $true; message = "$stopNote via RCON for '$targetId'." }
             }
             catch {
+                Write-MgrLog -Category "server" -Level "error" -ProfileId $targetId -Action "Graceful Stop Failed" -Detail $_.Exception.Message
                 Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = $_.Exception.Message }
             }
             continue
@@ -3621,6 +3669,7 @@ function Get-OnboardingStatus {
                         try { [void][ArkRconClient]::Send("127.0.0.1", $rp, $pw, "DoExit") } catch { }
                     }
                     catch {
+                        Write-MgrLog -Category "server" -Level "error" -ProfileId $targetId -Action "Graceful Restart Failed" -Detail ("RCON error: " + $_.Exception.Message)
                         Send-Json -Response $res -Data @{ ok = $false; rconFailed = $true; error = "RCON restart failed: $($_.Exception.Message)" }
                         continue
                     }
@@ -3646,6 +3695,7 @@ function Get-OnboardingStatus {
             $script:IntentionalStopByProfile[$targetId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            Write-MgrLog -Category "server" -Level "ok" -ProfileId $targetId -Action "Graceful Restart" -Detail $(if ($backupFirst) { "Saved world, created backup, and restarted." } else { "Saved world and restarted (no backup)." })
             Send-Json -Response $res -Data @{ ok = $true; message = if ($backupFirst) { "Saved, backed up, and restarting '$targetId'!" } else { "Saved and restarting '$targetId'!" } }
             continue
         }
@@ -3664,6 +3714,7 @@ function Get-OnboardingStatus {
                 continue
             }
             $proc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::$level
+            Write-MgrLog -Category "server" -Level "info" -ProfileId $targetId -Action "CPU Priority" -Detail "Set priority to $level."
             Send-Json -Response $res -Data @{ ok = $true; priority = $level; message = "Set '$targetId' priority to $level." }
             continue
         }
@@ -3674,6 +3725,7 @@ function Get-OnboardingStatus {
                 continue
             }
             Start-Process -FilePath "cmd.exe" -ArgumentList @("/k", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
+            Write-MgrLog -Category "server" -Level "info" -Action "Update Server" -Detail "Launched install-or-update.bat."
             Send-Json -Response $res -Data @{ ok = $true; message = "Launched install-or-update.bat in a new console window." }
             continue
         }
@@ -3712,6 +3764,7 @@ function Get-OnboardingStatus {
             switch ($action) {
                 "kick" {
                     $out = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "KickPlayer $steamId")
+                    Write-MgrLog -Category "rcon" -Level "warn" -Action "Player Action (kick)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Kicked $steamId"; output = $out }
                 }
                 "ban" {
@@ -3720,6 +3773,7 @@ function Get-OnboardingStatus {
                         try { $out = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "BanPlayer $steamId") } catch { }
                     }
                     Add-SteamIdToFile -Path $BanListSaved -SteamId $steamId
+                    Write-MgrLog -Category "rcon" -Level "warn" -Action "Player Action (ban)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Banned $steamId"; output = $out }
                 }
                 "unban" {
@@ -3729,6 +3783,7 @@ function Get-OnboardingStatus {
                     }
                     Remove-SteamIdFromFile -Path $BanListSaved -SteamId $steamId
                     Remove-SteamIdFromFile -Path $BanListBin -SteamId $steamId
+                    Write-MgrLog -Category "rcon" -Level "info" -Action "Player Action (unban)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Unbanned $steamId"; output = $out }
                 }
                 "chat" {
@@ -3738,22 +3793,27 @@ function Get-OnboardingStatus {
                     }
                     $safeMsg = $message -replace '[\r\n"]', ' '
                     $out = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], "ServerChatTo `"$steamId`" $safeMsg")
+                    Write-MgrLog -Category "rcon" -Level "info" -Action "Player Action (chat)" -Detail "Target SteamID ${steamId}: $safeMsg"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Sent message to $steamId"; output = $out }
                 }
                 "whitelist_add" {
                     Add-SteamIdToFile -Path $WhitelistPath -SteamId $steamId
+                    Write-MgrLog -Category "rcon" -Level "info" -Action "Player Action (whitelist_add)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Added $steamId to whitelist." }
                 }
                 "whitelist_remove" {
                     Remove-SteamIdFromFile -Path $WhitelistPath -SteamId $steamId
+                    Write-MgrLog -Category "rcon" -Level "info" -Action "Player Action (whitelist_remove)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Removed $steamId from whitelist." }
                 }
                 "admin_add" {
                     Add-SteamIdToFile -Path $AdminListPath -SteamId $steamId
+                    Write-MgrLog -Category "rcon" -Level "info" -Action "Player Action (admin_add)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Added $steamId to admin list." }
                 }
                 "admin_remove" {
                     Remove-SteamIdFromFile -Path $AdminListPath -SteamId $steamId
+                    Write-MgrLog -Category "rcon" -Level "info" -Action "Player Action (admin_remove)" -Detail "Target SteamID $steamId"
                     Send-Json -Response $res -Data @{ ok = $true; message = "Removed $steamId from admin list." }
                 }
                 default {
@@ -3875,6 +3935,19 @@ function Get-OnboardingStatus {
                 maintLastRunAt           = [string]$cur.maintLastRunAt
             }
             Write-AutoSettings -Settings $s
+            $hasMaint = (@($body.Keys | Where-Object { $_ -like 'maint*' }).Count -gt 0)
+            $hasUpd = (@($body.Keys | Where-Object { $_ -like 'autoCheck*' -or $_ -eq 'checkUpdatesOnStartup' -or $_ -eq 'crashAutoRestart' }).Count -gt 0)
+            $hasAct = (@($body.Keys | Where-Object { $_ -like 'action*' }).Count -gt 0)
+            if ($hasMaint) {
+                $mWinTxt = if ($mStart -eq $mEnd) { "at $mStart" } else { "$mStart-$mEnd" }
+                Write-MgrLog -Category "maintenance" -Level "info" -Action "Maintenance Settings Updated" -Detail "Enabled=$mEn; $mWinTxt every ${mDays}d; restart=$mRestart; backup=$mBackup; wipe=$mWipe; delayIfPlayers=$mDelayP; forceEnd=$mForceE."
+            }
+            if ($hasUpd) {
+                Write-MgrLog -Category "updates" -Level "info" -Action "Automation Settings Updated" -Detail "AutoCheck=$autoChkEn (every ${hours}h, onStartup=$chkStartup); crashAutoRestart=$crash."
+            }
+            if ($hasAct) {
+                Write-MgrLog -Category "config" -Level "info" -Action "Action Broadcast Updated" -Detail "Broadcast=$actBc; delay=$actDl (${actSec}s)."
+            }
             Send-Json -Response $res -Data @{ ok = $true; settings = $s; message = "Saved settings." }
             continue
         }
@@ -3909,6 +3982,7 @@ function Get-OnboardingStatus {
             $diag = Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId
             $diag["message"] = "Saved network mode ($($diag.resolved.label))."
             $diag["cloudSync"] = $cloudSync
+            Write-MgrLog -Category "config" -Level "info" -Action "Network Mode Updated" -Detail "Mode=$($diag.resolved.label)."
             Send-Json -Response $res -Data $diag
             continue
         }
@@ -3971,9 +4045,13 @@ function Get-OnboardingStatus {
                 }
                 $output = [ArkRconClient]::Send("127.0.0.1", [int]$cfg["RCON_PORT"], $cfg["ADMIN_PASSWORD"], $ct)
                 if ($ct -imatch '^SaveWorld\b' -and $autoNow.actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World saved!" }
+                $outTrim = (([string]$output) -replace '[\r\n]+', ' ').Trim()
+                if ($outTrim.Length -gt 240) { $outTrim = $outTrim.Substring(0, 237) + "..." }
+                Write-MgrLog -Category "rcon" -Level "ok" -Action "RCON Command" -Detail ("> $ct" + $(if ($outTrim) { " -> $outTrim" } else { "" }))
                 Send-Json -Response $res -Data @{ ok = $true; output = $output }
             }
             catch {
+                Write-MgrLog -Category "rcon" -Level "error" -Action "RCON Failed" -Detail ("> " + $cmd.Trim() + " | " + $_.Exception.Message)
                 Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message }
             }
             continue
@@ -4012,6 +4090,7 @@ function Get-OnboardingStatus {
                 $chatList = Get-ProfileChatList
                 $chatList.Add(@{ time = (Get-Date -Format "HH:mm:ss"); text = ($tag + $msg); isAdmin = $true })
                 while ($chatList.Count -gt 100) { $chatList.RemoveAt(0) }
+                Write-MgrLog -Category "rcon" -Level "info" -Action ($(if ($mode -eq "broadcast") { "Broadcast" } else { "Admin Chat" })) -Detail $msg
                 Send-Json -Response $res -Data @{ ok = $true; messages = @($chatList) }
             }
             catch {
@@ -4073,6 +4152,8 @@ function Get-OnboardingStatus {
             }
             [void](Sync-UpdateCacheToConfiguredMods)
             $cloudSync = Invoke-AutoCloudConfigSync
+            $cfgKeysList = ($updates.Keys | Sort-Object) -join ", "
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved config.bat" -Detail "Updated $($updates.Count) key(s): $cfgKeysList"
             Send-Json -Response $res -Data @{ ok = $true; message = "Saved config.bat (restart server to apply)."; cloudSync = $cloudSync }
             continue
         }
@@ -4143,6 +4224,7 @@ function Get-OnboardingStatus {
             $preview = Get-LaunchCommandPreview
             $ucDef = Get-UseCacheDeferredInfo
             $cloudSync = Invoke-AutoCloudConfigSync
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved Launch Options" -Detail "Updated launch flags and URL parameters."
             Send-Json -Response $res -Data @{
                 ok               = $true
                 message          = "Saved launch options (restart server to apply)."
@@ -4252,6 +4334,7 @@ function Get-OnboardingStatus {
             Set-ModInstallerSection -Ids @($allIds)
             [void](Sync-UpdateCacheToConfiguredMods)
             $cloudSync = Invoke-AutoCloudConfigSync
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved Mods" -Detail "Synced $($allIds.Count) mod(s) across all 3 configs."
             Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) mod(s) across all 3 configs."; total = $allIds.Count; cloudSync = $cloudSync }
             continue
         }
@@ -4372,6 +4455,9 @@ function Get-OnboardingStatus {
                     "Created backup $zipName"
                 }
                 Send-Json -Response $res -Data @{ ok = $true; name = $zipName; sizeMB = $sizeMB; backupMode = $bMode; localRemoved = $localRemoved; message = $msg; cloudUpload = $cloudUpload }
+                $cErr = ($null -ne $cloudUpload -and -not $cloudUpload.ok)
+                $cTxt = if ($cErr) { " | cloud error: " + $cloudUpload.error } elseif ($null -ne $cloudUpload -and $cloudUpload.ok) { " | cloud upload OK" } else { "" }
+                Write-MgrLog -Category "backups" -Level $(if ($cErr) { "warn" } else { "ok" }) -ProfileId $curId -Action "Manual Backup" -Detail "$msg ($sizeMB MB)$cTxt"
             }
             finally {
                 if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -4429,6 +4515,7 @@ function Get-OnboardingStatus {
                             if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
                         }
                     }
+                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name (restoreConfigs=$restoreConfigs; safety: $safety)"
                     Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored $name! Safety copy saved as $safety" }
                 }
                 finally {
@@ -4445,6 +4532,7 @@ function Get-OnboardingStatus {
                 $mapName = if ([string]::IsNullOrWhiteSpace($cfg["MAP_NAME"])) { "Caballus_P" } else { $cfg["MAP_NAME"].Trim() }
                 $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
                 Copy-Item -Path $snapPath -Destination (Join-Path $SavesDir ($mapName + ".ark")) -Force
+                Write-MgrLog -Category "backups" -Level "ok" -Action "Snapshot Rollback" -Detail "Rolled back $mapName.ark from $name (safety: $safety)"
                 Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Rolled back $mapName.ark from $name! Safety copy saved as $safety" }
             }
             continue
@@ -4462,6 +4550,7 @@ function Get-OnboardingStatus {
                 continue
             }
             Remove-Item -Path $target -Force
+            Write-MgrLog -Category "backups" -Level "warn" -Action "Delete Backup" -Detail "Deleted local backup $name"
             Send-Json -Response $res -Data @{ ok = $true; message = "Deleted $name" }
             continue
         }
@@ -4512,6 +4601,7 @@ function Get-OnboardingStatus {
             }
             [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Updates $metaUpd)
             $retDesc = if ($retentionPolicy -eq "smart") { "all today + 1/day for past ${keepDays}d" } elseif ($keepCount -eq 0) { "unlimited" } else { "keeping latest $keepCount" }
+            Write-MgrLog -Category "backups" -Level "info" -Action "Backup Schedule Updated" -Detail "Enabled=$enabled; every ${intervalHours}h; $retDesc; onlyIfRunning=$onlyIfRunning"
             Send-Json -Response $res -Data @{
                 ok = $true
                 message = if ($enabled) { "Auto-backup enabled (every ${intervalHours}h; $retDesc)." } else { "Auto-backup disabled." }
@@ -4561,6 +4651,7 @@ function Get-OnboardingStatus {
                 $syncRes = Invoke-PortalSync
             }
             $toggleMsg = if ($ns.enabled) { "Cloud Player Portal sync ON." } else { "Cloud Player Portal sync OFF." }
+            Write-MgrLog -Category "config" -Level "info" -Action "Portal Sync Updated" -Detail "Enabled=$($ns.enabled); serverId=$($ns.serverId)."
             Send-Json -Response $res -Data @{
                 ok         = $true
                 message    = $toggleMsg
@@ -4626,6 +4717,7 @@ function Get-OnboardingStatus {
             $saved = Write-CloudStorageConfig -RootDir $RootDir -Config $next
             $resp = Build-CloudConfigResponse -Config $saved
             $resp["message"] = "Saved global cloud storage settings."
+            Write-MgrLog -Category "config" -Level "info" -Action "Cloud Storage Updated" -Detail "Enabled=$($saved.enabled); provider=$($saved.provider); verified=$($saved.verified)."
             Send-Json -Response $res -Data $resp
             continue
         }
@@ -4654,6 +4746,7 @@ function Get-OnboardingStatus {
                     $testRes["config"] = $extra["config"]
                     $testRes["connectionLink"] = $extra["connectionLink"]
                     $testRes["message"] = "Verified & saved cloud storage connection!"
+                    Write-MgrLog -Category "config" -Level "ok" -Action "Cloud Storage Verified" -Detail "Verified & saved provider=$($saved.provider)."
                 }
                 elseif ($testCfg.endpoint -eq $curCfg.endpoint -and $testCfg.bucket -eq $curCfg.bucket -and $testCfg.accessKey -eq $curCfg.accessKey) {
                     $curCfg["verified"] = $true
@@ -4714,7 +4807,9 @@ function Get-OnboardingStatus {
             $backupName = if ($body.ContainsKey("backupName") -and $null -ne $body["backupName"]) { ([string]$body["backupName"]).Trim() } else { "__latest__" }
             $applyConfigs = if ($body.ContainsKey("applyConfigs")) { [bool]$body["applyConfigs"] } else { $true }
             $autoPorts = if ($body.ContainsKey("autoResolvePorts")) { [bool]$body["autoResolvePorts"] } else { $true }
-            Send-Json -Response $res -Data (Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts)
+            $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -AutoResolvePorts $autoPorts
+            Write-MgrLog -Category "backups" -Level $(if ($dlRes.ok) { "ok" } else { "error" }) -ProfileId $targetPid -Action "Cloud Profile Import" -Detail $(if ($dlRes.ok) { "Imported cloud profile '$profId' ($backupName)" } else { $dlRes.error })
+            Send-Json -Response $res -Data $dlRes
             continue
         }
         if ($method -eq "GET" -and $path -eq "/api/cloud/backups") {
@@ -4777,7 +4872,9 @@ function Get-OnboardingStatus {
             $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
             $localPath = Join-Path $pNow.BackupsDir $name
             $cc = Read-CloudStorageConfig -RootDir $RootDir
-            Send-Json -Response $res -Data (Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $profId -LocalZipPath $localPath)
+            $upRes = Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $profId -LocalZipPath $localPath
+            Write-MgrLog -Category "backups" -Level $(if ($upRes.ok) { "ok" } else { "error" }) -ProfileId $profId -Action "Cloud Backup Upload" -Detail $(if ($upRes.ok) { "Uploaded $name" } else { "Failed $name`: $($upRes.error)" })
+            Send-Json -Response $res -Data $upRes
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/cloud/backups/sync-all-local") {
@@ -4813,6 +4910,7 @@ function Get-OnboardingStatus {
             } else {
                 "Synced $uploaded local backup(s) to cloud" + $(if ($skipped -gt 0) { " ($skipped already uploaded)" } else { "" }) + $(if ($errs.Count -gt 0) { " | $($errs.Count) error(s)" } else { "." })
             }
+            Write-MgrLog -Category "backups" -Level $(if ($errs.Count -eq 0) { "ok" } else { "warn" }) -ProfileId $profId -Action "Cloud Sync All Local" -Detail $msg
             Send-Json -Response $res -Data @{ ok = ($errs.Count -eq 0); uploaded = $uploaded; skipped = $skipped; errors = @($errs); message = $msg }
             continue
         }
@@ -4824,7 +4922,9 @@ function Get-OnboardingStatus {
             $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
             if (-not (Test-Path -LiteralPath $pNow.BackupsDir)) { New-Item -ItemType Directory -Force -Path $pNow.BackupsDir | Out-Null }
             $destPath = Join-Path $pNow.BackupsDir $name
-            Send-Json -Response $res -Data (Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name -DestLocalPath $destPath)
+            $dRes = Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name -DestLocalPath $destPath
+            Write-MgrLog -Category "backups" -Level $(if ($dRes.ok) { "ok" } else { "error" }) -ProfileId $profId -Action "Cloud Backup Download" -Detail $(if ($dRes.ok) { "Downloaded $name" } else { "Failed $name`: $($dRes.error)" })
+            Send-Json -Response $res -Data $dRes
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/cloud/backups/restore") {
@@ -4879,6 +4979,7 @@ function Get-OnboardingStatus {
                         if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force }
                     }
                 }
+                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name (restoreConfigs=$restoreConfigs; safety: $safety)"
                 Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; message = "Restored cloud backup $name! Safety copy saved as $safety" }
             }
             finally {
@@ -4891,7 +4992,9 @@ function Get-OnboardingStatus {
             $cc = Read-CloudStorageConfig -RootDir $RootDir
             $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
             $name = ([string]$body["name"]).Trim()
-            Send-Json -Response $res -Data (Remove-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name)
+            $rmRes = Remove-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name
+            Write-MgrLog -Category "backups" -Level $(if ($rmRes.ok) { "warn" } else { "error" }) -ProfileId $profId -Action "Cloud Backup Delete" -Detail $(if ($rmRes.ok) { "Deleted cloud backup $name" } else { "Failed $name`: $($rmRes.error)" })
+            Send-Json -Response $res -Data $rmRes
             continue
         }
 
@@ -4924,6 +5027,7 @@ function Get-OnboardingStatus {
             }
             Apply-StructuredIniChanges -Path $target -Changes $changes
             $cloudSync = Invoke-AutoCloudConfigSync
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved INI" -Detail "Updated $($changes.Count) setting(s) in $(Split-Path -Leaf $target)."
             Send-Json -Response $res -Data @{
                 ok        = $true
                 message   = "Saved $($changes.Count) setting change(s) to $(Split-Path -Leaf $target) (backup saved as .bak)."
@@ -4979,7 +5083,67 @@ function Get-OnboardingStatus {
                 [void](Sync-UpdateCacheToConfiguredMods)
             }
             $cloudSync = Invoke-AutoCloudConfigSync
+            Write-MgrLog -Category "config" -Level "info" -Action "Saved Raw File" -Detail "Updated $(Split-Path -Leaf $target)."
             Send-Json -Response $res -Data @{ ok = $true; message = "Saved $(Split-Path -Leaf $target) (backup saved as .bak)."; cloudSync = $cloudSync }
+            continue
+        }
+
+        # --- Manager Activity Logs ---
+        if ($method -eq "GET" -and $path -eq "/api/manager/logs") {
+            $cat = if ($req.QueryString["category"]) { [string]$req.QueryString["category"] } else { "all" }
+            $profF = if ($req.QueryString["profileId"]) { [string]$req.QueryString["profileId"] } else { "all" }
+            $lvlF = if ($req.QueryString["level"]) { [string]$req.QueryString["level"] } else { "all" }
+            $srch = if ($req.QueryString["search"]) { [string]$req.QueryString["search"] } else { "" }
+            $lim = 500
+            if ($req.QueryString["limit"] -match '^\d+$') { $lim = [int]$req.QueryString["limit"] }
+            Send-Json -Response $res -Data (Read-ManagerActivityLogs -RootDir $RootDir -Category $cat -ProfileId $profF -Level $lvlF -Search $srch -Limit $lim)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/manager/logs/settings") {
+            $body = Read-RequestJson -Request $req
+            $st = Read-ManagerState -RootDir $RootDir
+            $days = if ($body.ContainsKey("logRetentionDays")) { [int]$body["logRetentionDays"] } else { [int]$st.logRetentionDays }
+            $maxE = if ($body.ContainsKey("logMaxEntries")) { [int]$body["logMaxEntries"] } else { [int]$st.logMaxEntries }
+            if ($days -lt 0 -or $days -gt 365) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Retention days must be between 0 (unlimited) and 365." } -StatusCode 400
+                continue
+            }
+            if ($maxE -ne 0 -and ($maxE -lt 50 -or $maxE -gt 20000)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Max entries must be 0 (unlimited) or between 50 and 20000." } -StatusCode 400
+                continue
+            }
+            $st.logRetentionDays = $days
+            $st.logMaxEntries = $maxE
+            [void](Write-ManagerState -RootDir $RootDir -State $st)
+            $pr = Invoke-PruneManagerActivityLog -RootDir $RootDir
+            $dTxt = if ($days -eq 0) { "unlimited days" } else { "${days}d" }
+            $mTxt = if ($maxE -eq 0) { "unlimited entries" } else { "max $maxE entries" }
+            Write-MgrLog -Category "config" -Level "info" -ProfileId "" -Action "Log Retention Updated" -Detail "Policy: $dTxt, $mTxt (pruned $($pr.pruned) old entry(s))."
+            Send-Json -Response $res -Data @{
+                ok          = $true
+                settings    = @{ logRetentionDays = $days; logMaxEntries = $maxE }
+                pruneResult = $pr
+                message     = "Saved log retention ($dTxt, $mTxt)." + $(if ($pr.pruned -gt 0) { " Pruned $($pr.pruned) old entry(s)." } else { "" })
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/manager/logs/clear") {
+            $body = Read-RequestJson -Request $req
+            $cat = if ($body.ContainsKey("category") -and $body["category"]) { ([string]$body["category"]).Trim().ToLowerInvariant() } else { "all" }
+            $cr = Clear-ManagerActivityLog -RootDir $RootDir -Category $cat
+            if (-not $cr.ok) {
+                Send-Json -Response $res -Data $cr -StatusCode 500
+                continue
+            }
+            if ($cat -ne "all") {
+                Write-MgrLog -Category "system" -Level "warn" -ProfileId "" -Action "Cleared Log Category" -Detail "Cleared $($cr.removed) entry(s) from '$cat' logs."
+            }
+            Send-Json -Response $res -Data @{
+                ok        = $true
+                removed   = $cr.removed
+                remaining = $cr.remaining
+                message   = if ($cat -eq "all") { "Cleared all $($cr.removed) manager log entry(s)." } else { "Cleared $($cr.removed) '$cat' log entry(s)." }
+            }
             continue
         }
 
@@ -5011,6 +5175,7 @@ function Get-OnboardingStatus {
                 "-Relaunch"
             )
             Start-Process -FilePath "powershell.exe" -ArgumentList $uArgs -WorkingDirectory $RootDir | Out-Null
+            Write-MgrLog -Category "updates" -Level "info" -Action "Manager Self-Update" -Detail "Updating ArkManager from GitHub ($($info.repo)@$($info.branch)) and restarting UI."
             Send-Json -Response $res -Data @{
                 ok         = $true
                 restarting = $true
@@ -5026,6 +5191,7 @@ function Get-OnboardingStatus {
 
         # --- Shutdown Manager ---
         if ($method -eq "POST" -and $path -eq "/api/manager/shutdown") {
+            Write-MgrLog -Category "system" -Level "info" -ProfileId "" -Action "Manager Stopped" -Detail "Manager UI stopped by admin (ARK servers untouched)."
             Send-Json -Response $res -Data @{ ok = $true; message = "Manager UI shutting down (ARK server is untouched)." }
             Start-Sleep -Milliseconds 450
             $Running = $false
@@ -5035,6 +5201,7 @@ function Get-OnboardingStatus {
         Send-Json -Response $res -Data @{ ok = $false; error = "Route not found: $method $path" } -StatusCode 404
     }
     catch {
+        Write-MgrLog -Category "system" -Level "error" -Action "API Error" -Detail "$method ${path}: $($_.Exception.Message)"
         try { Send-Json -Response $res -Data @{ ok = $false; error = $_.Exception.Message } -StatusCode 500 } catch { }
     }
 }

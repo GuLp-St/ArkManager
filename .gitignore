@@ -12,6 +12,7 @@ scripts/config.bat
 scripts/launch-options.json
 manager/cloud-storage.json
 manager/manager-state.json
+manager/activity-log.jsonl
 manager/portal-sync.json
 manager/last-update-check.json
 manager/manager-update-cache.json

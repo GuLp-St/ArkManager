@@ -149,6 +149,7 @@ public class ArkBackupRcon
 $serverProc = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $p.ProfileId
 if ($OnlyIfRunning -and -not $serverProc) {
     Write-BackupLog "Skipped (server not running)"
+    Write-ManagerActivityLog -RootDir $RootDir -Category "backups" -Level "info" -ProfileId $p.ProfileId -Action "Scheduled Backup Skipped" -Detail "Server not running (OnlyIfRunning enabled)."
     exit 0
 }
 
@@ -282,6 +283,8 @@ try {
         "local"
     }
 
+    $cloudNote = ""
+    $hadCloudErr = $false
     if ($backupMode -ne "local") {
         $cloudScript = Join-Path $ScriptDir "cloud-storage.ps1"
         if (Test-Path -LiteralPath $cloudScript) {
@@ -293,22 +296,34 @@ try {
                     if ($backupMode -eq "cloud" -and $upRes -and $upRes.ok) {
                         Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
                         Write-BackupLog ("Cloud-only mode: uploaded & removed local zip (" + $upRes.message + ")")
+                        $cloudNote = " | cloud-only upload OK"
+                    }
+                    elseif ($upRes -and $upRes.ok) {
+                        Write-BackupLog ("Cloud sync OK: " + $upRes.message)
+                        $cloudNote = " | cloud sync OK"
                     }
                     else {
-                        Write-BackupLog ("Cloud sync OK: " + $upRes.message)
+                        $hadCloudErr = $true
+                        Write-BackupLog ("Cloud sync WARN: " + $upRes.error)
+                        $cloudNote = " | cloud sync failed: " + $upRes.error
                     }
                 }
                 else {
                     Write-BackupLog "Cloud sync skipped (global cloud storage disabled; local backup preserved)"
+                    $cloudNote = " | cloud disabled (local kept)"
                 }
             }
             catch {
+                $hadCloudErr = $true
                 Write-BackupLog ("Cloud sync ERROR (local backup preserved): " + $_.Exception.Message)
+                $cloudNote = " | cloud error: " + $_.Exception.Message
             }
         }
     }
+    Write-ManagerActivityLog -RootDir $RootDir -Category "backups" -Level $(if ($hadCloudErr) { "warn" } else { "ok" }) -ProfileId $p.ProfileId -Action "Scheduled Backup" -Detail "Created $zipName ($sizeMB MB)$rconNote$pruneNote$cloudNote"
 } catch {
     Write-BackupLog "ERROR: $($_.Exception.Message)"
+    Write-ManagerActivityLog -RootDir $RootDir -Category "backups" -Level "error" -ProfileId $p.ProfileId -Action "Scheduled Backup Failed" -Detail $_.Exception.Message
     exit 1
 } finally {
     if (Test-Path -LiteralPath $stageDir) {

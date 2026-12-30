@@ -35,6 +35,8 @@ function Read-ManagerState {
         tourActive           = $false
         tourStep             = 0
         tourCompleted        = $false
+        logRetentionDays     = 14
+        logMaxEntries        = 2000
     }
     $path = Get-ManagerStatePath -RootDir $RootDir
     if (-not (Test-Path $path)) { return $defaults }
@@ -52,6 +54,14 @@ function Read-ManagerState {
         if ($null -ne $obj.tourActive) { $defaults.tourActive = [bool]$obj.tourActive }
         if ($null -ne $obj.tourStep) { $defaults.tourStep = [int]$obj.tourStep }
         if ($null -ne $obj.tourCompleted) { $defaults.tourCompleted = [bool]$obj.tourCompleted }
+        if ($null -ne $obj.logRetentionDays) {
+            $rd = [int]$obj.logRetentionDays
+            if ($rd -ge 0 -and $rd -le 365) { $defaults.logRetentionDays = $rd }
+        }
+        if ($null -ne $obj.logMaxEntries) {
+            $me = [int]$obj.logMaxEntries
+            if ($me -eq 0 -or ($me -ge 50 -and $me -le 20000)) { $defaults.logMaxEntries = $me }
+        }
     } catch { }
     return $defaults
 }
@@ -70,6 +80,8 @@ function Write-ManagerState {
         tourActive           = [bool]$State.tourActive
         tourStep             = if ($null -ne $State.tourStep) { [int]$State.tourStep } else { 0 }
         tourCompleted        = [bool]$State.tourCompleted
+        logRetentionDays     = if ($null -ne $State.logRetentionDays) { [int]$State.logRetentionDays } else { 14 }
+        logMaxEntries        = if ($null -ne $State.logMaxEntries) { [int]$State.logMaxEntries } else { 2000 }
     }
     [System.IO.File]::WriteAllText($path, (($clean | ConvertTo-Json -Depth 4) + "`r`n"), $script:ArkProfilesUtf8NoBom)
     return $clean
@@ -1153,5 +1165,325 @@ function Import-LocalProfileZip {
     }
     finally {
         if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+$script:ArkLogWriteCounter = 0
+
+function Get-ManagerActivityLogPath {
+    param([string]$RootDir)
+    return (Join-Path $RootDir "manager\activity-log.jsonl")
+}
+
+function Invoke-PruneManagerActivityLog {
+    param([string]$RootDir)
+    $logPath = Get-ManagerActivityLogPath -RootDir $RootDir
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        return @{ ok = $true; before = 0; after = 0; pruned = 0 }
+    }
+    $st = Read-ManagerState -RootDir $RootDir
+    $days = if ($null -ne $st.logRetentionDays) { [int]$st.logRetentionDays } else { 14 }
+    $maxEntries = if ($null -ne $st.logMaxEntries) { [int]$st.logMaxEntries } else { 2000 }
+    if ($days -le 0 -and $maxEntries -le 0) {
+        return @{ ok = $true; before = 0; after = 0; pruned = 0 }
+    }
+
+    $mtx = $null
+    $acquired = $false
+    try {
+        $mtx = New-Object System.Threading.Mutex($false, "Local\ArkManagerActivityLog")
+        try { $acquired = $mtx.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+        if (-not $acquired) { return @{ ok = $false; before = 0; after = 0; pruned = 0 } }
+        if (-not (Test-Path -LiteralPath $logPath)) {
+            return @{ ok = $true; before = 0; after = 0; pruned = 0 }
+        }
+        $raw = [System.IO.File]::ReadAllText($logPath, [System.Text.Encoding]::UTF8)
+        $lines = @($raw -split "\r?\n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $before = $lines.Count
+        if ($before -eq 0) {
+            return @{ ok = $true; before = 0; after = 0; pruned = 0 }
+        }
+
+        $cutoff = if ($days -gt 0) { (Get-Date).AddDays(-$days) } else { [datetime]::MinValue }
+        $kept = [System.Collections.Generic.List[string]]::new()
+        foreach ($ln in $lines) {
+            if ($days -gt 0) {
+                $keepLine = $true
+                try {
+                    $obj = $ln | ConvertFrom-Json
+                    $dtStr = if ($obj.iso) { [string]$obj.iso } else { [string]$obj.ts }
+                    if (-not [string]::IsNullOrWhiteSpace($dtStr)) {
+                        $dt = [datetime]::Parse($dtStr)
+                        if ($dt -lt $cutoff) { $keepLine = $false }
+                    }
+                } catch { $keepLine = $true }
+                if ($keepLine) { $kept.Add($ln) }
+            }
+            else {
+                $kept.Add($ln)
+            }
+        }
+
+        if ($maxEntries -gt 0 -and $kept.Count -gt $maxEntries) {
+            $startIdx = $kept.Count - $maxEntries
+            $trimmed = [System.Collections.Generic.List[string]]::new()
+            for ($i = $startIdx; $i -lt $kept.Count; $i++) { $trimmed.Add($kept[$i]) }
+            $kept = $trimmed
+        }
+
+        $after = $kept.Count
+        if ($after -ne $before) {
+            $outText = if ($after -gt 0) { ($kept -join "`n") + "`n" } else { "" }
+            [System.IO.File]::WriteAllText($logPath, $outText, $script:ArkProfilesUtf8NoBom)
+        }
+        return @{ ok = $true; before = $before; after = $after; pruned = ($before - $after) }
+    }
+    catch {
+        return @{ ok = $false; before = 0; after = 0; pruned = 0; error = $_.Exception.Message }
+    }
+    finally {
+        if ($acquired -and $mtx) { try { $mtx.ReleaseMutex() } catch { } }
+        if ($mtx) { try { $mtx.Dispose() } catch { } }
+    }
+}
+
+function Write-ManagerActivityLog {
+    param(
+        [string]$RootDir,
+        [string]$Category = "system",
+        [string]$Action = "",
+        [string]$Detail = "",
+        [string]$Level = "info",
+        [string]$ProfileId = ""
+    )
+    try {
+        $validCats = @("server", "backups", "maintenance", "rcon", "updates", "config", "system")
+        $cat = ([string]$Category).Trim().ToLowerInvariant()
+        if ($validCats -notcontains $cat) { $cat = "system" }
+
+        $validLvls = @("info", "ok", "warn", "error")
+        $lvl = ([string]$Level).Trim().ToLowerInvariant()
+        if ($validLvls -notcontains $lvl) { $lvl = "info" }
+
+        $act = (([string]$Action) -replace '[\r\n]+', ' ').Trim()
+        if ($act.Length -gt 120) { $act = $act.Substring(0, 120) }
+
+        $det = (([string]$Detail) -replace '[\r\n]+', ' ').Trim()
+        if ($det.Length -gt 600) { $det = $det.Substring(0, 597) + "..." }
+
+        $pidClean = if ([string]::IsNullOrWhiteSpace($ProfileId)) { "" } else { Sanitize-ProfileId -Value $ProfileId -Fallback "" }
+
+        $now = Get-Date
+        $entry = [ordered]@{
+            ts        = $now.ToString("yyyy-MM-dd HH:mm:ss")
+            iso       = $now.ToString("o")
+            category  = $cat
+            level     = $lvl
+            action    = $act
+            profileId = $pidClean
+            detail    = $det
+        }
+        $jsonLine = ($entry | ConvertTo-Json -Compress -Depth 3) + "`n"
+
+        $logPath = Get-ManagerActivityLogPath -RootDir $RootDir
+        $parent = Split-Path -Parent $logPath
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        }
+
+        $mtx = $null
+        $acquired = $false
+        $needPrune = $false
+        try {
+            $mtx = New-Object System.Threading.Mutex($false, "Local\ArkManagerActivityLog")
+            try { $acquired = $mtx.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+            if ($acquired) {
+                $fs = New-Object System.IO.FileStream($logPath, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+                try {
+                    $bytes = $script:ArkProfilesUtf8NoBom.GetBytes($jsonLine)
+                    $fs.Write($bytes, 0, $bytes.Length)
+                    $fs.Flush()
+                }
+                finally {
+                    $fs.Close()
+                }
+                $script:ArkLogWriteCounter++
+                $fiLen = if (Test-Path -LiteralPath $logPath) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
+                if (($script:ArkLogWriteCounter % 50) -eq 0 -or $fiLen -gt 2097152) {
+                    $needPrune = $true
+                }
+            }
+        }
+        finally {
+            if ($acquired -and $mtx) { try { $mtx.ReleaseMutex() } catch { } }
+            if ($mtx) { try { $mtx.Dispose() } catch { } }
+        }
+        if ($needPrune) {
+            [void](Invoke-PruneManagerActivityLog -RootDir $RootDir)
+        }
+    }
+    catch { }
+}
+
+function Read-ManagerActivityLogs {
+    param(
+        [string]$RootDir,
+        [string]$Category = "all",
+        [string]$ProfileId = "all",
+        [string]$Level = "all",
+        [string]$Search = "",
+        [int]$Limit = 500
+    )
+    $st = Read-ManagerState -RootDir $RootDir
+    $logPath = Get-ManagerActivityLogPath -RootDir $RootDir
+    $counts = [ordered]@{
+        all         = 0
+        server      = 0
+        backups     = 0
+        maintenance = 0
+        rcon        = 0
+        updates     = 0
+        config      = 0
+        system      = 0
+    }
+    $sizeKB = 0.0
+    $allEntries = [System.Collections.Generic.List[object]]::new()
+    $profileSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
+    if (Test-Path -LiteralPath $logPath) {
+        try {
+            $fi = Get-Item -LiteralPath $logPath
+            $sizeKB = [math]::Round($fi.Length / 1KB, 1)
+            $fs = New-Object System.IO.FileStream($logPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+            try {
+                $content = $sr.ReadToEnd()
+            }
+            finally {
+                $sr.Close()
+                $fs.Close()
+            }
+            foreach ($ln in ($content -split "\r?\n")) {
+                if ([string]::IsNullOrWhiteSpace($ln)) { continue }
+                try {
+                    $obj = $ln | ConvertFrom-Json
+                    $c = if ($obj.category) { ([string]$obj.category).ToLowerInvariant() } else { "system" }
+                    if (-not $counts.Contains($c)) { $c = "system" }
+                    $lv = if ($obj.level) { ([string]$obj.level).ToLowerInvariant() } else { "info" }
+                    $pf = if ($obj.profileId) { [string]$obj.profileId } else { "" }
+                    if ($pf) { [void]$profileSet.Add($pf) }
+                    $item = [ordered]@{
+                        ts        = [string]$obj.ts
+                        iso       = [string]$obj.iso
+                        category  = $c
+                        level     = $lv
+                        action    = [string]$obj.action
+                        profileId = $pf
+                        detail    = [string]$obj.detail
+                    }
+                    $allEntries.Add($item)
+                    $counts["all"] = [int]$counts["all"] + 1
+                    $counts[$c] = [int]$counts[$c] + 1
+                }
+                catch { }
+            }
+        }
+        catch { }
+    }
+
+    $catFilter = ([string]$Category).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($catFilter)) { $catFilter = "all" }
+    $profFilter = ([string]$ProfileId).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($profFilter)) { $profFilter = "all" }
+    $lvlFilter = ([string]$Level).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($lvlFilter)) { $lvlFilter = "all" }
+    $q = ([string]$Search).Trim().ToLowerInvariant()
+    if ($Limit -lt 1) { $Limit = 1 }
+    if ($Limit -gt 5000) { $Limit = 5000 }
+
+    $filtered = [System.Collections.Generic.List[object]]::new()
+    for ($i = $allEntries.Count - 1; $i -ge 0; $i--) {
+        $e = $allEntries[$i]
+        if ($catFilter -ne "all" -and $e.category -ne $catFilter) { continue }
+        if ($profFilter -ne "all") {
+            if ($profFilter -eq "__global__") {
+                if (-not [string]::IsNullOrWhiteSpace($e.profileId)) { continue }
+            }
+            elseif ($e.profileId.ToLowerInvariant() -ne $profFilter) { continue }
+        }
+        if ($lvlFilter -ne "all" -and $e.level -ne $lvlFilter) { continue }
+        if ($q) {
+            $hay = ($e.action + " " + $e.detail + " " + $e.profileId + " " + $e.category + " " + $e.level).ToLowerInvariant()
+            if (-not $hay.Contains($q)) { continue }
+        }
+        $filtered.Add($e)
+    }
+
+    $matched = $filtered.Count
+    $sliced = if ($matched -gt $Limit) { @($filtered.GetRange(0, $Limit)) } else { @($filtered) }
+    $sortedProfiles = @($profileSet | Sort-Object)
+
+    return @{
+        ok          = $true
+        entries     = @($sliced)
+        matched     = $matched
+        totalStored = $allEntries.Count
+        counts      = $counts
+        profiles    = @($sortedProfiles)
+        fileSizeKB  = $sizeKB
+        retention   = @{
+            days       = if ($null -ne $st.logRetentionDays) { [int]$st.logRetentionDays } else { 14 }
+            maxEntries = if ($null -ne $st.logMaxEntries) { [int]$st.logMaxEntries } else { 2000 }
+        }
+    }
+}
+
+function Clear-ManagerActivityLog {
+    param(
+        [string]$RootDir,
+        [string]$Category = "all"
+    )
+    $logPath = Get-ManagerActivityLogPath -RootDir $RootDir
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        return @{ ok = $true; removed = 0; remaining = 0 }
+    }
+    $cat = ([string]$Category).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($cat)) { $cat = "all" }
+
+    $mtx = $null
+    $acquired = $false
+    try {
+        $mtx = New-Object System.Threading.Mutex($false, "Local\ArkManagerActivityLog")
+        try { $acquired = $mtx.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+        if (-not $acquired) { return @{ ok = $false; removed = 0; remaining = 0; error = "Log file busy." } }
+
+        $raw = [System.IO.File]::ReadAllText($logPath, [System.Text.Encoding]::UTF8)
+        $lines = @($raw -split "\r?\n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $before = $lines.Count
+        if ($cat -eq "all") {
+            [System.IO.File]::WriteAllText($logPath, "", $script:ArkProfilesUtf8NoBom)
+            return @{ ok = $true; removed = $before; remaining = 0 }
+        }
+
+        $kept = [System.Collections.Generic.List[string]]::new()
+        foreach ($ln in $lines) {
+            $drop = $false
+            try {
+                $obj = $ln | ConvertFrom-Json
+                $c = if ($obj.category) { ([string]$obj.category).ToLowerInvariant() } else { "system" }
+                if ($c -eq $cat) { $drop = $true }
+            } catch { $drop = $false }
+            if (-not $drop) { $kept.Add($ln) }
+        }
+        $outText = if ($kept.Count -gt 0) { ($kept -join "`n") + "`n" } else { "" }
+        [System.IO.File]::WriteAllText($logPath, $outText, $script:ArkProfilesUtf8NoBom)
+        return @{ ok = $true; removed = ($before - $kept.Count); remaining = $kept.Count }
+    }
+    catch {
+        return @{ ok = $false; removed = 0; remaining = 0; error = $_.Exception.Message }
+    }
+    finally {
+        if ($acquired -and $mtx) { try { $mtx.ReleaseMutex() } catch { } }
+        if ($mtx) { try { $mtx.Dispose() } catch { } }
     }
 }
