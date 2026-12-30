@@ -66,8 +66,8 @@ set /p "CONFIRM=Type UNINSTALL to confirm (anything else cancels): "
 if /I not "%CONFIRM%"=="uninstall" (
     echo.
     echo [INFO] Uninstall canceled. Nothing was changed.
-    pause
-    exit /b 0
+    timeout /t 2 /nobreak >nul
+    exit 0
 )
 
 echo.
@@ -89,11 +89,11 @@ if exist "%UNINST_PS1%" del /f /q "%UNINST_PS1%" >nul 2>&1
 if "%UNINST_EXIT%"=="0" (
     echo.
     echo [OK] ARK Server Manager has been completely uninstalled.
-    echo [INFO] This uninstaller and its folder will finish deleting after you press a key.
-    pause
+    echo [INFO] Closing window and finishing cleanup...
+    timeout /t 2 /nobreak >nul
     cd /d "%TEMP%"
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:SELF_BAT -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $env:ARK_ROOT) { Remove-Item -LiteralPath $env:ARK_ROOT -Recurse -Force -ErrorAction SilentlyContinue }')"
-    exit /b 0
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','for ($i=0; $i -lt 5; $i++) { Start-Sleep -Seconds 1; if (Test-Path -LiteralPath $env:SELF_BAT) { Remove-Item -LiteralPath $env:SELF_BAT -Force -ErrorAction SilentlyContinue }; if (Test-Path -LiteralPath $env:ARK_ROOT) { Remove-Item -LiteralPath $env:ARK_ROOT -Recurse -Force -ErrorAction SilentlyContinue }; if (-not (Test-Path -LiteralPath $env:SELF_BAT) -and -not (Test-Path -LiteralPath $env:ARK_ROOT)) { break } }')"
+    exit 0
 )
 
 if "%UNINST_EXIT%"=="10" (
@@ -101,10 +101,11 @@ if "%UNINST_EXIT%"=="10" (
     echo [OK] ARK Server Manager files and OS hooks have been completely removed.
     echo [INFO] Because the install was in a protected/shared folder, unrelated files
     echo        and the folder itself were preserved.
-    pause
+    echo [INFO] Closing window and finishing cleanup...
+    timeout /t 2 /nobreak >nul
     cd /d "%TEMP%"
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:SELF_BAT -Force -ErrorAction SilentlyContinue')"
-    exit /b 0
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command','for ($i=0; $i -lt 5; $i++) { Start-Sleep -Seconds 1; if (Test-Path -LiteralPath $env:SELF_BAT) { Remove-Item -LiteralPath $env:SELF_BAT -Force -ErrorAction SilentlyContinue } else { break } }')"
+    exit 0
 )
 
 echo.

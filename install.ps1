@@ -8,6 +8,7 @@
 #   $env:ARK_MANAGER_DIR         (skip folder prompt)
 #   $env:ARK_MANAGER_NO_SHORTCUT ("1" or "true" to skip Desktop shortcut prompt)
 #   $env:ARK_MANAGER_NO_LAUNCH   ("1" or "true" to skip launch prompt)
+#   $env:ARK_MANAGER_KEEP_OPEN   ("1" or "true" to keep PowerShell open when done)
 
 function Install-ArkManager {
     $ErrorActionPreference = 'Stop'
@@ -18,6 +19,7 @@ function Install-ArkManager {
     $branch = if (-not [string]::IsNullOrWhiteSpace($env:ARK_MANAGER_BRANCH)) { $env:ARK_MANAGER_BRANCH.Trim() } else { "main" }
     $skipShortcut = ($env:ARK_MANAGER_NO_SHORTCUT -match '^(1|true|yes)$')
     $skipLaunch = ($env:ARK_MANAGER_NO_LAUNCH -match '^(1|true|yes)$')
+    $keepOpen = ($env:ARK_MANAGER_KEEP_OPEN -match '^(1|true|yes)$')
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
     $skipFileNames = @(
@@ -83,7 +85,9 @@ function Install-ArkManager {
     }
     else {
         while ([string]::IsNullOrWhiteSpace($installDir)) {
-            $entered = Read-Host "Install folder [$defaultDir]"
+            Write-Host "Where should ARK Server Manager be installed?" -ForegroundColor White
+            Write-Host "  Leave empty and press Enter to use: $defaultDir" -ForegroundColor Gray
+            $entered = Read-Host "Install folder path (leave empty for $defaultDir)"
             if ([string]::IsNullOrWhiteSpace($entered)) {
                 $installDir = $defaultDir
             }
@@ -259,6 +263,12 @@ function Install-ArkManager {
                 Start-Process -FilePath $bat -WorkingDirectory $installDir
             }
         }
+    }
+
+    if (-not $keepOpen) {
+        Write-Host "[INFO] Done! Closing window in 2 seconds..." -ForegroundColor Gray
+        Start-Sleep -Seconds 2
+        exit 0
     }
 }
 
