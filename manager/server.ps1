@@ -4223,8 +4223,8 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "scripts/install-or-update.bat not found." } -StatusCode 404
                 continue
             }
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/k", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
-            Send-Json -Response $res -Data @{ ok = $true; message = "Launched SteamCMD & ARK Server installer window. Keep it open - this checklist updates automatically!" }
+            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
+            Send-Json -Response $res -Data @{ ok = $true; message = "Launched SteamCMD & ARK Server installer window. It will close automatically once complete." }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/onboarding/setup-firewall") {
@@ -4777,7 +4777,7 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Stop all running servers before updating shared ARK files." } -StatusCode 409
                 continue
             }
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/k", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
+            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
             Write-MgrLog -Category "server" -Level "info" -Action "Update Server" -Detail "Launched install-or-update.bat."
             Send-Json -Response $res -Data @{ ok = $true; message = "Launched install-or-update.bat in a new console window." }
             continue

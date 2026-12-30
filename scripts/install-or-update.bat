@@ -39,6 +39,20 @@ if not "%STEAM_BRANCH%"=="" (
 "%STEAMCMD_EXE%" +force_install_dir "%SERVER_DIR%" +login anonymous %UPDATE_ARGS% +quit
 set "SC_EXIT=%ERRORLEVEL%"
 
+REM Auto-retry up to 2 times when fresh SteamCMD exits with code 7 after self-updating
+set "SC_RETRY=0"
+:retry_steamcmd
+if "%SC_EXIT%"=="0" if exist "%SERVER_EXE%" goto :after_steamcmd
+if %SC_RETRY% GEQ 2 goto :after_steamcmd
+set /a SC_RETRY+=1
+echo [INFO] SteamCMD exited with code %SC_EXIT% ^(normal after first-time self-update^) - retrying ARK Server download ^(%SC_RETRY%/2^)...
+timeout /t 2 /nobreak >nul
+"%STEAMCMD_EXE%" +force_install_dir "%SERVER_DIR%" +login anonymous %UPDATE_ARGS% +quit
+set "SC_EXIT=%ERRORLEVEL%"
+goto :retry_steamcmd
+
+:after_steamcmd
+
 REM Copy steamcmd.exe into ARK's ThirdParty directory so -automanagedmods works reliably
 if not exist "%ARK_STEAMCMD_DIR%\steamcmd.exe" (
     echo [INFO] Copying steamcmd.exe for -automanagedmods support...
@@ -68,10 +82,14 @@ if exist "%TEMPLATE_DIR%" (
 if exist "%SERVER_EXE%" (
     echo [OK] ARK Dedicated Server is installed at: %SERVER_EXE%
     echo [OK] SteamCMD exit code: %SC_EXIT%
+    echo [INFO] Installation complete! Closing window in 3 seconds...
+    timeout /t 3 /nobreak >nul
+    exit /b 0
 ) else (
     echo [ERROR] ShooterGameServer.exe was not found!
     echo [ERROR] SteamCMD exit code: %SC_EXIT%
-    echo [INFO] If SteamCMD just finished self-updating, run this script again.
+    echo [INFO] Retried automatically, but download did not complete. Check disk space/network and try again.
+    pause
     exit /b 1
 )
 
