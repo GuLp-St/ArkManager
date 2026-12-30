@@ -1822,30 +1822,25 @@
           </div>
           <span class="badge warn" id="preDiskBadge"><span class="dot"></span>Checking</span>
         </div>
-        <div class="onboard-step-row" id="preRowSteamCmd">
-          <div>
-            <div class="onboard-step-title">2. SteamCMD Installed</div>
-            <div class="onboard-step-desc" id="preSteamCmdDesc"><code>steamcmd\steamcmd.exe</code> downloads ARK server files &amp; Workshop mods.</div>
-          </div>
-          <div class="btn-row">
-            <span class="badge warn" id="preSteamCmdBadge"><span class="dot"></span>Checking</span>
-            <button class="btn btn-sm" id="btnPreSkipSteamCmd" onclick="skipPrereqItem('steamCmdSkipped')">Skip for now</button>
-          </div>
-        </div>
         <div class="onboard-step-row" id="preRowServer">
-          <div>
-            <div class="onboard-step-title">3. ARK Dedicated Server Files (App 376030)</div>
-            <div class="onboard-step-desc" id="preServerDesc">Installs <code>ShooterGameServer.exe</code> (~30 GB) and copies SteamCMD for auto-managed mods.</div>
+          <div style="flex:1; min-width:240px;">
+            <div class="onboard-step-title">2. SteamCMD &amp; ARK Dedicated Server (App 376030)</div>
+            <div class="onboard-step-desc" id="preServerDesc">Downloads SteamCMD (<code>steamcmd\steamcmd.exe</code>) and installs <code>ShooterGameServer.exe</code> (~30 GB) with auto-managed mod support.</div>
+            <div id="preServerSubStatus" style="margin-top:6px; font-size:11.5px; font-weight:600; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="preSubSteamCmd" class="muted">SteamCMD: Checking...</span>
+              <span class="muted">&bull;</span>
+              <span id="preSubArkServer" class="muted">ARK Server: Checking...</span>
+            </div>
           </div>
           <div class="btn-row">
             <span class="badge warn" id="preServerBadge"><span class="dot"></span>Checking</span>
-            <button class="btn btn-primary btn-sm" id="btnPreInstallServer" onclick="triggerPrereqInstall()">Install ARK Server</button>
-            <button class="btn btn-sm" id="btnPreSkipServer" onclick="skipPrereqItem('serverInstallSkipped')">Skip for now</button>
+            <button class="btn btn-primary btn-sm" id="btnPreInstallServer" onclick="triggerPrereqInstall()">Install SteamCMD &amp; ARK Server</button>
+            <button class="btn btn-sm" id="btnPreSkipServer" onclick="skipServerBundle()">Skip for now</button>
           </div>
         </div>
         <div class="onboard-step-row" id="preRowFirewall">
           <div>
-            <div class="onboard-step-title">4. Windows Firewall Rules <span class="muted" style="font-weight:400;">(Recommended)</span></div>
+            <div class="onboard-step-title">3. Windows Firewall Rules <span class="muted" style="font-weight:400;">(Recommended)</span></div>
             <div class="onboard-step-desc" id="preFirewallDesc">Opens UDP 7777-7778, 27015 &amp; TCP 27020 for player connections (skip if using VPN/LAN only).</div>
           </div>
           <div class="btn-row">
@@ -2346,25 +2341,41 @@ function renderOnboardingGates(ob) {
   document.getElementById('preRowDisk').className = 'onboard-step-row ' + (ob.diskOk ? 'ok' : '');
   setBadge('preDiskBadge', ob.diskOk ? 'online' : 'offline', ob.diskOk ? `${ob.diskFreeGB} GB FREE` : `LOW (${ob.diskFreeGB} GB)`);
 
-  // SteamCMD row
-  const scDone = !!(ob.steamCmdInstalled || ob.steamCmdSkipped);
-  document.getElementById('preRowSteamCmd').className = 'onboard-step-row ' + (ob.steamCmdInstalled ? 'ok' : (ob.steamCmdSkipped ? 'warn' : ''));
-  setBadge('preSteamCmdBadge', ob.steamCmdInstalled ? 'online' : (ob.installRunning ? 'warn' : (ob.steamCmdSkipped ? 'warn' : 'offline')), ob.steamCmdInstalled ? 'INSTALLED' : (ob.installRunning ? 'INSTALLING...' : (ob.steamCmdSkipped ? 'SKIPPED' : 'MISSING')));
-  const skipScBtn = document.getElementById('btnPreSkipSteamCmd');
-  if (skipScBtn) skipScBtn.style.display = scDone ? 'none' : 'inline-block';
+  // Unified SteamCMD & ARK Server row
+  const bothReady = !!(ob.steamCmdInstalled && ob.serverExeInstalled);
+  const bothDone = !!((ob.steamCmdInstalled || ob.steamCmdSkipped) && (ob.serverExeInstalled || ob.serverInstallSkipped));
+  const isSkipped = !bothReady && bothDone;
+  document.getElementById('preRowServer').className = 'onboard-step-row ' + (bothReady ? 'ok' : (isSkipped ? 'warn' : ''));
+  if (bothReady) setBadge('preServerBadge', 'online', 'READY');
+  else if (ob.installRunning) setBadge('preServerBadge', 'warn', 'INSTALLING...');
+  else if (isSkipped) setBadge('preServerBadge', 'warn', 'SKIPPED');
+  else if (ob.steamCmdInstalled && !ob.serverExeInstalled) setBadge('preServerBadge', 'offline', 'SERVER MISSING');
+  else setBadge('preServerBadge', 'offline', 'NOT INSTALLED');
 
-  // Server exe row
-  const srvReady = !!ob.serverExeInstalled;
-  const srvDone = !!(srvReady || ob.serverInstallSkipped);
-  document.getElementById('preRowServer').className = 'onboard-step-row ' + (srvReady ? 'ok' : (ob.serverInstallSkipped ? 'warn' : ''));
-  setBadge('preServerBadge', srvReady ? 'online' : (ob.installRunning ? 'warn' : (ob.serverInstallSkipped ? 'warn' : 'offline')), srvReady ? 'READY' : (ob.installRunning ? 'INSTALLING...' : (ob.serverInstallSkipped ? 'SKIPPED' : 'NOT FOUND')));
+  const subSc = document.getElementById('preSubSteamCmd');
+  if (subSc) {
+    if (ob.steamCmdInstalled) { subSc.textContent = 'SteamCMD: Installed'; subSc.style.color = '#86efac'; }
+    else if (ob.installRunning) { subSc.textContent = 'SteamCMD: Installing...'; subSc.style.color = '#fcd34d'; }
+    else if (ob.steamCmdSkipped) { subSc.textContent = 'SteamCMD: Skipped'; subSc.style.color = '#fcd34d'; }
+    else { subSc.textContent = 'SteamCMD: Missing'; subSc.style.color = '#fca5a5'; }
+  }
+  const subSrv = document.getElementById('preSubArkServer');
+  if (subSrv) {
+    if (ob.serverExeInstalled) { subSrv.textContent = 'ARK Server: Ready'; subSrv.style.color = '#86efac'; }
+    else if (ob.installRunning) { subSrv.textContent = 'ARK Server: Installing...'; subSrv.style.color = '#fcd34d'; }
+    else if (ob.serverInstallSkipped) { subSrv.textContent = 'ARK Server: Skipped'; subSrv.style.color = '#fcd34d'; }
+    else { subSrv.textContent = 'ARK Server: Not Found'; subSrv.style.color = '#fca5a5'; }
+  }
+
   const instBtn = document.getElementById('btnPreInstallServer');
   if (instBtn) {
     instBtn.disabled = !!ob.installRunning;
-    instBtn.textContent = srvReady ? 'Verify / Update' : (ob.installRunning ? 'Installing...' : 'Install ARK Server');
+    instBtn.textContent = bothReady
+      ? 'Verify / Update'
+      : (ob.installRunning ? 'Installing...' : (ob.steamCmdInstalled ? 'Install ARK Server' : 'Install SteamCMD & ARK Server'));
   }
   const skipSrvBtn = document.getElementById('btnPreSkipServer');
-  if (skipSrvBtn) skipSrvBtn.style.display = srvDone ? 'none' : 'inline-block';
+  if (skipSrvBtn) skipSrvBtn.style.display = bothDone ? 'none' : 'inline-block';
 
   // Firewall row
   const fwDone = !!(ob.firewallOk || ob.firewallSkipped);
@@ -2401,7 +2412,10 @@ function renderOnboardingGates(ob) {
       if (!ob.serverExeInstalled) missing.push('ARK Dedicated Server files missing');
       document.getElementById('dashPrereqText').textContent = missing.join(' • ');
       const dashInstBtn = document.getElementById('btnDashInstallServer');
-      if (dashInstBtn) dashInstBtn.style.display = (!ob.steamCmdInstalled || !ob.serverExeInstalled) ? 'inline-block' : 'none';
+      if (dashInstBtn) {
+        dashInstBtn.style.display = (!ob.steamCmdInstalled || !ob.serverExeInstalled) ? 'inline-block' : 'none';
+        dashInstBtn.textContent = ob.steamCmdInstalled ? 'Install ARK Server' : 'Install SteamCMD & ARK Server';
+      }
       dashBanner.style.display = 'flex';
     } else {
       dashBanner.style.display = 'none';
@@ -2454,6 +2468,13 @@ async function skipPrereqItem(field) {
   const payload = {};
   payload[field] = true;
   const { data } = await api('/api/onboarding/state', 'POST', payload);
+  if (data.ok) renderOnboardingGates(data);
+}
+async function skipServerBundle() {
+  const { data } = await api('/api/onboarding/state', 'POST', {
+    steamCmdSkipped: true,
+    serverInstallSkipped: true
+  });
   if (data.ok) renderOnboardingGates(data);
 }
 async function skipAllPrereqs() {
