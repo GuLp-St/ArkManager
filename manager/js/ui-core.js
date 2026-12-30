@@ -226,4 +226,190 @@
       }
     });
   };
+
+  // --- Offline QR Code Encoder (Byte Mode, ECC Level L, Versions 1-8) ---
+  // Pure JS, zero external network requests so pairing keys never leave the host PC.
+  const _QR_VER = [
+    null,
+    { size: 21, dataCW: 19, eccCW: 7, align: [] },
+    { size: 25, dataCW: 34, eccCW: 10, align: [6, 18] },
+    { size: 29, dataCW: 55, eccCW: 15, align: [6, 22] },
+    { size: 33, dataCW: 80, eccCW: 20, align: [6, 26] },
+    { size: 37, dataCW: 108, eccCW: 26, align: [6, 30] },
+    { size: 41, dataCW: 136, eccCW: 18, blocks: 2, align: [6, 34] },
+    { size: 45, dataCW: 156, eccCW: 20, blocks: 2, align: [6, 22, 38] },
+    { size: 49, dataCW: 194, eccCW: 24, blocks: 2, align: [6, 24, 42] }
+  ];
+  const _GF_EXP = new Uint8Array(512);
+  const _GF_LOG = new Uint8Array(256);
+  (function () {
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      _GF_EXP[i] = x;
+      _GF_LOG[x] = i;
+      x <<= 1;
+      if (x & 256) x ^= 0x11d;
+    }
+    for (let i = 255; i < 512; i++) _GF_EXP[i] = _GF_EXP[i - 255];
+  })();
+  function _gfMul(a, b) { return (a === 0 || b === 0) ? 0 : _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]; }
+  function _rsGen(deg) {
+    let p = [1];
+    for (let i = 0; i < deg; i++) {
+      const next = new Array(p.length + 1).fill(0);
+      for (let j = 0; j < p.length; j++) {
+        next[j] ^= p[j];
+        next[j + 1] ^= _gfMul(p[j], _GF_EXP[i]);
+      }
+      p = next;
+    }
+    return p;
+  }
+  function _rsEncode(data, eccLen) {
+    const gen = _rsGen(eccLen);
+    const out = new Uint8Array(data.length + eccLen);
+    out.set(data, 0);
+    for (let i = 0; i < data.length; i++) {
+      const coef = out[i];
+      if (coef !== 0) {
+        for (let j = 0; j < gen.length; j++) {
+          out[i + j] ^= _gfMul(gen[j], coef);
+        }
+      }
+    }
+    return out.slice(data.length);
+  }
+  function _makeQrMatrix(text) {
+    const utf8 = new TextEncoder().encode(String(text || ''));
+    let ver = 0;
+    for (let v = 1; v < _QR_VER.length; v++) {
+      if (utf8.length <= _QR_VER[v].dataCW - 2) { ver = v; break; }
+    }
+    if (!ver) throw new Error('Text too long for QR (max 192 bytes).');
+    const info = _QR_VER[ver];
+    const bits = [];
+    const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+    pushBits(4, 4); // byte mode
+    pushBits(utf8.length, 8); // v1..v9 char count = 8 bits
+    for (const b of utf8) pushBits(b, 8);
+    const maxBits = info.dataCW * 8;
+    const term = Math.min(4, maxBits - bits.length);
+    for (let i = 0; i < term; i++) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+    const data = new Uint8Array(info.dataCW);
+    for (let i = 0; i < bits.length / 8; i++) {
+      let byte = 0;
+      for (let j = 0; j < 8; j++) byte = (byte << 1) | bits[i * 8 + j];
+      data[i] = byte;
+    }
+    let padIdx = bits.length / 8;
+    let toggle = true;
+    while (padIdx < info.dataCW) { data[padIdx++] = toggle ? 0xec : 0x11; toggle = !toggle; }
+
+    // Split into RS blocks (v1-5: 1 block; v6-8: 2 equal blocks)
+    const numBlocks = info.blocks || 1;
+    const bLen = Math.floor(info.dataCW / numBlocks);
+    const blocks = [];
+    const eccs = [];
+    for (let i = 0; i < numBlocks; i++) {
+      const slice = data.slice(i * bLen, (i + 1) * bLen);
+      blocks.push(slice);
+      eccs.push(_rsEncode(slice, info.eccCW));
+    }
+    const stream = [];
+    for (let i = 0; i < bLen; i++) for (const bl of blocks) stream.push(bl[i]);
+    for (let i = 0; i < info.eccCW; i++) for (const ec of eccs) stream.push(ec[i]);
+    const streamBits = [];
+    for (const b of stream) for (let i = 7; i >= 0; i--) streamBits.push((b >> i) & 1);
+
+    const N = info.size;
+    const mat = Array.from({ length: N }, () => new Int8Array(N).fill(-1));
+    const isFunc = Array.from({ length: N }, () => new Uint8Array(N));
+    const setM = (r, c, val, fn = true) => { if (r >= 0 && r < N && c >= 0 && c < N) { mat[r][c] = val ? 1 : 0; if (fn) isFunc[r][c] = 1; } };
+    const drawFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr++) for (let dc = -1; dc <= 7; dc++) {
+        const r = r0 + dr, c = c0 + dc;
+        if (r < 0 || r >= N || c < 0 || c >= N) continue;
+        const on = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6) && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+        setM(r, c, on ? 1 : 0, true);
+      }
+    };
+    drawFinder(0, 0);
+    drawFinder(0, N - 7);
+    drawFinder(N - 7, 0);
+    for (let i = 8; i < N - 8; i++) {
+      setM(6, i, i % 2 === 0 ? 1 : 0, true);
+      setM(i, 6, i % 2 === 0 ? 1 : 0, true);
+    }
+    setM(N - 8, 8, 1, true); // dark module
+    for (const ar of info.align) for (const ac of info.align) {
+      if ((ar === 6 && ac === 6) || (ar === 6 && ac === N - 7) || (ar === N - 7 && ac === 6)) continue;
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+        const on = (Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0));
+        setM(ar + dr, ac + dc, on ? 1 : 0, true);
+      }
+    }
+    // Reserve format info cells
+    for (let i = 0; i < 9; i++) { if (i !== 6) { isFunc[8][i] = 1; isFunc[i][8] = 1; } }
+    for (let i = 0; i < 8; i++) { isFunc[8][N - 1 - i] = 1; if (i < 7) isFunc[N - 1 - i][8] = 1; }
+    // Reserve version info for v >= 7
+    if (ver >= 7) {
+      const vInfo = [0,0,0,0,0,0,0, 0x07c94, 0x085bc][ver];
+      for (let i = 0; i < 18; i++) {
+        const bit = (vInfo >> i) & 1;
+        const a = N - 11 + (i % 3), b = Math.floor(i / 3);
+        setM(a, b, bit, true);
+        setM(b, a, bit, true);
+      }
+    }
+    // Place data bits (zigzag) + mask 0 ((r+c)%2 === 0)
+    let bi = 0;
+    let up = true;
+    for (let col = N - 1; col >= 1; col -= 2) {
+      if (col === 6) col = 5;
+      for (let step = 0; step < N; step++) {
+        const r = up ? (N - 1 - step) : step;
+        for (let k = 0; k < 2; k++) {
+          const c = col - k;
+          if (!isFunc[r][c]) {
+            const bit = bi < streamBits.length ? streamBits[bi++] : 0;
+            const masked = ((r + c) % 2 === 0) ? (bit ^ 1) : bit;
+            mat[r][c] = masked;
+          }
+        }
+      }
+      up = !up;
+    }
+    // Format info for ECC Level L (01) + mask 0 (000) => precomputed BCH = 0x77c4
+    const fmt = 0x77c4;
+    for (let i = 0; i < 15; i++) {
+      const bit = (fmt >> i) & 1;
+      if (i < 6) mat[i][8] = bit;
+      else if (i < 8) mat[i + 1][8] = bit;
+      else mat[N - 15 + i][8] = bit;
+      if (i < 8) mat[8][N - 1 - i] = bit;
+      else if (i < 9) mat[8][7] = bit;
+      else mat[8][14 - i] = bit;
+    }
+    return { size: N, mat };
+  }
+
+  window.renderQrCanvas = function renderQrCanvas(canvas, text, scale = 5) {
+    if (!canvas) return false;
+    const qr = _makeQrMatrix(text);
+    const pad = 4;
+    const px = (qr.size + pad * 2) * scale;
+    canvas.width = px;
+    canvas.height = px;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, px, px);
+    ctx.fillStyle = '#0c0f15';
+    for (let r = 0; r < qr.size; r++) {
+      for (let c = 0; c < qr.size; c++) {
+        if (qr.mat[r][c] === 1) ctx.fillRect((c + pad) * scale, (r + pad) * scale, scale, scale);
+      }
+    }
+    return true;
+  };
 })();

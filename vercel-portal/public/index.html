@@ -7,6 +7,8 @@
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0c0f15">
 <style>
   :root {
     --bg: #0c0f15;
@@ -138,16 +140,40 @@
 
   @media (max-width: 820px) {
     .shell { flex-direction: column; }
-    .sidebar { width: 100%; height: auto; position: static; }
-    .nav { flex-direction: row; flex-wrap: wrap; }
+    .sidebar { width: 100%; height: auto; position: sticky; top: 0; z-index: 40; padding: 12px 12px 10px; border-right: none; border-bottom: 1px solid var(--border); }
+    .brand { padding: 0 2px 10px; margin-bottom: 8px; }
+    .nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 6px; padding-bottom: 2px; }
+    .nav button { white-space: nowrap; flex-shrink: 0; padding: 7px 11px; font-size: 12.5px; background: var(--card); border: 1px solid var(--border); }
+    .main { padding: 14px 12px 54px; }
+    .card { padding: 14px; }
+    #landingView { padding: 22px 14px 48px; }
+    .hero h1 { font-size: 24px; }
+    .copy-box { font-size: 11.5px; word-break: break-all; }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .hm-grid { grid-template-columns: 1fr !important; }
+    button.btn { min-height: 36px; }
   }
+  .ra-wrap { max-width: 960px; margin: 0 auto; padding: 16px 14px 64px; }
+  .ra-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+  .ra-tabs { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 12px; padding-bottom: 2px; }
+  .ra-tabs button { all: unset; cursor: pointer; white-space: nowrap; padding: 8px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+  .ra-tabs button.active { background: rgba(56,189,248,0.16); border-color: var(--accent); color: var(--accent); }
+  .ra-btn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+  .ra-btn-red { background: #dc2626 !important; border-color: #ef4444 !important; color: #fff !important; }
+  .btn-amber { background: #d97706 !important; border-color: #f59e0b !important; color: #fff !important; }
+  .ra-stat { background: #10141d; border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; }
+  .ra-spark { width: 100%; height: 40px; display: block; }
+  .top-admin-btn { position: fixed; top: 12px; right: 14px; z-index: 60; }
 </style>
 </head>
 <body>
 
   <!-- MULTI-SERVER DIRECTORY LANDING -->
   <div id="landingView">
+    <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+      <button type="button" class="btn btn-sm" onclick="openAdminKeyModal()">&#128274; Admin</button>
+    </div>
     <div class="hero">
       <div class="brand-icon" style="width:64px;height:64px;margin:0 auto 14px;border-radius:16px;"><img src="/icon.png" alt="ARK Player Portal"></div>
       <h1>ARK Player Companion Portal</h1>
@@ -158,6 +184,54 @@
       <button class="btn btn-sm" onclick="loadDirectory()">Refresh</button>
     </div>
     <div class="grid grid-2" id="directoryGrid"></div>
+  </div>
+
+  <!-- REMOTE ADMIN KEY LOGIN MODAL -->
+  <div class="modal-bg" id="adminKeyModal" onclick="if(event.target===this) closeAdminKeyModal()">
+    <div class="modal">
+      <h3>Remote Manager Sign-In</h3>
+      <p class="muted" style="margin:0 0 14px; font-size:13px;">Enter the <strong>Unique Remote Admin Key</strong> shown in your host ArkManager under <em>Updates &amp; Health &rarr; Remote Phone Web Manager</em> (or scan the QR code).</p>
+      <input id="adminKeyInput" class="input mono" type="password" placeholder="arkm_..." style="width:100%; margin-bottom:10px;" onkeydown="if(event.key==='Enter') submitAdminKey()">
+      <div id="adminKeyErr" style="color:var(--red); font-size:12px; margin-bottom:10px; display:none;"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeAdminKeyModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="submitAdminKey()">Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- INTEGRATED MOBILE-FIRST REMOTE PHONE WEB MANAGER -->
+  <div id="remoteAdminView" style="display:none;">
+    <div class="ra-wrap">
+      <div class="ra-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div class="brand-icon" style="width:34px;height:34px;"><img src="/icon.png" alt="ArkManager"></div>
+          <div>
+            <div style="font-weight:700; font-size:15px;">Remote Manager <span class="muted" style="font-weight:400; font-size:12px;" id="raHostLabel">Host</span></div>
+            <div style="margin-top:2px;"><span id="raHostBadge" class="badge offline" style="padding:2px 8px; font-size:10.5px;"><span class="dot"></span>CONNECTING</span></div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-sm" onclick="exitRemoteAdminToPortal()">Player Portal</button>
+          <button class="btn btn-sm ra-btn-red" onclick="signOutRemoteAdmin()">Sign Out</button>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+        <span class="muted" style="font-size:12px; font-weight:600;">Profile:</span>
+        <select id="raProfileSelect" class="input" onchange="onRemoteProfileChange(this.value)" style="flex:1; min-width:180px;"></select>
+      </div>
+
+      <div class="ra-tabs" id="raTabs">
+        <button class="active" data-ratab="control" onclick="switchRemoteAdminTab('control')">Control</button>
+        <button data-ratab="players" onclick="switchRemoteAdminTab('players')">Players &amp; RCON</button>
+        <button data-ratab="backups" onclick="switchRemoteAdminTab('backups')">Backups</button>
+        <button data-ratab="updates" onclick="switchRemoteAdminTab('updates')">Updates &amp; Mods</button>
+        <button data-ratab="logs" onclick="switchRemoteAdminTab('logs')">Logs</button>
+      </div>
+
+      <div id="raBody"></div>
+    </div>
   </div>
 
   <!-- PASSWORD MODAL -->
@@ -193,6 +267,7 @@
       </nav>
       <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; flex-direction:column; gap:8px;">
         <span id="sideBadge" class="badge offline"><span class="dot"></span>OFFLINE</span>
+        <button class="btn btn-sm" onclick="openAdminKeyModal()">&#128274; Remote Admin</button>
         <button class="btn btn-sm" onclick="switchToDirectory()">Switch Server</button>
       </div>
     </aside>
@@ -2127,6 +2202,7 @@ function renderCodex() {
 
 // Boot
 (async function boot() {
+  if (/^#admin=[A-Za-z0-9_-]{16,128}$/.test(window.location.hash || '')) return;
   const saved = sessionStorage.getItem('ark_active_server');
   if (saved) {
     const tok = sessionStorage.getItem('ark_tok_' + saved) || '';
@@ -2142,6 +2218,7 @@ function renderCodex() {
 })();
 setInterval(() => { if (activeServer && !document.hidden) refreshActiveServer(); }, 30000);
 </script>
+<script src="/remote-admin.js"></script>
 </body>
 </html>
 

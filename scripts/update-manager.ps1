@@ -74,6 +74,7 @@ $SkipFileNames = @(
     "cloud-storage.json",
     "manager-state.json",
     "portal-sync.json",
+    "remote-control.json",
     "mod-profiles.json",
     "backup-settings.json",
     "automation-settings.json",

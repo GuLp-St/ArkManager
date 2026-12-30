@@ -17,3 +17,38 @@ create index if not exists portal_servers_pushed_at_idx
 alter table public.portal_servers enable row level security;
 
 revoke all on table public.portal_servers from anon, authenticated;
+
+-- Remote Phone Web Manager relay tables (host beacon + adaptive command queue)
+create table if not exists public.remote_hosts (
+  key_hash text primary key check (key_hash ~ '^[a-f0-9]{64}$'),
+  host_label text not null default '',
+  snapshot jsonb not null default '{}'::jsonb,
+  last_beacon_at timestamptz not null default now(),
+  last_admin_seen_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.remote_commands (
+  id uuid primary key default gen_random_uuid(),
+  key_hash text not null references public.remote_hosts(key_hash) on delete cascade,
+  profile_id text not null default '',
+  action text not null,
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'pending' check (status in ('pending','running','done','error','expired')),
+  result jsonb,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '2 minutes'),
+  completed_at timestamptz
+);
+
+create index if not exists remote_commands_pending_idx
+  on public.remote_commands (key_hash, status, created_at asc);
+
+create index if not exists remote_commands_created_idx
+  on public.remote_commands (created_at desc);
+
+alter table public.remote_hosts enable row level security;
+alter table public.remote_commands enable row level security;
+
+revoke all on table public.remote_hosts from anon, authenticated;
+revoke all on table public.remote_commands from anon, authenticated;

@@ -177,6 +177,10 @@ $MonitoringLib = Join-Path $ScriptDir "lib\monitoring.ps1"
 if (Test-Path -LiteralPath $MonitoringLib) {
     . $MonitoringLib
 }
+$RemoteRelayLib = Join-Path $ScriptDir "lib\remote-relay.ps1"
+if (Test-Path -LiteralPath $RemoteRelayLib) {
+    . $RemoteRelayLib
+}
 $UpdateBat = Join-Path $ScriptsDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
@@ -3540,6 +3544,9 @@ function Invoke-Watchdog {
         }
         $script:StartupUpdateCheckDone = $true
     }
+    if (Get-Command -Name "Invoke-RemoteRelayTick" -ErrorAction SilentlyContinue) {
+        try { Invoke-RemoteRelayTick } catch { }
+    }
 }
 
 $Port = 8787
@@ -4567,6 +4574,82 @@ function Get-OnboardingStatus {
                 }
             }
             Send-Json -Response $res -Data (Invoke-UpdateCheck)
+            continue
+        }
+
+        if ($method -eq "GET" -and $path -eq "/api/remote-control") {
+            $rc = Read-RemoteControlSettings
+            if ([string]::IsNullOrWhiteSpace($rc.remoteKey)) {
+                $rc.remoteKey = New-RandomRemoteKey
+                Write-RemoteControlSettings -Settings $rc
+            }
+            $pairUrl = if ($rc.portalUrl -and $rc.remoteKey) { "$($rc.portalUrl.TrimEnd('/'))/#admin=$($rc.remoteKey)" } else { "" }
+            Send-Json -Response $res -Data @{
+                ok           = $true
+                settings     = $rc
+                pairUrl      = $pairUrl
+                status       = $script:RemoteLastStatus
+                adminActive  = [bool]$script:RemoteAdminActive
+                lastError    = $script:RemoteLastError
+                lastBeaconAt = $script:RemoteLastBeaconAt.ToString("o")
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/remote-control") {
+            $body = Read-RequestJson -Request $req
+            $cur = Read-RemoteControlSettings
+            $en = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { [bool]$cur.enabled }
+            $pUrl = if ($body.ContainsKey("portalUrl") -and -not [string]::IsNullOrWhiteSpace([string]$body["portalUrl"])) { ([string]$body["portalUrl"]).Trim().TrimEnd('/') } else { $cur.portalUrl }
+            $hLbl = if ($body.ContainsKey("hostLabel") -and -not [string]::IsNullOrWhiteSpace([string]$body["hostLabel"])) { ([string]$body["hostLabel"]).Trim() } else { $cur.hostLabel }
+            $rKey = if ($body.ContainsKey("remoteKey")) { ([string]$body["remoteKey"]).Trim() } else { $cur.remoteKey }
+            if ($en -and $rKey.Length -lt 16) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Remote Key must be at least 16 characters." } -StatusCode 400
+                continue
+            }
+            if (-not $rKey) { $rKey = New-RandomRemoteKey }
+            $nextRc = @{
+                enabled   = $en
+                portalUrl = $pUrl
+                remoteKey = $rKey
+                hostLabel = $hLbl
+            }
+            Write-RemoteControlSettings -Settings $nextRc
+            if ($en) {
+                try { Invoke-RemoteRelayTick -ForceSnapshot } catch { }
+            } else {
+                $script:RemoteLastStatus = "off"
+                $script:RemoteAdminActive = $false
+                $script:RemoteLastError = $null
+            }
+            Write-MgrLog -Category "system" -Level "ok" -Action "Remote Control Updated" -Detail "Remote Phone Web Manager $(if ($en) { 'enabled' } else { 'disabled' })."
+            $pairUrl = "$($pUrl.TrimEnd('/'))/#admin=$rKey"
+            Send-Json -Response $res -Data @{
+                ok          = $true
+                settings    = $nextRc
+                pairUrl     = $pairUrl
+                status      = $script:RemoteLastStatus
+                adminActive = [bool]$script:RemoteAdminActive
+                lastError   = $script:RemoteLastError
+                message     = if ($en) { "Remote Phone Web Manager enabled & synced!" } else { "Remote Phone Web Manager disabled." }
+            }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/remote-control/regenerate") {
+            $cur = Read-RemoteControlSettings
+            $cur.remoteKey = New-RandomRemoteKey
+            Write-RemoteControlSettings -Settings $cur
+            if ($cur.enabled) {
+                try { Invoke-RemoteRelayTick -ForceSnapshot } catch { }
+            }
+            Write-MgrLog -Category "system" -Level "warn" -Action "Remote Key Regenerated" -Detail "Generated a new Remote Phone Web Manager key (previous phones revoked)."
+            $pairUrl = "$($cur.portalUrl.TrimEnd('/'))/#admin=$($cur.remoteKey)"
+            Send-Json -Response $res -Data @{
+                ok       = $true
+                settings = $cur
+                pairUrl  = $pairUrl
+                status   = $script:RemoteLastStatus
+                message  = "Generated new Remote Key! Re-pair your phone to reconnect."
+            }
             continue
         }
 

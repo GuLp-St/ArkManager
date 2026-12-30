@@ -512,6 +512,55 @@
         </div>
       </div>
 
+      <!-- REMOTE PHONE WEB MANAGER (ZERO PORT-FORWARDING RELAY) -->
+      <div class="card mb" id="remoteControlCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Remote Phone Web Manager <span class="muted" style="font-weight:400; font-size:11.5px;">(No port forwarding)</span></h3>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;">Control your host from your phone via the Cloud Portal using a unique secret key. Uses outbound HTTPS only; host stays localhost-only.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="rcStatusBadge" class="badge offline"><span class="dot"></span>OFF</span>
+            <label class="switch-toggle" title="Enable or disable Remote Phone Web Manager">
+              <input type="checkbox" id="rcEnabled" onchange="onRemoteControlToggle()">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+        <div id="rcBody" style="margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
+          <div class="grid grid-2" style="gap:12px; margin-bottom:10px;">
+            <div class="field" style="margin-bottom:0;">
+              <label>Unique Remote Admin Key (min 16 chars &mdash; editable)</label>
+              <div class="pw-wrap">
+                <input id="rcRemoteKey" type="password" class="mono" placeholder="arkm_...">
+                <button class="btn btn-sm" type="button" onclick="togglePw('rcRemoteKey')">Show</button>
+                <button class="btn btn-sm" type="button" onclick="copyRemoteKey()">Copy</button>
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Portal URL (must match your Cloud Player Portal)</label>
+              <input id="rcPortalUrl" type="url" class="mono" placeholder="https://arkmanager-vercel-portal.vercel.app">
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" onclick="regenerateRemoteKey()">Regenerate Key</button>
+              <button type="button" class="btn btn-sm" onclick="copyRemotePairLink()">Copy Phone Link</button>
+              <button type="button" class="btn btn-sm" onclick="toggleRemoteQr()">Show / Hide QR</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveRemoteControlSettings()">Save Remote Settings</button>
+          </div>
+          <div id="rcQrWrap" style="display:none; margin-top:12px; padding:12px; background:#12151e; border:1px solid var(--border); border-radius:10px; align-items:center; gap:14px; flex-wrap:wrap;">
+            <canvas id="rcQrCanvas" style="border-radius:8px; background:#fff; width:170px; height:170px;"></canvas>
+            <div style="flex:1; min-width:200px;">
+              <strong style="font-size:13px;">Scan with Phone Camera</strong>
+              <p class="muted" style="font-size:12px; margin:4px 0 0; line-height:1.45;">Opens the Portal &amp; unlocks Remote Admin automatically. QR is generated 100% locally in your browser &mdash; your secret key is never sent to any third-party service.</p>
+            </div>
+          </div>
+          <div id="rcErrorText" class="muted" style="font-size:11.5px; color:#fca5a5; margin-top:8px; display:none;"></div>
+        </div>
+      </div>
+
       <div class="card mb" id="maintenanceCard">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
           <div>
@@ -2008,7 +2057,7 @@ async function switchTab(tab) {
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
   if (tab === 'dashboard') { loadSaveHistory(); loadChat(); }
   if (tab === 'players') refreshActivePlayersSubTab();
-  if (tab === 'updates') { loadAutomation(); checkUpdates(true); checkManagerUpdate(true); }
+  if (tab === 'updates') { loadAutomation(); loadRemoteControl(); checkUpdates(true); checkManagerUpdate(true); }
   if (tab === 'network') { loadNetwork(); loadPortalSync(); }
   if (tab === 'settings') loadUnifiedSettings();
   if (tab === 'mods') loadMods();
@@ -6998,6 +7047,131 @@ async function saveBootAutoStart() {
   const { data } = await api('/api/system/boot-autostart', 'POST', { enabled: en, profiles });
   toast(data.ok ? data.message : (data.error || 'Failed to update boot auto-start.'), data.ok ? 'ok' : 'err');
   if (data.status) renderBootAutoStartUI(data.status);
+}
+
+// --- REMOTE PHONE WEB MANAGER ---
+let remotePairUrlCache = '';
+
+function renderRemoteControlStatus(data) {
+  const badge = document.getElementById('rcStatusBadge');
+  const errEl = document.getElementById('rcErrorText');
+  const en = !!(data && data.settings && data.settings.enabled);
+  const st = (data && data.status) || 'off';
+  if (badge) {
+    if (!en) {
+      badge.className = 'badge offline';
+      badge.innerHTML = '<span class="dot"></span>OFF';
+    } else if (st === 'error') {
+      badge.className = 'badge offline';
+      badge.innerHTML = '<span class="dot"></span>ERROR';
+    } else if (data.adminActive) {
+      badge.className = 'badge online';
+      badge.innerHTML = '<span class="dot"></span>PHONE LIVE (3s)';
+    } else if (st === 'ok') {
+      badge.className = 'badge online';
+      badge.innerHTML = '<span class="dot"></span>READY (15s)';
+    } else {
+      badge.className = 'badge warn';
+      badge.innerHTML = '<span class="dot"></span>CONNECTING';
+    }
+  }
+  if (errEl) {
+    if (en && data && data.lastError) {
+      errEl.style.display = 'block';
+      errEl.textContent = 'Last beacon error: ' + data.lastError;
+    } else {
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+    }
+  }
+}
+
+async function loadRemoteControl() {
+  try {
+    const { data } = await api('/api/remote-control');
+    if (!data || !data.ok) return;
+    const s = data.settings || {};
+    const enEl = document.getElementById('rcEnabled');
+    const keyEl = document.getElementById('rcRemoteKey');
+    const urlEl = document.getElementById('rcPortalUrl');
+    if (enEl) enEl.checked = !!s.enabled;
+    if (keyEl) keyEl.value = s.remoteKey || '';
+    if (urlEl) urlEl.value = s.portalUrl || 'https://arkmanager-vercel-portal.vercel.app';
+    remotePairUrlCache = data.pairUrl || '';
+    renderRemoteControlStatus(data);
+    const qrWrap = document.getElementById('rcQrWrap');
+    if (qrWrap && qrWrap.style.display === 'flex' && remotePairUrlCache && typeof renderQrCanvas === 'function') {
+      renderQrCanvas(document.getElementById('rcQrCanvas'), remotePairUrlCache, 4);
+    }
+  } catch (e) { }
+}
+
+async function onRemoteControlToggle() {
+  await saveRemoteControlSettings();
+}
+
+async function saveRemoteControlSettings() {
+  const enabled = !!(document.getElementById('rcEnabled') || {}).checked;
+  const remoteKey = ((document.getElementById('rcRemoteKey') || {}).value || '').trim();
+  const portalUrl = ((document.getElementById('rcPortalUrl') || {}).value || '').trim();
+  if (enabled && remoteKey.length < 16) {
+    document.getElementById('rcEnabled').checked = false;
+    return toast('Remote Key must be at least 16 characters.', 'warn');
+  }
+  const { data } = await api('/api/remote-control', 'POST', { enabled, remoteKey, portalUrl });
+  if (!data || !data.ok) {
+    toast((data && data.error) || 'Failed to save Remote settings.', 'err');
+    return;
+  }
+  remotePairUrlCache = data.pairUrl || '';
+  renderRemoteControlStatus(data);
+  toast(data.message || 'Saved Remote Phone Web Manager settings.', 'ok');
+  const qrWrap = document.getElementById('rcQrWrap');
+  if (qrWrap && qrWrap.style.display === 'flex' && remotePairUrlCache && typeof renderQrCanvas === 'function') {
+    renderQrCanvas(document.getElementById('rcQrCanvas'), remotePairUrlCache, 4);
+  }
+}
+
+async function regenerateRemoteKey() {
+  if (!await uiConfirm({ title: 'Regenerate Remote Key', message: 'Generate a new unique Remote Admin Key?\n\nAny phone currently signed in with the old key will be immediately disconnected.', confirmText: 'Regenerate', variant: 'amber' })) return;
+  const { data } = await api('/api/remote-control/regenerate', 'POST');
+  if (!data || !data.ok) return toast((data && data.error) || 'Failed to regenerate key.', 'err');
+  const keyEl = document.getElementById('rcRemoteKey');
+  if (keyEl && data.settings) keyEl.value = data.settings.remoteKey || '';
+  remotePairUrlCache = data.pairUrl || '';
+  renderRemoteControlStatus(data);
+  const qrWrap = document.getElementById('rcQrWrap');
+  if (qrWrap && qrWrap.style.display === 'flex' && remotePairUrlCache && typeof renderQrCanvas === 'function') {
+    renderQrCanvas(document.getElementById('rcQrCanvas'), remotePairUrlCache, 4);
+  }
+  toast(data.message || 'Key regenerated.', 'ok');
+}
+
+function copyRemoteKey() {
+  const k = ((document.getElementById('rcRemoteKey') || {}).value || '').trim();
+  if (!k) return;
+  navigator.clipboard.writeText(k).then(() => toast('Copied Remote Key!', 'ok'));
+}
+
+function copyRemotePairLink() {
+  const url = remotePairUrlCache || (((document.getElementById('rcPortalUrl') || {}).value || '').trim().replace(/\/+$/, '') + '/#admin=' + ((document.getElementById('rcRemoteKey') || {}).value || '').trim());
+  if (!url) return;
+  navigator.clipboard.writeText(url).then(() => toast('Copied Phone Pairing Link!', 'ok'));
+}
+
+function toggleRemoteQr() {
+  const wrap = document.getElementById('rcQrWrap');
+  if (!wrap) return;
+  const show = wrap.style.display !== 'flex';
+  wrap.style.display = show ? 'flex' : 'none';
+  if (show) {
+    const url = remotePairUrlCache || (((document.getElementById('rcPortalUrl') || {}).value || '').trim().replace(/\/+$/, '') + '/#admin=' + ((document.getElementById('rcRemoteKey') || {}).value || '').trim());
+    try {
+      if (typeof renderQrCanvas === 'function') renderQrCanvas(document.getElementById('rcQrCanvas'), url, 4);
+    } catch (e) {
+      toast('QR render failed: ' + e.message, 'err');
+    }
+  }
 }
 
 populateMapDropdown('cfgMapSelect', 'TheIsland');
