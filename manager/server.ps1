@@ -273,6 +273,9 @@ $script:ChatHistoryByProfile = @{}
 $script:WasRunningByProfile = @{}
 $script:IntentionalStopByProfile = @{}
 $script:LastPortalSyncAttemptByProfile = @{}
+$script:LastPortalSnapshotHashByProfile = @{}
+$script:LastPortalFullSyncAtByProfile = @{}
+$script:LastPortalStateCheckAtByProfile = @{}
 $script:LastPortalSyncAtByProfile = @{}
 $script:LastPortalSyncStatusByProfile = @{}
 $script:LastPortalSyncErrorByProfile = @{}
@@ -323,6 +326,8 @@ function Set-ActiveProfileContext {
     }
     if (-not $script:IntentionalStopByProfile.ContainsKey($p.ProfileId)) { $script:IntentionalStopByProfile[$p.ProfileId] = $false }
     if (-not $script:LastPortalSyncAttemptByProfile.ContainsKey($p.ProfileId)) { $script:LastPortalSyncAttemptByProfile[$p.ProfileId] = (Get-Date).AddMinutes(-5) }
+    if (-not $script:LastPortalFullSyncAtByProfile.ContainsKey($p.ProfileId)) { $script:LastPortalFullSyncAtByProfile[$p.ProfileId] = (Get-Date).AddMinutes(-10) }
+    if (-not $script:LastPortalStateCheckAtByProfile.ContainsKey($p.ProfileId)) { $script:LastPortalStateCheckAtByProfile[$p.ProfileId] = (Get-Date).AddMinutes(-5) }
     if (-not $script:LastPortalSyncStatusByProfile.ContainsKey($p.ProfileId)) { $script:LastPortalSyncStatusByProfile[$p.ProfileId] = "idle" }
     if (-not $script:LastPlayerCountAtByProfile.ContainsKey($p.ProfileId)) { $script:LastPlayerCountAtByProfile[$p.ProfileId] = (Get-Date).AddMinutes(-5) }
     if (-not $script:CachedPlayerCountByProfile.ContainsKey($p.ProfileId)) { $script:CachedPlayerCountByProfile[$p.ProfileId] = 0 }
@@ -422,7 +427,10 @@ function Get-AllProfilesSummary {
                 cloudAutoSync        = [bool]$meta.cloudAutoSync
                 cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
                 cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+                cloudKeepWeeks       = if ($null -ne $meta.cloudKeepWeeks) { [int]$meta.cloudKeepWeeks } else { 4 }
                 cloudKeepCount       = [int]$meta.cloudKeepCount
+                cloudAllocEnabled    = [bool]$meta.cloudAllocEnabled
+                cloudAllocPercent    = if ($null -ne $meta.cloudAllocPercent -and [int]$meta.cloudAllocPercent -ge 1) { [int]$meta.cloudAllocPercent } else { 50 }
                 clusterEnabled       = [bool]$meta.clusterEnabled
                 clusterId            = [string]$meta.clusterId
             })
@@ -700,14 +708,26 @@ function Get-OnlinePlayersViaRcon {
 }
 
 function Read-BackupSettings {
-    $defaults = @{ enabled = $true; intervalHours = 2; retentionPolicy = "smart"; keepDays = 7; keepCount = 12; onlyIfRunning = $true }
+    $defaults = @{
+        enabled           = $true
+        intervalHours     = 2
+        retentionPolicy   = "smart"
+        keepDays          = 7
+        keepWeeks         = 4
+        keepCount         = 12
+        onlyIfRunning     = $true
+        localAllocEnabled = $false
+        localAllocPercent = 10
+        cloudAllocEnabled = $false
+        cloudAllocPercent = 50
+    }
     if (-not (Test-Path $BackupSettingsPath)) { return $defaults }
     try {
         $raw = ([System.IO.File]::ReadAllText($BackupSettingsPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.enabled) { $defaults.enabled = [bool]$obj.enabled }
         if ($null -ne $obj.intervalHours) { $defaults.intervalHours = [int]$obj.intervalHours }
-        if ($null -ne $obj.PSObject.Properties["retentionPolicy"] -and @("smart", "count") -contains ([string]$obj.retentionPolicy).ToLowerInvariant()) {
+        if ($null -ne $obj.PSObject.Properties["retentionPolicy"] -and @("smart", "count", "tiered") -contains ([string]$obj.retentionPolicy).ToLowerInvariant()) {
             $defaults.retentionPolicy = ([string]$obj.retentionPolicy).ToLowerInvariant()
         }
         if ($null -ne $obj.PSObject.Properties["keepDays"]) {
@@ -716,8 +736,28 @@ function Read-BackupSettings {
             if ($kd -gt 90) { $kd = 90 }
             $defaults.keepDays = $kd
         }
+        if ($null -ne $obj.PSObject.Properties["keepWeeks"]) {
+            $kw = [int]$obj.keepWeeks
+            if ($kw -lt 0) { $kw = 0 }
+            if ($kw -gt 52) { $kw = 52 }
+            $defaults.keepWeeks = $kw
+        }
         if ($null -ne $obj.keepCount) { $defaults.keepCount = [int]$obj.keepCount }
         if ($null -ne $obj.onlyIfRunning) { $defaults.onlyIfRunning = [bool]$obj.onlyIfRunning }
+        if ($null -ne $obj.PSObject.Properties["localAllocEnabled"]) { $defaults.localAllocEnabled = [bool]$obj.localAllocEnabled }
+        if ($null -ne $obj.PSObject.Properties["localAllocPercent"]) {
+            $lap = [int]$obj.localAllocPercent
+            if ($lap -lt 1) { $lap = 1 }
+            if ($lap -gt 90) { $lap = 90 }
+            $defaults.localAllocPercent = $lap
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudAllocEnabled"]) { $defaults.cloudAllocEnabled = [bool]$obj.cloudAllocEnabled }
+        if ($null -ne $obj.PSObject.Properties["cloudAllocPercent"]) {
+            $cap = [int]$obj.cloudAllocPercent
+            if ($cap -lt 1) { $cap = 1 }
+            if ($cap -gt 90) { $cap = 90 }
+            $defaults.cloudAllocPercent = $cap
+        }
     }
     catch { }
     return $defaults
@@ -853,7 +893,7 @@ function New-RandomHex {
 
 function Read-PortalSyncSettings {
     $defaultPortalUrl = "https://arkmanager-vercel-portal.vercel.app"
-    $defaults = @{ enabled = $false; portalUrl = $defaultPortalUrl; syncSecret = ""; serverId = ""; connectionMode = "auto"; customJoinIp = "" }
+    $defaults = @{ enabled = $false; portalUrl = $defaultPortalUrl; syncSecret = ""; serverId = ""; intervalSeconds = 60; connectionMode = "auto"; customJoinIp = "" }
     $existed = Test-Path $PortalSyncPath
     if ($existed) {
         try {
@@ -863,6 +903,12 @@ function Read-PortalSyncSettings {
             if ($null -ne $obj.portalUrl) { $defaults.portalUrl = [string]$obj.portalUrl }
             if ($null -ne $obj.syncSecret) { $defaults.syncSecret = [string]$obj.syncSecret }
             if ($null -ne $obj.serverId) { $defaults.serverId = [string]$obj.serverId }
+            if ($null -ne $obj.PSObject.Properties["intervalSeconds"] -and $null -ne $obj.intervalSeconds) {
+                $isec = [int]$obj.intervalSeconds
+                if ($isec -lt 15) { $isec = 15 }
+                if ($isec -gt 300) { $isec = 300 }
+                $defaults.intervalSeconds = $isec
+            }
             if ($null -ne $obj.connectionMode -and @("auto", "tailscale", "public", "lan", "custom") -contains ([string]$obj.connectionMode).ToLower()) {
                 $defaults.connectionMode = ([string]$obj.connectionMode).ToLower()
             }
@@ -1043,7 +1089,31 @@ function Build-PortalSnapshot {
     }
 }
 
+function Get-PortalErrorMessage {
+    param($Exception)
+    $msg = if ($Exception) { [string]$Exception.Message } else { "Unknown error" }
+    try {
+        if ($Exception -and $Exception.Response) {
+            $stream = $Exception.Response.GetResponseStream()
+            if ($stream) {
+                $sr = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+                $bodyText = $sr.ReadToEnd()
+                $sr.Dispose()
+                if (-not [string]::IsNullOrWhiteSpace($bodyText)) {
+                    try {
+                        $parsed = $bodyText | ConvertFrom-Json
+                        if ($parsed -and $parsed.error) { return [string]$parsed.error }
+                    } catch { }
+                    return $bodyText.Trim()
+                }
+            }
+        }
+    } catch { }
+    return $msg
+}
+
 function Invoke-PortalSync {
+    param([switch]$ForceFull)
     $id = $script:CurrentProfileId
     $ps = Read-PortalSyncSettings
     if ([string]::IsNullOrWhiteSpace($ps.portalUrl) -or [string]::IsNullOrWhiteSpace($ps.syncSecret)) {
@@ -1051,19 +1121,61 @@ function Invoke-PortalSync {
         $script:LastPortalSyncErrorByProfile[$id] = "Portal URL or Sync Secret is blank."
         return @{ ok = $false; error = $script:LastPortalSyncErrorByProfile[$id] }
     }
+    $now = Get-Date
+    $heartbeatSec = if ($ps.intervalSeconds -ge 15) { [int]$ps.intervalSeconds } else { 60 }
+    $endpoint = ($ps.portalUrl.TrimEnd('/')) + "/api/sync"
+    $headers = @{ Authorization = ("Bearer " + $ps.syncSecret) }
     try {
-        $endpoint = ($ps.portalUrl.TrimEnd('/')) + "/api/sync"
         $snap = Build-PortalSnapshot -ServerId $ps.serverId
+        $hashObj = @{}
+        foreach ($k in $snap.Keys) {
+            if ($k -eq "uptime") { continue }
+            $hashObj[$k] = $snap[$k]
+        }
+        $stateJson = $hashObj | ConvertTo-Json -Depth 8 -Compress
+        $stateHash = Get-Sha256Hex -Text $stateJson
+
+        $lastFull = if ($script:LastPortalFullSyncAtByProfile.ContainsKey($id)) { $script:LastPortalFullSyncAtByProfile[$id] } else { $now.AddMinutes(-10) }
+        $lastAttempt = if ($script:LastPortalSyncAttemptByProfile.ContainsKey($id)) { $script:LastPortalSyncAttemptByProfile[$id] } else { $now.AddMinutes(-5) }
+        $prevHash = if ($script:LastPortalSnapshotHashByProfile.ContainsKey($id)) { $script:LastPortalSnapshotHashByProfile[$id] } else { $null }
+
+        $needFull = $ForceFull -or ($null -eq $prevHash) -or ($stateHash -ne $prevHash) -or (($now - $lastFull).TotalSeconds -ge 300)
+
+        if (-not $needFull) {
+            if (($now - $lastAttempt).TotalSeconds -lt $heartbeatSec) {
+                return @{ ok = $true; skipped = $true; serverId = $ps.serverId }
+            }
+            $hbBody = (@{ serverId = $ps.serverId; heartbeat = $true } | ConvertTo-Json -Compress)
+            try {
+                $hbResp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers $headers -ContentType "application/json; charset=utf-8" -Body $hbBody -TimeoutSec 8
+                $script:LastPortalSyncAttemptByProfile[$id] = $now
+                $script:LastPortalSyncAtByProfile[$id] = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+                $script:LastPortalSyncStatusByProfile[$id] = "ok"
+                $script:LastPortalSyncErrorByProfile[$id] = $null
+                return @{ ok = $true; heartbeat = $true; pushedAt = $script:LastPortalSyncAtByProfile[$id]; serverId = $ps.serverId; response = $hbResp }
+            }
+            catch {
+                $statusCode = 0
+                try { if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode } } catch { }
+                if ($statusCode -ne 404) { throw }
+                # Server row missing in DB; fall through to full snapshot upload
+            }
+        }
+
         $json = $snap | ConvertTo-Json -Depth 8 -Compress
-        $resp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers @{ Authorization = ("Bearer " + $ps.syncSecret) } -ContentType "application/json; charset=utf-8" -Body $json -TimeoutSec 8
+        $resp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers $headers -ContentType "application/json; charset=utf-8" -Body $json -TimeoutSec 8
+        $script:LastPortalSnapshotHashByProfile[$id] = $stateHash
+        $script:LastPortalFullSyncAtByProfile[$id] = $now
+        $script:LastPortalSyncAttemptByProfile[$id] = $now
         $script:LastPortalSyncAtByProfile[$id] = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
         $script:LastPortalSyncStatusByProfile[$id] = "ok"
         $script:LastPortalSyncErrorByProfile[$id] = $null
-        return @{ ok = $true; pushedAt = $script:LastPortalSyncAtByProfile[$id]; serverId = $ps.serverId; response = $resp }
+        return @{ ok = $true; full = $true; pushedAt = $script:LastPortalSyncAtByProfile[$id]; serverId = $ps.serverId; response = $resp }
     }
     catch {
+        $script:LastPortalSyncAttemptByProfile[$id] = $now
         $script:LastPortalSyncStatusByProfile[$id] = "error"
-        $script:LastPortalSyncErrorByProfile[$id] = $_.Exception.Message
+        $script:LastPortalSyncErrorByProfile[$id] = Get-PortalErrorMessage -Exception $_.Exception
         return @{ ok = $false; error = $script:LastPortalSyncErrorByProfile[$id] }
     }
 }
@@ -1612,7 +1724,12 @@ function Get-BackupTaskStatus {
 
 function Sync-BackupScheduledTask {
     param([hashtable]$Settings)
-    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -RetentionPolicy ' + $Settings.retentionPolicy + ' -KeepDays ' + $Settings.keepDays + ' -KeepCount ' + $Settings.keepCount
+    $kwVal = if ($null -ne $Settings.keepWeeks) { [int]$Settings.keepWeeks } else { 4 }
+    $psArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $BackupScript + '" -ProfileId "' + $script:CurrentProfileId + '" -RetentionPolicy ' + $Settings.retentionPolicy + ' -KeepDays ' + $Settings.keepDays + ' -KeepWeeks ' + $kwVal + ' -KeepCount ' + $Settings.keepCount
+    if ($Settings.localAllocEnabled) {
+        $lapVal = if ($null -ne $Settings.localAllocPercent -and [int]$Settings.localAllocPercent -ge 1) { [int]$Settings.localAllocPercent } else { 10 }
+        $psArgs += ' -LocalAllocEnabled -LocalAllocPercent ' + $lapVal
+    }
     if ($Settings.onlyIfRunning) { $psArgs += ' -OnlyIfRunning' }
     $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory $RootDir
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $Settings.intervalHours)
@@ -2755,6 +2872,8 @@ function Invoke-ProfileMaintenance {
             $script:IntentionalStopByProfile[$ProfileId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $ProfileId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$ProfileId] = (Get-Date).AddMinutes(-5)
+            $script:LastPortalStateCheckAtByProfile[$ProfileId] = (Get-Date).AddMinutes(-5)
+            [void]$script:LastPortalSnapshotHashByProfile.Remove($ProfileId)
             $mActPrefix = if ($ForceImmediate) { "Manual Maintenance" } else { "Scheduled Maintenance" }
             $mBkTxt = if ($Auto.maintBackupBeforeRestart) { " + Backup" } else { "" }
             if ($Auto.maintWildDinoWipe) {
@@ -2800,9 +2919,9 @@ function Invoke-Watchdog {
     foreach ($profId in @(Get-LocalProfileIds -RootDir $RootDir)) {
         try {
             [void](Set-ActiveProfileContext -ProfileId $profId)
-            $lastSync = $script:LastPortalSyncAttemptByProfile[$profId]
-            if (($now - $lastSync).TotalSeconds -ge 30) {
-                $script:LastPortalSyncAttemptByProfile[$profId] = $now
+            $lastStateCheck = if ($script:LastPortalStateCheckAtByProfile.ContainsKey($profId)) { $script:LastPortalStateCheckAtByProfile[$profId] } else { $now.AddMinutes(-5) }
+            if (($now - $lastStateCheck).TotalSeconds -ge 15) {
+                $script:LastPortalStateCheckAtByProfile[$profId] = $now
                 $ps = Read-PortalSyncSettings
                 if ($ps.enabled -and -not [string]::IsNullOrWhiteSpace($ps.portalUrl) -and -not [string]::IsNullOrWhiteSpace($ps.syncSecret)) {
                     try { [void](Invoke-PortalSync) } catch { }
@@ -3530,12 +3649,25 @@ function Get-OnboardingStatus {
             }
             if ($body.ContainsKey("cloudRetentionPolicy")) {
                 $crp = ([string]$body["cloudRetentionPolicy"]).Trim().ToLowerInvariant()
-                if (@("smart", "count") -contains $crp) { $updates["cloudRetentionPolicy"] = $crp }
+                if (@("smart", "count", "tiered") -contains $crp) { $updates["cloudRetentionPolicy"] = $crp }
             }
             if ($body.ContainsKey("cloudKeepDays")) {
                 $ckd = [int]$body["cloudKeepDays"]
                 if ($ckd -lt 1 -or $ckd -gt 90) { $ckd = 7 }
                 $updates["cloudKeepDays"] = $ckd
+            }
+            if ($body.ContainsKey("cloudKeepWeeks")) {
+                $ckw = [int]$body["cloudKeepWeeks"]
+                if ($ckw -lt 0 -or $ckw -gt 52) { $ckw = 4 }
+                $updates["cloudKeepWeeks"] = $ckw
+            }
+            if ($body.ContainsKey("cloudAllocEnabled")) {
+                $updates["cloudAllocEnabled"] = [bool]$body["cloudAllocEnabled"]
+            }
+            if ($body.ContainsKey("cloudAllocPercent")) {
+                $ccap = [int]$body["cloudAllocPercent"]
+                if ($ccap -lt 1 -or $ccap -gt 90) { $ccap = 50 }
+                $updates["cloudAllocPercent"] = $ccap
             }
             if ($body.ContainsKey("clusterEnabled")) { $updates["clusterEnabled"] = [bool]$body["clusterEnabled"] }
             if ($body.ContainsKey("backupMode")) {
@@ -3603,6 +3735,8 @@ function Get-OnboardingStatus {
             $script:IntentionalStopByProfile[$targetId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            $script:LastPortalStateCheckAtByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            [void]$script:LastPortalSnapshotHashByProfile.Remove($targetId)
             Write-MgrLog -Category "server" -Level "ok" -ProfileId $targetId -Action "Server Start" -Detail "Launch initiated for profile '$targetId'."
             Send-Json -Response $res -Data @{ ok = $true; profileId = $targetId; message = "Server launch initiated for '$targetId'!" }
             continue
@@ -3638,6 +3772,8 @@ function Get-OnboardingStatus {
                 Start-Sleep -Seconds 2
                 try { [void][ArkRconClient]::Send("127.0.0.1", $rconPort, $rconPass, "DoExit") } catch { }
                 $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+                $script:LastPortalStateCheckAtByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+                [void]$script:LastPortalSnapshotHashByProfile.Remove($targetId)
                 $stopNote = if ($bdRes.broadcast -and $bdRes.delaySeconds -gt 0) { "Broadcast sent (waited $($bdRes.delaySeconds)s), saved world, and sent DoExit" } elseif ($bdRes.broadcast) { "Broadcast sent, saved world, and sent DoExit" } elseif ($bdRes.delaySeconds -gt 0) { "Waited $($bdRes.delaySeconds)s, saved world, and sent DoExit" } else { "Saved world and sent DoExit" }
                 Write-MgrLog -Category "server" -Level "ok" -ProfileId $targetId -Action "Graceful Stop" -Detail "$stopNote via RCON."
                 Send-Json -Response $res -Data @{ ok = $true; message = "$stopNote via RCON for '$targetId'." }
@@ -3695,6 +3831,8 @@ function Get-OnboardingStatus {
             $script:IntentionalStopByProfile[$targetId] = $false
             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
             $script:LastPortalSyncAttemptByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            $script:LastPortalStateCheckAtByProfile[$targetId] = (Get-Date).AddMinutes(-5)
+            [void]$script:LastPortalSnapshotHashByProfile.Remove($targetId)
             Write-MgrLog -Category "server" -Level "ok" -ProfileId $targetId -Action "Graceful Restart" -Detail $(if ($backupFirst) { "Saved world, created backup, and restarted." } else { "Saved world and restarted (no backup)." })
             Send-Json -Response $res -Data @{ ok = $true; message = if ($backupFirst) { "Saved, backed up, and restarting '$targetId'!" } else { "Saved and restarting '$targetId'!" } }
             continue
@@ -4353,7 +4491,7 @@ function Get-OnboardingStatus {
             }
             $list = [System.Collections.Generic.List[object]]::new()
             foreach ($f in @(Get-ChildItem -Path $BackupDir -Filter "*.zip" -File | Sort-Object LastWriteTime -Descending)) {
-                $list.Add(@{ name = $f.Name; sizeMB = [math]::Round($f.Length / 1MB, 2); created = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") })
+                $list.Add(@{ name = $f.Name; sizeBytes = [int64]$f.Length; sizeMB = [math]::Round($f.Length / 1MB, 2); created = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") })
             }
             Send-Json -Response $res -Data @{ ok = $true; folder = $BackupDir; backups = @($list) }
             continue
@@ -4437,8 +4575,15 @@ function Get-OnboardingStatus {
                 if (-not $localRemoved) {
                     try {
                         $bsNow = Read-BackupSettings
+                        [int64]$maxLocalBudget = 0
+                        if ($bsNow.localAllocEnabled) {
+                            try {
+                                $lbInfo = Get-LocalStorageBudgetInfo -RootDir $RootDir -ProfileId $curId -AllocPercent $bsNow.localAllocPercent
+                                if ($lbInfo -and $lbInfo.budgetBytes -gt 0) { $maxLocalBudget = [int64]$lbInfo.budgetBytes }
+                            } catch { }
+                        }
                         $localList = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File)
-                        $localPrune = @(Select-BackupsToPrune -Items $localList -Policy $bsNow.retentionPolicy -DailyDays $bsNow.keepDays -KeepCount $bsNow.keepCount)
+                        $localPrune = @(Select-BackupsToPrune -Items $localList -Policy $bsNow.retentionPolicy -DailyDays $bsNow.keepDays -KeepWeeks $bsNow.keepWeeks -KeepCount $bsNow.keepCount -MaxBudgetBytes $maxLocalBudget)
                         foreach ($lfOld in $localPrune) {
                             Remove-Item -LiteralPath $lfOld.FullName -Force -ErrorAction SilentlyContinue
                         }
@@ -4560,6 +4705,89 @@ function Get-OnboardingStatus {
             Send-Json -Response $res -Data @{ ok = $true }
             continue
         }
+        if ($method -eq "GET" -and $path -eq "/api/backups/storage-scan") {
+            $bs = Read-BackupSettings
+            $skipCloud = ($req.QueryString["skipCloud"] -eq "1")
+            $localInfo = $null
+            try {
+                $localInfo = Get-LocalStorageBudgetInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId -AllocPercent $bs.localAllocPercent
+            } catch {
+                $localInfo = @{ error = $_.Exception.Message }
+            }
+            $cloudInfo = $null
+            if (-not $skipCloud) {
+                $cc = Read-CloudStorageConfig -RootDir $RootDir
+                if ($cc.enabled -and $cc.verified -and $cc.endpoint -and $cc.accessKey) {
+                    try {
+                        $cloudInfo = Get-CloudStorageUsageInfo -Config $cc -ProfileId $script:CurrentProfileId
+                    } catch {
+                        $cloudInfo = @{ error = $_.Exception.Message }
+                    }
+                }
+            }
+            Send-Json -Response $res -Data @{ ok = $true; local = $localInfo; cloud = $cloudInfo; settings = $bs }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/backups/bulk-delete") {
+            $body = Read-RequestJson -Request $req
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $scope = if ($body.ContainsKey("scope") -and $body["scope"]) { ([string]$body["scope"]).Trim().ToLowerInvariant() } else { "local" }
+            if (@("local", "cloud", "both") -notcontains $scope) { $scope = "local" }
+            $rawNames = @($body["names"])
+            $names = @($rawNames | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -ne "" })
+            if ($names.Count -eq 0) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "No backups selected." } -StatusCode 400
+                continue
+            }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            $backupsRootFull = if (Test-Path -LiteralPath $pNow.BackupsDir) { [System.IO.Path]::GetFullPath($pNow.BackupsDir).TrimEnd('\') + '\' } else { "" }
+            $cc = $null
+            if ($scope -eq "cloud" -or $scope -eq "both") {
+                $cc = Read-CloudStorageConfig -RootDir $RootDir
+            }
+            $delLocal = 0; $delCloud = 0
+            $errs = [System.Collections.Generic.List[string]]::new()
+            foreach ($nm in $names) {
+                if ($nm -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $nm.Contains("..")) {
+                    $errs.Add("Invalid filename: $nm")
+                    continue
+                }
+                if (($scope -eq "local" -or $scope -eq "both") -and $backupsRootFull) {
+                    $lp = Join-Path $pNow.BackupsDir $nm
+                    $lpFull = [System.IO.Path]::GetFullPath($lp)
+                    if (-not $lpFull.StartsWith($backupsRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $errs.Add("Blocked path: $nm")
+                        continue
+                    }
+                    if (Test-Path -LiteralPath $lpFull) {
+                        try {
+                            Remove-Item -LiteralPath $lpFull -Force -ErrorAction Stop
+                            $delLocal++
+                        } catch {
+                            $errs.Add("Local $nm`: $($_.Exception.Message)")
+                        }
+                    }
+                }
+                if ($scope -eq "cloud" -or $scope -eq "both") {
+                    if ($cc -and $cc.enabled -and $cc.endpoint -and $cc.accessKey) {
+                        try {
+                            $cr = Remove-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $nm
+                            if ($cr -and $cr.ok) { $delCloud++ } else { $errs.Add("Cloud $nm`: $($cr.error)") }
+                        } catch {
+                            $errs.Add("Cloud $nm`: $($_.Exception.Message)")
+                        }
+                    }
+                }
+            }
+            $parts = [System.Collections.Generic.List[string]]::new()
+            if ($delLocal -gt 0) { $parts.Add("$delLocal local") }
+            if ($delCloud -gt 0) { $parts.Add("$delCloud cloud") }
+            $msg = if ($parts.Count -gt 0) { "Deleted " + ($parts -join " & ") + " backup(s)." } else { "No matching backups deleted." }
+            if ($errs.Count -gt 0) { $msg += " ($($errs.Count) error(s))" }
+            Write-MgrLog -Category "backups" -Level $(if ($errs.Count -eq 0) { "warn" } else { "error" }) -ProfileId $profId -Action "Bulk Delete Backups" -Detail $msg
+            Send-Json -Response $res -Data @{ ok = ($errs.Count -eq 0); deletedLocal = $delLocal; deletedCloud = $delCloud; errors = @($errs); message = $msg }
+            continue
+        }
         if ($method -eq "GET" -and $path -eq "/api/backups/schedule") {
             Send-Json -Response $res -Data @{ ok = $true; settings = (Read-BackupSettings); task = (Get-BackupTaskStatus) }
             continue
@@ -4570,27 +4798,66 @@ function Get-OnboardingStatus {
             $enabled = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $current.enabled }
             $intervalHours = if ($body.ContainsKey("intervalHours")) { [int]$body["intervalHours"] } else { $current.intervalHours }
             $retentionPolicy = if ($body.ContainsKey("retentionPolicy")) { ([string]$body["retentionPolicy"]).Trim().ToLowerInvariant() } else { $current.retentionPolicy }
-            if (@("smart", "count") -notcontains $retentionPolicy) { $retentionPolicy = "smart" }
+            if (@("smart", "count", "tiered") -notcontains $retentionPolicy) { $retentionPolicy = "smart" }
             $keepDays = if ($body.ContainsKey("keepDays")) { [int]$body["keepDays"] } else { $current.keepDays }
+            $keepWeeks = if ($body.ContainsKey("keepWeeks")) { [int]$body["keepWeeks"] } else { $current.keepWeeks }
             $keepCount = if ($body.ContainsKey("keepCount")) { [int]$body["keepCount"] } else { $current.keepCount }
             $onlyIfRunning = if ($body.ContainsKey("onlyIfRunning")) { [bool]$body["onlyIfRunning"] } else { $current.onlyIfRunning }
+            $localAllocEnabled = if ($body.ContainsKey("localAllocEnabled")) { [bool]$body["localAllocEnabled"] } else { $current.localAllocEnabled }
+            $localAllocPercent = if ($body.ContainsKey("localAllocPercent")) { [int]$body["localAllocPercent"] } else { $current.localAllocPercent }
+            $cloudAllocEnabled = if ($body.ContainsKey("cloudAllocEnabled")) { [bool]$body["cloudAllocEnabled"] } else { $current.cloudAllocEnabled }
+            $cloudAllocPercent = if ($body.ContainsKey("cloudAllocPercent")) { [int]$body["cloudAllocPercent"] } else { $current.cloudAllocPercent }
             if ($intervalHours -lt 1 -or $intervalHours -gt 168) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Interval must be between 1 and 168 hours." } -StatusCode 400; continue
             }
             if ($keepDays -lt 1 -or $keepDays -gt 90) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Past days must be between 1 and 90." } -StatusCode 400; continue
             }
+            if ($keepWeeks -lt 0 -or $keepWeeks -gt 52) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Past weeks must be between 0 and 52." } -StatusCode 400; continue
+            }
             if ($keepCount -lt 0 -or $keepCount -gt 500) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Keep count must be between 0 and 500." } -StatusCode 400; continue
             }
-            $newSettings = @{ enabled = $enabled; intervalHours = $intervalHours; retentionPolicy = $retentionPolicy; keepDays = $keepDays; keepCount = $keepCount; onlyIfRunning = $onlyIfRunning }
+            if ($localAllocPercent -lt 1 -or $localAllocPercent -gt 90) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Local storage allocation must be between 1% and 90%." } -StatusCode 400; continue
+            }
+            if ($cloudAllocPercent -lt 1 -or $cloudAllocPercent -gt 90) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Cloud storage allocation must be between 1% and 90%." } -StatusCode 400; continue
+            }
+            $newSettings = @{
+                enabled           = $enabled
+                intervalHours     = $intervalHours
+                retentionPolicy   = $retentionPolicy
+                keepDays          = $keepDays
+                keepWeeks         = $keepWeeks
+                keepCount         = $keepCount
+                onlyIfRunning     = $onlyIfRunning
+                localAllocEnabled = $localAllocEnabled
+                localAllocPercent = $localAllocPercent
+                cloudAllocEnabled = $cloudAllocEnabled
+                cloudAllocPercent = $cloudAllocPercent
+            }
             Write-BackupSettings -Settings $newSettings
             Sync-BackupScheduledTask -Settings $newSettings
+            if ($body.ContainsKey("cloudQuotaGB")) {
+                try {
+                    $cq = [double]$body["cloudQuotaGB"]
+                    if ($cq -ge 0 -and $cq -le 100000) {
+                        $ccCur = Read-CloudStorageConfig -RootDir $RootDir
+                        $ccCur["quotaGB"] = [math]::Round($cq, 2)
+                        [void](Write-CloudStorageConfig -RootDir $RootDir -Config $ccCur)
+                    }
+                } catch { }
+            }
             # Mirror unified retention policy to cloud profile metadata so Local & Cloud stay in sync
             $metaUpd = @{
                 cloudRetentionPolicy = $retentionPolicy
                 cloudKeepDays        = $keepDays
+                cloudKeepWeeks       = $keepWeeks
                 cloudKeepCount       = $keepCount
+                cloudAllocEnabled    = $cloudAllocEnabled
+                cloudAllocPercent    = $cloudAllocPercent
             }
             if ($body.ContainsKey("backupMode")) {
                 $bm = ([string]$body["backupMode"]).Trim().ToLowerInvariant()
@@ -4599,12 +4866,24 @@ function Get-OnboardingStatus {
                     $metaUpd["cloudAutoSync"] = ($bm -ne "local")
                 }
             }
-            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Updates $metaUpd)
-            $retDesc = if ($retentionPolicy -eq "smart") { "all today + 1/day for past ${keepDays}d" } elseif ($keepCount -eq 0) { "unlimited" } else { "keeping latest $keepCount" }
-            Write-MgrLog -Category "backups" -Level "info" -Action "Backup Schedule Updated" -Detail "Enabled=$enabled; every ${intervalHours}h; $retDesc; onlyIfRunning=$onlyIfRunning"
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta $metaUpd)
+            $retDesc = if ($retentionPolicy -eq "smart") {
+                "all today + 1/day for past ${keepDays}d"
+            } elseif ($retentionPolicy -eq "tiered") {
+                "all today + 1/day ${keepDays}d" + $(if ($keepWeeks -gt 0) { " + 1/wk ${keepWeeks}w" } else { "" })
+            } elseif ($keepCount -eq 0) {
+                "unlimited"
+            } else {
+                "keeping latest $keepCount"
+            }
+            $capParts = [System.Collections.Generic.List[string]]::new()
+            if ($localAllocEnabled) { $capParts.Add("local cap ${localAllocPercent}%") }
+            if ($cloudAllocEnabled) { $capParts.Add("cloud cap ${cloudAllocPercent}%") }
+            $capTxt = if ($capParts.Count -gt 0) { "; " + ($capParts -join ", ") } else { "" }
+            Write-MgrLog -Category "backups" -Level "info" -Action "Backup Schedule Updated" -Detail "Enabled=$enabled; every ${intervalHours}h; $retDesc$capTxt; onlyIfRunning=$onlyIfRunning"
             Send-Json -Response $res -Data @{
                 ok = $true
-                message = if ($enabled) { "Auto-backup enabled (every ${intervalHours}h; $retDesc)." } else { "Auto-backup disabled." }
+                message = if ($enabled) { "Auto-backup enabled (every ${intervalHours}h; $retDesc$capTxt)." } else { "Auto-backup disabled." }
                 settings = $newSettings; task = (Get-BackupTaskStatus)
             }
             continue
@@ -4648,7 +4927,7 @@ function Get-OnboardingStatus {
             Write-PortalSyncSettings -Settings $ns
             $syncRes = $null
             if ($ns.enabled -and -not [string]::IsNullOrWhiteSpace($ns.portalUrl)) {
-                $syncRes = Invoke-PortalSync
+                $syncRes = Invoke-PortalSync -ForceFull
             }
             $toggleMsg = if ($ns.enabled) { "Cloud Player Portal sync ON." } else { "Cloud Player Portal sync OFF." }
             Write-MgrLog -Category "config" -Level "info" -Action "Portal Sync Updated" -Detail "Enabled=$($ns.enabled); serverId=$($ns.serverId)."
@@ -4661,7 +4940,7 @@ function Get-OnboardingStatus {
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/portal/sync-now") {
-            Send-Json -Response $res -Data (Invoke-PortalSync)
+            Send-Json -Response $res -Data (Invoke-PortalSync -ForceFull)
             continue
         }
 
@@ -4700,9 +4979,15 @@ function Get-OnboardingStatus {
                     $next[$pk] = $parsedFromLink[$pk]
                 }
             }
-            foreach ($k in @("enabled", "provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix")) {
+            foreach ($k in @("enabled", "provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix", "quotaGB")) {
                 if ($body.ContainsKey($k)) {
                     if ($k -eq "enabled") { $next[$k] = [bool]$body[$k] }
+                    elseif ($k -eq "quotaGB") {
+                        try {
+                            $qgb = [double]$body[$k]
+                            if ($qgb -ge 0 -and $qgb -le 100000) { $next[$k] = [math]::Round($qgb, 2) }
+                        } catch { }
+                    }
                     else {
                         $nv = ([string]$body[$k]).Trim()
                         if (@("protocol", "endpoint", "bucket", "region", "accessKey", "secretKey") -contains $k -and [string]$next[$k] -ne $nv) {
@@ -4730,9 +5015,17 @@ function Get-OnboardingStatus {
                 $parsed = Parse-CloudConnectionLink -Link ([string]$body["connectionLink"])
                 foreach ($pk in @($parsed.Keys)) { $testCfg[$pk] = $parsed[$pk] }
             }
-            foreach ($k in @("provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix")) {
+            foreach ($k in @("provider", "protocol", "endpoint", "bucket", "region", "accessKey", "secretKey", "basePrefix", "quotaGB")) {
                 if ($body.ContainsKey($k) -and $null -ne $body[$k]) {
-                    $testCfg[$k] = ([string]$body[$k]).Trim()
+                    if ($k -eq "quotaGB") {
+                        try {
+                            $qgb = [double]$body[$k]
+                            if ($qgb -ge 0 -and $qgb -le 100000) { $testCfg[$k] = [math]::Round($qgb, 2) }
+                        } catch { }
+                    }
+                    else {
+                        $testCfg[$k] = ([string]$body[$k]).Trim()
+                    }
                 }
             }
             $testRes = Test-CloudStorageConnection -Config $testCfg
@@ -4824,9 +5117,10 @@ function Get-OnboardingStatus {
             if (Test-Path -LiteralPath $pNow.BackupsDir) {
                 foreach ($f in @(Get-ChildItem -LiteralPath $pNow.BackupsDir -Filter "*.zip" -File)) {
                     $localMap[$f.Name] = @{
-                        name    = $f.Name
-                        sizeMB  = [math]::Round($f.Length / 1MB, 2)
-                        created = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                        name      = $f.Name
+                        sizeBytes = [int64]$f.Length
+                        sizeMB    = [math]::Round($f.Length / 1MB, 2)
+                        created   = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
                     }
                 }
             }
@@ -4837,6 +5131,7 @@ function Get-OnboardingStatus {
                 $hasLocal = $localMap.ContainsKey($cb.name)
                 $merged.Add(@{
                         name      = $cb.name
+                        sizeBytes = if ($hasLocal) { [int64]$localMap[$cb.name].sizeBytes } else { [int64]$cb.sizeBytes }
                         sizeMB    = $cb.sizeMB
                         created   = if ($hasLocal) { $localMap[$cb.name].created } else { $cb.lastModified }
                         local     = $hasLocal
@@ -4849,6 +5144,7 @@ function Get-OnboardingStatus {
                     $lf = $localMap[$lk]
                     $merged.Add(@{
                             name      = $lf.name
+                            sizeBytes = [int64]$lf.sizeBytes
                             sizeMB    = $lf.sizeMB
                             created   = $lf.created
                             local     = $true
@@ -4995,6 +5291,74 @@ function Get-OnboardingStatus {
             $rmRes = Remove-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $name
             Write-MgrLog -Category "backups" -Level $(if ($rmRes.ok) { "warn" } else { "error" }) -ProfileId $profId -Action "Cloud Backup Delete" -Detail $(if ($rmRes.ok) { "Deleted cloud backup $name" } else { "Failed $name`: $($rmRes.error)" })
             Send-Json -Response $res -Data $rmRes
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/bulk-upload") {
+            $body = Read-RequestJson -Request $req
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            if (-not $cc.enabled -or -not $cc.endpoint -or -not $cc.accessKey) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Enable and verify Cloud Storage first." } -StatusCode 400
+                continue
+            }
+            $names = @(@($body["names"]) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -ne "" })
+            if ($names.Count -eq 0) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "No backups selected." } -StatusCode 400
+                continue
+            }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            $uploaded = 0; $skipped = 0
+            $errs = [System.Collections.Generic.List[string]]::new()
+            foreach ($nm in $names) {
+                if ($nm -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $nm.Contains("..")) {
+                    $errs.Add("Invalid filename: $nm"); continue
+                }
+                $lp = Join-Path $pNow.BackupsDir $nm
+                if (-not (Test-Path -LiteralPath $lp)) { $skipped++; continue }
+                try {
+                    $ur = Upload-CloudProfileBackupZip -RootDir $RootDir -Config $cc -ProfileId $profId -LocalZipPath $lp
+                    if ($ur -and $ur.ok) { $uploaded++ } else { $errs.Add("${nm}: $($ur.error)") }
+                } catch {
+                    $errs.Add("${nm}: $($_.Exception.Message)")
+                }
+            }
+            $msg = "Uploaded $uploaded backup(s) to cloud" + $(if ($skipped -gt 0) { " ($skipped missing locally)" } else { "" }) + $(if ($errs.Count -gt 0) { " | $($errs.Count) error(s)" } else { "." })
+            Write-MgrLog -Category "backups" -Level $(if ($errs.Count -eq 0) { "ok" } else { "warn" }) -ProfileId $profId -Action "Bulk Cloud Upload" -Detail $msg
+            Send-Json -Response $res -Data @{ ok = ($errs.Count -eq 0); uploaded = $uploaded; skipped = $skipped; errors = @($errs); message = $msg }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/cloud/backups/bulk-download") {
+            $body = Read-RequestJson -Request $req
+            $profId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            $cc = Read-CloudStorageConfig -RootDir $RootDir
+            if (-not $cc.enabled -or -not $cc.endpoint -or -not $cc.accessKey) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Enable and verify Cloud Storage first." } -StatusCode 400
+                continue
+            }
+            $names = @(@($body["names"]) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -ne "" })
+            if ($names.Count -eq 0) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "No backups selected." } -StatusCode 400
+                continue
+            }
+            $pNow = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            if (-not (Test-Path -LiteralPath $pNow.BackupsDir)) { New-Item -ItemType Directory -Force -Path $pNow.BackupsDir | Out-Null }
+            $downloaded = 0
+            $errs = [System.Collections.Generic.List[string]]::new()
+            foreach ($nm in $names) {
+                if ($nm -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $nm.Contains("..")) {
+                    $errs.Add("Invalid filename: $nm"); continue
+                }
+                $destPath = Join-Path $pNow.BackupsDir $nm
+                try {
+                    $dr = Download-CloudProfileBackupZip -Config $cc -ProfileId $profId -ZipName $nm -DestLocalPath $destPath
+                    if ($dr -and $dr.ok) { $downloaded++ } else { $errs.Add("${nm}: $($dr.error)") }
+                } catch {
+                    $errs.Add("${nm}: $($_.Exception.Message)")
+                }
+            }
+            $msg = "Downloaded $downloaded backup(s) from cloud" + $(if ($errs.Count -gt 0) { " | $($errs.Count) error(s)" } else { "." })
+            Write-MgrLog -Category "backups" -Level $(if ($errs.Count -eq 0) { "ok" } else { "warn" }) -ProfileId $profId -Action "Bulk Cloud Download" -Detail $msg
+            Send-Json -Response $res -Data @{ ok = ($errs.Count -eq 0); downloaded = $downloaded; errors = @($errs); message = $msg }
             continue
         }
 

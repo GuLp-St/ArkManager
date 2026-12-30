@@ -1,5 +1,10 @@
-import { put } from '@vercel/blob';
-import { readBlobJson, sha256Hex, timingSafeEq } from './_lib.js';
+import {
+  getServerRow,
+  upsertServerSnapshot,
+  touchServerHeartbeat,
+  sha256Hex,
+  timingSafeEq
+} from './_lib.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -26,22 +31,35 @@ export default async function handler(req, res) {
     }
 
     const ownerTokenHash = sha256Hex(token);
-    const existing = await readBlobJson(`servers/${serverId}.json`);
-    if (!globalSecret && existing && existing.ownerTokenHash && !timingSafeEq(existing.ownerTokenHash, ownerTokenHash)) {
+    const existing = await getServerRow(serverId);
+    if (!globalSecret && existing && existing.owner_token_hash && !timingSafeEq(existing.owner_token_hash, ownerTokenHash)) {
       return res.status(403).json({
         ok: false,
         error: 'This serverId is already claimed by another ARK Manager. Choose a different Unique Server ID.'
       });
     }
 
+    const pushedAt = new Date().toISOString();
+
+    if (body.heartbeat === true) {
+      if (!existing) {
+        return res.status(404).json({
+          ok: false,
+          needsFullSync: true,
+          error: 'Server not registered yet; send full snapshot.'
+        });
+      }
+      await touchServerHeartbeat(serverId, pushedAt);
+      return res.status(200).json({ ok: true, serverId, pushedAt, heartbeat: true });
+    }
+
     const rawState = String(body.gameState || '').trim().toLowerCase();
     const gameState = (rawState === 'online' || rawState === 'starting' || rawState === 'offline')
       ? rawState
       : (body.gameOnline ? 'online' : 'offline');
-    const pushedAt = new Date().toISOString();
+
     const snapshot = {
       serverId,
-      ownerTokenHash,
       sessionName: String(body.sessionName || serverId).slice(0, 80),
       mapName: String(body.mapName || 'Unknown').slice(0, 64),
       mapModId: String(body.mapModId || '').replace(/[^\d]/g, ''),
@@ -70,16 +88,9 @@ export default async function handler(req, res) {
       pushedAt
     };
 
-    await put(`servers/${serverId}.json`, JSON.stringify(snapshot), {
-      access: 'private',
-      allowOverwrite: true,
-      addRandomSuffix: false,
-      contentType: 'application/json'
-    });
-
+    await upsertServerSnapshot(serverId, ownerTokenHash, snapshot, pushedAt);
     return res.status(200).json({ ok: true, serverId, pushedAt });
   } catch (err) {
     return res.status(500).json({ ok: false, error: err?.message || 'Sync error' });
   }
 }
-

@@ -3,8 +3,7 @@
   "portalUrl": "https://arkmanager-vercel-portal.vercel.app",
   "syncSecret": "",
   "serverId": "my-ark-server",
-  "intervalSeconds": 30,
+  "intervalSeconds": 60,
   "connectAddress": "",
   "notes": ""
 }
-

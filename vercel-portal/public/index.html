@@ -525,7 +525,13 @@ async function loadDirectory() {
   const grid = document.getElementById('directoryGrid');
   try {
     const res = await fetch('/api/servers');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const errMsg = data.error || ('HTTP ' + res.status);
+      document.getElementById('lobbyCount').textContent = 'Portal error';
+      grid.innerHTML = `<div class="card" style="border-color:rgba(239,68,68,0.45);"><strong style="color:#fca5a5;">Failed to load server directory</strong><p class="muted" style="margin:6px 0 0; font-size:13px;">${String(errMsg).replace(/</g,'&lt;')}</p></div>`;
+      return;
+    }
     const list = data.servers || [];
     document.getElementById('lobbyCount').textContent = list.length + ' synced server(s)';
     if (list.length === 0) {
@@ -2108,7 +2114,7 @@ function renderCodex() {
   }
   loadDirectory();
 })();
-setInterval(() => { if (activeServer) refreshActiveServer(); }, 20000);
+setInterval(() => { if (activeServer && !document.hidden) refreshActiveServer(); }, 30000);
 </script>
 </body>
 </html>

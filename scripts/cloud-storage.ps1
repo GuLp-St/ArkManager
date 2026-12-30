@@ -845,6 +845,69 @@ public static class ArkCloudClient
         return files;
     }
 
+    public static long[] WebDavGetQuota(string baseUrl, string user, string secret, string relativePath)
+    {
+        long[] res = new long[] { -1, -1 };
+        try
+        {
+            string url = BuildWebDavUrl(baseUrl, relativePath);
+            if (!url.EndsWith("/")) url += "/";
+            byte[] body = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:quota-available-bytes/><d:quota-used-bytes/></d:prop></d:propfind>");
+            HttpWebRequest req = CreateWebDavRequest("PROPFIND", url, user, secret, 20000);
+            req.Headers.Add("Depth", "0");
+            req.ContentType = "application/xml; charset=utf-8";
+            req.ContentLength = body.Length;
+            using (Stream rs = req.GetRequestStream())
+            {
+                rs.Write(body, 0, body.Length);
+            }
+            string xmlText;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream s = resp.GetResponseStream())
+            using (StreamReader sr = new StreamReader(s, Encoding.UTF8))
+            {
+                xmlText = sr.ReadToEnd();
+            }
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(xmlText);
+            XmlNodeList allNodes = doc.GetElementsByTagName("*");
+            foreach (XmlNode node in allNodes)
+            {
+                if (!string.Equals(node.LocalName, "propstat", StringComparison.OrdinalIgnoreCase)) continue;
+                bool okStatus = true;
+                XmlNode propNode = null;
+                foreach (XmlNode psChild in node.ChildNodes)
+                {
+                    if (string.Equals(psChild.LocalName, "status", StringComparison.OrdinalIgnoreCase))
+                    {
+                        okStatus = psChild.InnerText.IndexOf(" 200 ", StringComparison.OrdinalIgnoreCase) >= 0;
+                    }
+                    else if (string.Equals(psChild.LocalName, "prop", StringComparison.OrdinalIgnoreCase))
+                    {
+                        propNode = psChild;
+                    }
+                }
+                if (okStatus && propNode != null)
+                {
+                    foreach (XmlNode p in propNode.ChildNodes)
+                    {
+                        long v;
+                        if (string.Equals(p.LocalName, "quota-available-bytes", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (long.TryParse(p.InnerText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) && v >= 0) res[0] = v;
+                        }
+                        else if (string.Equals(p.LocalName, "quota-used-bytes", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (long.TryParse(p.InnerText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) && v >= 0) res[1] = v;
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+        return res;
+    }
+
     public static List<ArkCloudObject> WebDavList(string baseUrl, string user, string secret, string relativePrefix)
     {
         List<string> subDirs;
@@ -895,17 +958,17 @@ $script:ArkCloudUtf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Get-CloudStorageProviders {
     return @(
-        @{ id = "r2"; label = 'Cloudflare R2 (Recommended - 10 GB free, $0 egress)'; protocol = "s3"; region = "auto"; endpointHint = "<ACCOUNT_ID>.r2.cloudflarestorage.com" },
-        @{ id = "b2"; label = "Backblaze B2 (10 GB free, S3-compatible)"; protocol = "s3"; region = "us-west-004"; endpointHint = "s3.us-west-004.backblazeb2.com" },
-        @{ id = "aws"; label = "AWS S3"; protocol = "s3"; region = "ap-southeast-1"; endpointHint = "s3.ap-southeast-1.amazonaws.com" },
-        @{ id = "wasabi"; label = "Wasabi Hot Cloud Storage"; protocol = "s3"; region = "ap-southeast-1"; endpointHint = "s3.ap-southeast-1.wasabisys.com" },
-        @{ id = "do"; label = "DigitalOcean Spaces"; protocol = "s3"; region = "sgp1"; endpointHint = "sgp1.digitaloceanspaces.com" },
-        @{ id = "minio"; label = "MinIO / Self-Hosted S3"; protocol = "s3"; region = "us-east-1"; endpointHint = "https://minio.example.com:9000" },
-        @{ id = "s3"; label = "Custom S3-Compatible"; protocol = "s3"; region = "us-east-1"; endpointHint = "s3.example.com" },
-        @{ id = "nextcloud"; label = "Nextcloud / ownCloud (WebDAV)"; protocol = "webdav"; region = ""; endpointHint = "https://cloud.example.com/remote.php/dav/files/USER" },
-        @{ id = "nas"; label = "Synology / QNAP NAS (WebDAV)"; protocol = "webdav"; region = ""; endpointHint = "https://nas.example.com:5006" },
-        @{ id = "hetzner"; label = "Hetzner Storage Box (WebDAV)"; protocol = "webdav"; region = ""; endpointHint = "https://uXXXXX.your-storagebox.de" },
-        @{ id = "webdav"; label = "Koofr / pCloud / Generic WebDAV"; protocol = "webdav"; region = ""; endpointHint = "https://webdav.example.com/path" }
+        @{ id = "r2"; label = 'Cloudflare R2 (Recommended - 10 GB free, $0 egress)'; protocol = "s3"; region = "auto"; endpointHint = "<ACCOUNT_ID>.r2.cloudflarestorage.com"; defaultQuotaGB = 10 },
+        @{ id = "b2"; label = "Backblaze B2 (10 GB free, S3-compatible)"; protocol = "s3"; region = "us-west-004"; endpointHint = "s3.us-west-004.backblazeb2.com"; defaultQuotaGB = 10 },
+        @{ id = "aws"; label = "AWS S3"; protocol = "s3"; region = "ap-southeast-1"; endpointHint = "s3.ap-southeast-1.amazonaws.com"; defaultQuotaGB = 0 },
+        @{ id = "wasabi"; label = "Wasabi Hot Cloud Storage"; protocol = "s3"; region = "ap-southeast-1"; endpointHint = "s3.ap-southeast-1.wasabisys.com"; defaultQuotaGB = 0 },
+        @{ id = "do"; label = "DigitalOcean Spaces"; protocol = "s3"; region = "sgp1"; endpointHint = "sgp1.digitaloceanspaces.com"; defaultQuotaGB = 0 },
+        @{ id = "minio"; label = "MinIO / Self-Hosted S3"; protocol = "s3"; region = "us-east-1"; endpointHint = "https://minio.example.com:9000"; defaultQuotaGB = 0 },
+        @{ id = "s3"; label = "Custom S3-Compatible"; protocol = "s3"; region = "us-east-1"; endpointHint = "s3.example.com"; defaultQuotaGB = 0 },
+        @{ id = "nextcloud"; label = "Nextcloud / ownCloud (WebDAV)"; protocol = "webdav"; region = ""; endpointHint = "https://cloud.example.com/remote.php/dav/files/USER"; defaultQuotaGB = 0 },
+        @{ id = "nas"; label = "Synology / QNAP NAS (WebDAV)"; protocol = "webdav"; region = ""; endpointHint = "https://nas.example.com:5006"; defaultQuotaGB = 0 },
+        @{ id = "hetzner"; label = "Hetzner Storage Box (WebDAV)"; protocol = "webdav"; region = ""; endpointHint = "https://uXXXXX.your-storagebox.de"; defaultQuotaGB = 0 },
+        @{ id = "webdav"; label = "Koofr / pCloud / Generic WebDAV"; protocol = "webdav"; region = ""; endpointHint = "https://webdav.example.com/path"; defaultQuotaGB = 0 }
     )
 }
 
@@ -926,6 +989,7 @@ function Get-DefaultCloudStorageConfig {
         accessKey  = ""
         secretKey  = ""
         basePrefix = "arkmanager"
+        quotaGB    = [double]0
     }
 }
 
@@ -955,6 +1019,12 @@ function Read-CloudStorageConfig {
         if ($null -ne $obj.accessKey) { $defaults.accessKey = ([string]$obj.accessKey).Trim() }
         if ($null -ne $obj.secretKey) { $defaults.secretKey = ([string]$obj.secretKey).Trim() }
         if ($null -ne $obj.basePrefix) { $defaults.basePrefix = ([string]$obj.basePrefix).Trim().Trim('/') }
+        if ($null -ne $obj.PSObject.Properties["quotaGB"]) {
+            try {
+                $qgb = [double]$obj.quotaGB
+                if ($qgb -ge 0 -and $qgb -le 100000) { $defaults.quotaGB = [math]::Round($qgb, 2) }
+            } catch { }
+        }
     } catch { }
     if (-not $hasVerified -and $defaults.enabled -and $defaults.endpoint -and $defaults.accessKey -and $defaults.secretKey) {
         $defaults.verified = $true
@@ -1271,6 +1341,86 @@ function Invoke-CloudDeleteRaw {
     }
 }
 
+function Get-CloudStorageUsageInfo {
+    param([hashtable]$Config, [string]$ProfileId = "")
+    Assert-CloudConfigReady -Config $Config
+    $items = @(Invoke-CloudListRaw -Config $Config -SubPrefix "")
+    [int64]$usedBytes = 0
+    [int64]$profileUsedBytes = 0
+    $profileBackupCount = 0
+    $pidClean = Sanitize-CloudSlug -Value $ProfileId -Fallback ""
+    $profBackupPrefix = if ($pidClean) {
+        (Get-CloudKey -Config $Config -SubPath "profiles/$pidClean/backups").TrimEnd('/') + "/"
+    } else { "" }
+
+    foreach ($it in $items) {
+        $sz = [int64]0
+        try { $sz = [int64]$it.Size } catch { $sz = 0 }
+        $usedBytes += $sz
+        if ($profBackupPrefix) {
+            $k = ([string]$it.Key).TrimStart('/')
+            if ($k.StartsWith($profBackupPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and $k -match '\.zip$') {
+                $profileUsedBytes += $sz
+                $profileBackupCount++
+            }
+        }
+    }
+
+    [int64]$detectedAvail = -1
+    [int64]$detectedTotal = 0
+    if ($Config.protocol -eq "webdav") {
+        $q = [ArkCloudClient]::WebDavGetQuota($Config.endpoint, $Config.accessKey, $Config.secretKey, $Config.basePrefix)
+        if ($q -and $q.Length -ge 2) {
+            $detectedAvail = [int64]$q[0]
+            $detectedUsed = [int64]$q[1]
+            if ($detectedAvail -ge 0) {
+                $detectedTotal = $detectedAvail + $(if ($detectedUsed -ge 0) { $detectedUsed } else { $usedBytes })
+            }
+        }
+    }
+
+    $manualQuotaGB = if ($Config.ContainsKey("quotaGB") -and $null -ne $Config.quotaGB) { [double]$Config.quotaGB } else { 0 }
+    [int64]$totalBytes = 0
+    $quotaSource = "unknown"
+    if ($manualQuotaGB -gt 0) {
+        $totalBytes = [int64][math]::Round($manualQuotaGB * 1GB)
+        $quotaSource = "manual"
+    }
+    elseif ($detectedTotal -gt 0) {
+        $totalBytes = $detectedTotal
+        $quotaSource = "webdav-auto"
+    }
+    else {
+        $prov = @(Get-CloudStorageProviders | Where-Object { $_.id -eq ([string]$Config.provider).ToLowerInvariant() } | Select-Object -First 1)
+        if ($prov -and $prov.defaultQuotaGB -gt 0) {
+            $totalBytes = [int64][math]::Round(([double]$prov.defaultQuotaGB) * 1GB)
+            $quotaSource = "provider-default"
+        }
+    }
+
+    [int64]$usableBytes = 0
+    if ($quotaSource -eq "webdav-auto" -and $detectedAvail -ge 0) {
+        $usableBytes = $detectedAvail + $profileUsedBytes
+    }
+    elseif ($totalBytes -gt 0) {
+        $otherBytes = [double]($usedBytes - $profileUsedBytes)
+        if ($otherBytes -lt 0) { $otherBytes = 0 }
+        $usableBytes = [int64][math]::Max(0.0, [double]$totalBytes - $otherBytes)
+    }
+
+    return @{
+        totalBytes         = $totalBytes
+        usedBytes          = $usedBytes
+        profileUsedBytes   = $profileUsedBytes
+        usableBytes        = $usableBytes
+        quotaGB            = $manualQuotaGB
+        quotaSource        = $quotaSource
+        detectedTotalBytes = $detectedTotal
+        objectCount        = $items.Count
+        profileBackupCount = $profileBackupCount
+    }
+}
+
 function Test-CloudStorageConnection {
     param([hashtable]$Config)
     Assert-CloudConfigReady -Config $Config
@@ -1471,7 +1621,10 @@ function Sync-CloudProfileBundle {
             cloudAutoSync        = [bool]$meta.cloudAutoSync
             cloudRetentionPolicy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
             cloudKeepDays        = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+            cloudKeepWeeks       = if ($null -ne $meta.cloudKeepWeeks) { [int]$meta.cloudKeepWeeks } else { 4 }
             cloudKeepCount       = [int]$meta.cloudKeepCount
+            cloudAllocEnabled    = [bool]$meta.cloudAllocEnabled
+            cloudAllocPercent    = if ($null -ne $meta.cloudAllocPercent -and [int]$meta.cloudAllocPercent -ge 1) { [int]$meta.cloudAllocPercent } else { 50 }
             hasBundle      = $true
             latestBackup   = $latestBackup
             updatedAt      = (Get-Date).ToUniversalTime().ToString("o")
@@ -1505,9 +1658,20 @@ function Upload-CloudProfileBackupZip {
     $pruned = 0
     $policy = if ($meta.cloudRetentionPolicy) { [string]$meta.cloudRetentionPolicy } else { "smart" }
     $keepDays = if ($null -ne $meta.cloudKeepDays -and [int]$meta.cloudKeepDays -ge 1) { [int]$meta.cloudKeepDays } else { 7 }
+    $keepWeeks = if ($null -ne $meta.cloudKeepWeeks) { [int]$meta.cloudKeepWeeks } else { 4 }
     $keepCount = [int]$meta.cloudKeepCount
+    [int64]$maxCloudBudgetBytes = 0
+    if ($meta.cloudAllocEnabled -and [int]$meta.cloudAllocPercent -gt 0) {
+        try {
+            $usage = Get-CloudStorageUsageInfo -Config $Config -ProfileId $pidClean
+            if ($usage -and $usage.usableBytes -gt 0) {
+                $cpct = [math]::Min(90, [math]::Max(1, [int]$meta.cloudAllocPercent))
+                $maxCloudBudgetBytes = [int64][math]::Floor([double]$usage.usableBytes * ($cpct / 100.0))
+            }
+        } catch { }
+    }
     $cloudList = @(Get-CloudProfileBackups -Config $Config -ProfileId $pidClean)
-    $toPrune = @(Select-BackupsToPrune -Items $cloudList -Policy $policy -DailyDays $keepDays -KeepCount $keepCount)
+    $toPrune = @(Select-BackupsToPrune -Items $cloudList -Policy $policy -DailyDays $keepDays -KeepWeeks $keepWeeks -KeepCount $keepCount -MaxBudgetBytes $maxCloudBudgetBytes)
     foreach ($old in $toPrune) {
         try {
             Invoke-CloudDeleteRaw -Config $Config -SubKey ("profiles/$pidClean/backups/" + $old.name)

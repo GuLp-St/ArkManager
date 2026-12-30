@@ -3,7 +3,10 @@ param(
     [switch]$OnlyIfRunning,
     [string]$RetentionPolicy = "smart",
     [int]$KeepDays = 7,
+    [int]$KeepWeeks = 4,
     [int]$KeepCount = 12,
+    [switch]$LocalAllocEnabled,
+    [int]$LocalAllocPercent = 10,
     [switch]$NoRconSave
 )
 
@@ -40,15 +43,26 @@ if (Test-Path -LiteralPath $p.BackupSettings) {
         $bsObj = $bsRaw | ConvertFrom-Json
         if (-not $PSBoundParameters.ContainsKey("RetentionPolicy") -and $null -ne $bsObj.PSObject.Properties["retentionPolicy"]) {
             $rp = ([string]$bsObj.retentionPolicy).Trim().ToLowerInvariant()
-            if (@("smart", "count") -contains $rp) { $RetentionPolicy = $rp }
+            if (@("smart", "count", "tiered") -contains $rp) { $RetentionPolicy = $rp }
         }
         if (-not $PSBoundParameters.ContainsKey("KeepDays") -and $null -ne $bsObj.PSObject.Properties["keepDays"]) {
             $kd = [int]$bsObj.keepDays
             if ($kd -ge 1 -and $kd -le 90) { $KeepDays = $kd }
         }
+        if (-not $PSBoundParameters.ContainsKey("KeepWeeks") -and $null -ne $bsObj.PSObject.Properties["keepWeeks"]) {
+            $kw = [int]$bsObj.keepWeeks
+            if ($kw -ge 0 -and $kw -le 52) { $KeepWeeks = $kw }
+        }
         if (-not $PSBoundParameters.ContainsKey("KeepCount") -and $null -ne $bsObj.PSObject.Properties["keepCount"]) {
             $kc = [int]$bsObj.keepCount
             if ($kc -ge 0 -and $kc -le 500) { $KeepCount = $kc }
+        }
+        if (-not $PSBoundParameters.ContainsKey("LocalAllocEnabled") -and $null -ne $bsObj.PSObject.Properties["localAllocEnabled"]) {
+            $LocalAllocEnabled = [bool]$bsObj.localAllocEnabled
+        }
+        if (-not $PSBoundParameters.ContainsKey("LocalAllocPercent") -and $null -ne $bsObj.PSObject.Properties["localAllocPercent"]) {
+            $lap = [int]$bsObj.localAllocPercent
+            if ($lap -ge 1 -and $lap -le 90) { $LocalAllocPercent = $lap }
         }
     } catch { }
 }
@@ -259,8 +273,17 @@ try {
     $sizeMB = [math]::Round($info.Length / 1MB, 2)
 
     $pruned = 0
+    [int64]$maxBudgetBytes = 0
+    if ($LocalAllocEnabled -and $LocalAllocPercent -gt 0) {
+        try {
+            $localBudget = Get-LocalStorageBudgetInfo -RootDir $RootDir -ProfileId $p.ProfileId -AllocPercent $LocalAllocPercent
+            if ($localBudget -and $localBudget.budgetBytes -gt 0) {
+                $maxBudgetBytes = [int64]$localBudget.budgetBytes
+            }
+        } catch { }
+    }
     $localBackups = @(Get-ChildItem -LiteralPath $BackupDir -Filter "ark-backup-*.zip" -File)
-    $toPrune = @(Select-BackupsToPrune -Items $localBackups -Policy $RetentionPolicy -DailyDays $KeepDays -KeepCount $KeepCount)
+    $toPrune = @(Select-BackupsToPrune -Items $localBackups -Policy $RetentionPolicy -DailyDays $KeepDays -KeepWeeks $KeepWeeks -KeepCount $KeepCount -MaxBudgetBytes $maxBudgetBytes)
     foreach ($f in $toPrune) {
         Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
         $pruned++

@@ -1,5 +1,5 @@
 import {
-  readBlobJson, sha256Hex, timingSafeEq, signToken, setAuthCookie, toUnlockedPayload
+  getServerSnapshot, sha256Hex, timingSafeEq, signToken, setAuthCookie, toUnlockedPayload
 } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -15,7 +15,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'Invalid serverId' });
     }
 
-    const snap = await readBlobJson(`servers/${serverId}.json`);
+    const snap = await getServerSnapshot(serverId);
     if (!snap) {
       return res.status(404).json({ ok: false, error: 'Server not found' });
     }
@@ -35,4 +35,3 @@ export default async function handler(req, res) {
     return res.status(500).json({ ok: false, error: err?.message || 'Unlock failed' });
   }
 }
-

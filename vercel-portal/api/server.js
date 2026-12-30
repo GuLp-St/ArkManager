@@ -1,5 +1,5 @@
 import {
-  readBlobJson, parseCookies, cookieNameFor, verifyToken, toUnlockedPayload
+  getServerSnapshot, parseCookies, cookieNameFor, verifyToken, toUnlockedPayload
 } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -12,7 +12,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'Invalid server id' });
     }
 
-    const snap = await readBlobJson(`servers/${serverId}.json`);
+    const snap = await getServerSnapshot(serverId);
     if (!snap) {
       return res.status(404).json({ ok: false, error: 'Server not found' });
     }
@@ -31,4 +31,3 @@ export default async function handler(req, res) {
     return res.status(500).json({ ok: false, error: err?.message || 'Failed to load server' });
   }
 }
-

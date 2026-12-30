@@ -264,6 +264,52 @@
   .tour-bar { display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: linear-gradient(90deg, rgba(2,132,199,0.22), rgba(56,189,248,0.12)); border: 1px solid rgba(56,189,248,0.45); border-radius: 11px; padding: 11px 14px; margin-bottom: 16px; }
   .tour-bar.open { display: flex; }
   .tour-step-pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--accent); background: rgba(56,189,248,0.15); border: 1px solid rgba(56,189,248,0.35); border-radius: 999px; padding: 2px 9px; margin-right: 6px; }
+  /* Backups Unified Workspace */
+  .bkp-workspace { padding: 0; overflow: hidden; }
+  .bkp-section { padding: 18px; }
+  .bkp-divider { border-top: 1px solid var(--border); }
+  .bkp-storage-box { background: #12151e; border: 1px solid var(--border); border-radius: 10px; padding: 13px; margin-bottom: 12px; }
+  .bkp-storage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .bkp-storage-card { background: #161a25; border: 1px solid var(--border); border-radius: 9px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .bkp-storage-card.disabled { opacity: 0.58; }
+  .bkp-meter { position: relative; height: 10px; border-radius: 999px; background: #0a0d12; border: 1px solid var(--border); overflow: hidden; }
+  .bkp-meter-used { height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); border-radius: 999px; transition: width 0.2s ease, background 0.2s ease; }
+  .bkp-meter-used.warn { background: linear-gradient(90deg, #d97706, #f59e0b); }
+  .bkp-meter-used.over { background: linear-gradient(90deg, #dc2626, #ef4444); }
+  .bkp-meter-budget { position: absolute; top: 0; bottom: 0; width: 2px; background: #fde047; box-shadow: 0 0 6px rgba(250,204,21,0.85); pointer-events: none; }
+  .bkp-slider-row { display: flex; align-items: center; gap: 8px; }
+  .bkp-slider-row input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .bkp-slider-row input[type="number"] { width: 64px; background: #0a0d12; border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 4px 6px; font-family: var(--mono); font-size: 12px; text-align: center; }
+  .bkp-tier-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 9px; margin-bottom: 12px; }
+  .bkp-tier-card { position: relative; background: #12151e; border: 1px solid var(--border); border-radius: 9px; padding: 11px 12px; cursor: pointer; text-align: left; color: var(--text); font-family: inherit; transition: border-color 0.15s, background 0.15s; display: flex; flex-direction: column; gap: 4px; }
+  .bkp-tier-card:hover { border-color: rgba(56,189,248,0.5); background: #171c29; }
+  .bkp-tier-card.active { border-color: var(--accent); background: rgba(56,189,248,0.11); box-shadow: inset 0 0 0 1px rgba(56,189,248,0.28); }
+  .bkp-tier-card.recommended { border-color: rgba(34,197,94,0.48); }
+  .bkp-tier-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .bkp-tier-desc { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .bkp-tier-badge { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 2px 6px; border-radius: 999px; background: var(--green-bg); color: var(--green); border: 1px solid rgba(34,197,94,0.35); }
+  .bkp-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .bkp-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #12151e; border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
+  .bkp-tabs button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--muted); transition: background 0.15s, color 0.15s; white-space: nowrap; }
+  .bkp-tabs button:hover { background: var(--card-2); color: var(--text); }
+  .bkp-tabs button.active { background: var(--accent-2); color: #fff; }
+  .bkp-tab-cnt { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,0.1); color: inherit; }
+  .bkp-filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .bkp-filter-row input[type="text"] { flex: 1; min-width: 180px; background: #12151e; border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 6px 10px; font-size: 12.5px; outline: none; }
+  .bkp-filter-row input[type="text"]:focus { border-color: var(--accent); }
+  .bkp-bulk-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: rgba(2,132,199,0.16); border: 1px solid rgba(56,189,248,0.45); border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; }
+  .bkp-bulk-bar.open { display: flex; }
+  .bkp-scroll-window { max-height: 440px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: #12151e; }
+  .bkp-scroll-window table { width: 100%; border-collapse: separate; border-spacing: 0; }
+  .bkp-scroll-window thead th { position: sticky; top: 0; z-index: 3; background: #181d2a; border-bottom: 1px solid var(--border); padding: 9px 10px; }
+  .bkp-scroll-window td { border-bottom: 1px solid rgba(44,51,71,0.65); padding: 8px 10px; }
+  .bkp-scroll-window tbody tr:last-child td { border-bottom: none; }
+  .bkp-group-row td { background: #171c28; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--accent); cursor: pointer; user-select: none; }
+  .bkp-group-row:hover td { background: #1e2536; }
+  .bkp-group-chev { display: inline-block; width: 14px; font-size: 10px; color: var(--muted); transition: transform 0.14s; }
+  .bkp-group-row.collapsed .bkp-group-chev { transform: rotate(-90deg); }
+  .bkp-row-selected td { background: rgba(56,189,248,0.10); }
+  .bkp-chk { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
 </style>
 </head>
 <body>
@@ -385,7 +431,7 @@
         </div>
         <div class="btn-row">
           <a class="btn btn-sm" id="dashPortalLink" href="https://arkmanager-vercel-portal.vercel.app" target="_blank" rel="noopener">Open Portal</a>
-          <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync (every 30s)">
+          <label class="switch-toggle" title="Toggle Cloud Player Portal auto-sync (on change + 1m heartbeat)">
             <input type="checkbox" id="dashPortalToggle" onchange="togglePortalSyncQuick(this.checked)">
             <span class="switch-slider"></span>
           </label>
@@ -988,7 +1034,7 @@
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
           <div>
             <h3 style="margin:0;">Cloud Player Portal</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;">Auto-syncs player status, mods, rates, spawns &amp; connection info every 30s (never RCON or admin password).</p>
+            <p class="muted" style="margin:3px 0 0; font-size:12px;">Auto-syncs player status, mods, rates, spawns &amp; connection info on change + 1m heartbeat (never RCON or admin password).</p>
           </div>
           <div style="display:flex; align-items:center; gap:10px;">
             <span id="portalSyncBadge" class="badge warn"><span class="dot"></span>OFF</span>
@@ -1295,7 +1341,7 @@
     <!-- BACKUPS -->
     <section class="page" id="tab-backups">
       <div class="page-header">
-        <div><h2>Backups</h2><p>Local backups always work. Turn on Cloud Storage to add off-site sync and cross-PC restores.</p></div>
+        <div><h2>Backups</h2><p>Local backups always work. Manage auto-schedule, smart storage limits, and backups together in one workspace.</p></div>
         <div class="btn-row"><button class="btn" id="btnOpenLocalBackups" onclick="openBackupsFolder()">Open Local Folder</button><button class="btn btn-primary" id="btnCreateBackup" onclick="createBackup(this)">Create Backup Now</button></div>
       </div>
 
@@ -1366,6 +1412,7 @@
                 <div class="field"><label id="clSecretLabel">Secret Access Key / Password</label>
                   <div class="pw-wrap"><input id="clSecretKey" type="password" class="mono"><button class="btn btn-sm" type="button" onclick="togglePw('clSecretKey')">Show</button></div>
                 </div>
+                <div class="field"><label>Cloud Storage Cap (GB, 0 = auto)</label><input id="clQuotaGB" type="number" min="0" max="100000" step="0.5" value="0" placeholder="0 = auto-detect / default"></div>
               </div>
             </details>
 
@@ -1380,69 +1427,229 @@
         </div>
       </div>
 
-      <!-- CARD 2: AUTO-BACKUP SCHEDULE (SINGLE ON/OFF TOGGLE + UNIFIED RETENTION + CLOUD SYNC) -->
-      <div class="card mb" id="backupScheduleCard">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div>
-            <h3 style="margin:0;">Auto-Backup Schedule</h3>
-            <p class="muted" style="margin:3px 0 0; font-size:12px;" id="schedSummaryText">Automatic backups are off. Click Create Backup Now anytime.</p>
+      <!-- CARD 2: UNIFIED AUTO-BACKUP SCHEDULE & BACKUPS BROWSER -->
+      <div class="card mb bkp-workspace" id="backupWorkspaceCard">
+        <!-- TOP SECTION: AUTO-BACKUP SCHEDULE & SMART STORAGE ALLOCATION -->
+        <div class="bkp-section" id="backupScheduleCard">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0;">Auto-Backup Schedule &amp; Smart Storage</h3>
+              <p class="muted" style="margin:3px 0 0; font-size:12px;" id="schedSummaryText">Automatic backups are off. Click Create Backup Now anytime.</p>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button class="btn btn-sm" id="btnToggleSchedBody" onclick="toggleSchedConfigPanel()" style="display:none;">Configure</button>
+              <span id="schedBadge" class="badge offline"><span class="dot"></span>OFF</span>
+              <label class="switch-toggle" title="Enable or disable automatic scheduled backups">
+                <input type="checkbox" id="schedEnabled" onchange="toggleAutoBackupQuick(this.checked)">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
           </div>
-          <div style="display:flex; align-items:center; gap:10px;">
-            <span id="schedBadge" class="badge offline"><span class="dot"></span>OFF</span>
-            <label class="switch-toggle" title="Enable or disable automatic scheduled backups">
-              <input type="checkbox" id="schedEnabled" onchange="toggleAutoBackupQuick(this.checked)">
-              <span class="switch-slider"></span>
-            </label>
+
+          <div id="schedSettingsBody" style="display:none; margin-top:14px; border-top:1px solid var(--border); padding-top:14px;">
+            <!-- Smart Storage Allocation -->
+            <div class="bkp-storage-box">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                <div>
+                  <strong style="font-size:13px;">Smart Storage Allocation</strong>
+                  <span class="muted" style="font-size:11.5px; margin-left:8px;">Oldest backups auto-prune when total size exceeds your budget (newest 1 is always kept).</span>
+                </div>
+                <button class="btn btn-sm" id="btnRescanStorage" onclick="scanBackupStorage(false)">Rescan Storage</button>
+              </div>
+              <div class="bkp-storage-grid">
+                <!-- Local Storage Card -->
+                <div class="bkp-storage-card" id="localAllocCard">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <strong style="font-size:12.5px;">Local Drive <span class="mono muted" id="localDriveLabel">&mdash;</span></strong>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); cursor:pointer;">
+                      <input type="checkbox" id="localAllocEnabled" onchange="onStorageAllocUiChange()"> Limit by %
+                    </label>
+                  </div>
+                  <div class="muted" style="font-size:11.5px;" id="localStorageStats">Click Rescan Storage to check usable disk space.</div>
+                  <div class="bkp-meter">
+                    <div class="bkp-meter-used" id="localMeterUsed" style="width:0%;"></div>
+                    <div class="bkp-meter-budget" id="localMeterBudget" style="left:10%; display:none;"></div>
+                  </div>
+                  <div id="localAllocSliderWrap" style="display:none;">
+                    <div class="bkp-slider-row">
+                      <input type="range" id="localAllocRange" min="1" max="90" value="10" oninput="syncAllocInputs('local', this.value)">
+                      <input type="number" id="localAllocPercent" min="1" max="90" value="10" oninput="syncAllocInputs('local', this.value)">
+                      <span class="muted" style="font-size:11.5px;">%</span>
+                    </div>
+                    <div style="font-size:11.5px; color:var(--accent); margin-top:3px;" id="localBudgetHint">Budget: &mdash;</div>
+                  </div>
+                </div>
+
+                <!-- Cloud Storage Card -->
+                <div class="bkp-storage-card disabled" id="cloudAllocCard">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <strong style="font-size:12.5px;">Cloud Storage <span class="pill-sync pill-cloud" id="cloudQuotaSourceBadge" style="display:none;">auto</span></strong>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); cursor:pointer;">
+                      <input type="checkbox" id="cloudAllocEnabled" onchange="onStorageAllocUiChange()"> Limit by %
+                    </label>
+                  </div>
+                  <div class="muted" style="font-size:11.5px;" id="cloudStorageStats">Connect &amp; verify Cloud Storage above to scan cloud space.</div>
+                  <div class="bkp-meter">
+                    <div class="bkp-meter-used" id="cloudMeterUsed" style="width:0%;"></div>
+                    <div class="bkp-meter-budget" id="cloudMeterBudget" style="left:50%; display:none;"></div>
+                  </div>
+                  <div id="cloudAllocControls" style="display:none;">
+                    <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+                      <span class="muted" style="font-size:11.5px; white-space:nowrap;">Max Cap (GB, 0=auto):</span>
+                      <input type="number" id="schedCloudQuotaGB" min="0" max="100000" step="0.5" value="0" oninput="onCloudQuotaInputChange(this.value)" style="width:82px; background:#0a0d12; border:1px solid var(--border); border-radius:6px; color:var(--text); padding:3px 7px; font-family:var(--mono); font-size:12px;">
+                    </div>
+                    <div id="cloudAllocSliderWrap" style="display:none;">
+                      <div class="bkp-slider-row">
+                        <input type="range" id="cloudAllocRange" min="1" max="90" value="50" oninput="syncAllocInputs('cloud', this.value)">
+                        <input type="number" id="cloudAllocPercent" min="1" max="90" value="50" oninput="syncAllocInputs('cloud', this.value)">
+                        <span class="muted" style="font-size:11.5px;">%</span>
+                      </div>
+                      <div style="font-size:11.5px; color:var(--accent); margin-top:3px;" id="cloudBudgetHint">Budget: &mdash;</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Smart Retention Presets (all customizable) -->
+            <div style="margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <strong style="font-size:12.5px;">Retention Preset</strong>
+              <span class="muted" style="font-size:11.5px;" id="retentionRecHint">Click a preset to fill values, or customize any field below.</span>
+            </div>
+            <div class="bkp-tier-grid">
+              <button type="button" class="bkp-tier-card" id="tierCardSmall" onclick="applyRetentionPreset('small')">
+                <div class="bkp-tier-title"><span>Compact</span><span class="bkp-tier-badge" id="tierRecSmall" style="display:none;">Recommended</span></div>
+                <div class="bkp-tier-desc">Best for tight storage. Keeps the latest <strong>5</strong> backups only.</div>
+              </button>
+              <button type="button" class="bkp-tier-card" id="tierCardMedium" onclick="applyRetentionPreset('medium')">
+                <div class="bkp-tier-title"><span>Balanced</span><span class="bkp-tier-badge" id="tierRecMedium" style="display:none;">Recommended</span></div>
+                <div class="bkp-tier-desc">All backups from today + latest <strong>1/day</strong> for the past <strong>7 days</strong>.</div>
+              </button>
+              <button type="button" class="bkp-tier-card" id="tierCardLarge" onclick="applyRetentionPreset('large')">
+                <div class="bkp-tier-title"><span>Archive (GFS)</span><span class="bkp-tier-badge" id="tierRecLarge" style="display:none;">Recommended</span></div>
+                <div class="bkp-tier-desc">All today + <strong>1/day</strong> for <strong>14 days</strong> + <strong>1/week</strong> for <strong>4 weeks</strong>.</div>
+              </button>
+            </div>
+
+            <!-- Customizable Policy Fields -->
+            <div class="grid grid-3" style="margin-bottom:12px;">
+              <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
+              <div style="display:flex; flex-direction:column; gap:6px;">
+                <div class="field" style="margin-bottom:0;">
+                  <label>Retention Policy (Local &amp; Cloud)</label>
+                  <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
+                    <option value="smart">Smart: All today + 1/day past N days</option>
+                    <option value="tiered">Tiered (GFS): Today + Daily + Weekly</option>
+                    <option value="count">Fixed: Keep latest N</option>
+                  </select>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <div class="field" id="schedKeepDaysWrap" style="margin-bottom:0; flex:1;"><label>Past Days (1/day)</label><input id="schedKeepDays" type="number" min="1" max="90" value="7"></div>
+                  <div class="field" id="schedKeepWeeksWrap" style="margin-bottom:0; flex:1; display:none;"><label>Past Weeks (1/wk)</label><input id="schedKeepWeeks" type="number" min="0" max="52" value="4"></div>
+                </div>
+                <div class="field" id="schedKeepCountWrap" style="margin-bottom:0; display:none;"><label>Keep Latest (0 = unlimited)</label><input id="schedKeep" type="number" min="0" max="500" value="12"></div>
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Next / Last Run</label>
+                <div style="font-size:12px; padding-top:4px; line-height:1.6;">
+                  <div>Next: <span class="mono" id="schedNextRun">&mdash;</span></div>
+                  <div>Last: <span class="mono muted" id="schedLastRun">&mdash;</span></div>
+                </div>
+              </div>
+            </div>
+
+            <label class="toggle-item mb" style="max-width:340px;"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
+
+            <div id="schedCloudOptionsBox" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <strong style="font-size:12.5px;">Cloud Sync Options</strong>
+                <span class="muted" id="schedCloudHint" style="font-size:11.5px;">Turn on &amp; verify Cloud Storage above to unlock.</span>
+              </div>
+              <div class="toggle-grid" style="margin-bottom:8px;">
+                <label class="toggle-item" id="lblSchedCloudSync"><span>Sync backups to Cloud</span><input type="checkbox" id="schedCloudSync" onchange="onSchedCloudSyncUiChange()"></label>
+                <label class="toggle-item" id="lblSchedCloudDel"><span>Auto-delete local copy after verified cloud upload</span><input type="checkbox" id="schedCloudDeleteLocal"></label>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="btnSyncAllLocal" onclick="syncAllLocalBackupsToCloud()">Sync All Local &rarr; Cloud</button>
+              </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+              <button class="btn btn-primary btn-sm" onclick="saveBackupSchedule()">Save Schedule</button>
+            </div>
           </div>
         </div>
 
-        <div id="schedSettingsBody" style="display:none; margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
-          <div class="grid grid-3" style="margin-bottom:12px;">
-            <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
-            <div style="display:flex; flex-direction:column; gap:6px;">
-              <div class="field" style="margin-bottom:0;">
-                <label>Retention Policy (Local &amp; Cloud)</label>
-                <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
-                  <option value="smart">Smart: All today + 1/day past week</option>
-                  <option value="count">Fixed: Keep latest N</option>
-                </select>
-              </div>
-              <div class="field" id="schedKeepDaysWrap" style="margin-bottom:0;"><label>Past Days (1 latest / day)</label><input id="schedKeepDays" type="number" min="1" max="90" value="7"></div>
-              <div class="field" id="schedKeepCountWrap" style="margin-bottom:0; display:none;"><label>Keep Latest (0 = unlimited)</label><input id="schedKeep" type="number" min="0" max="500" value="12"></div>
+        <!-- DIVIDER -->
+        <div class="bkp-divider"></div>
+
+        <!-- BOTTOM SECTION: OPTIMIZED BACKUPS BROWSER WITH TIME TABS, GROUPS & MULTI-SELECT -->
+        <div class="bkp-section" id="backupListCard">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;" id="backupsListTitle">Backups</h3>
+              <span class="muted" style="font-size:12px;" id="backupsContextLabel">Showing backups</span>
             </div>
-            <div class="field" style="margin-bottom:0;">
-              <label>Next / Last Run</label>
-              <div style="font-size:12px; padding-top:4px; line-height:1.6;">
-                <div>Next: <span class="mono" id="schedNextRun">&mdash;</span></div>
-                <div>Last: <span class="mono muted" id="schedLastRun">&mdash;</span></div>
-              </div>
-            </div>
+            <span class="muted mono" style="font-size:11.5px;" id="backupsTotalSummary">0 backups</span>
           </div>
 
-          <label class="toggle-item mb" style="max-width:340px;"><span>Only backup while server is running</span><input type="checkbox" id="schedOnlyRunning"></label>
-
-          <div id="schedCloudOptionsBox" style="background:#12151e; border:1px solid var(--border); border-radius:9px; padding:12px; margin-bottom:12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-              <strong style="font-size:12.5px;">Cloud Sync Options</strong>
-              <span class="muted" id="schedCloudHint" style="font-size:11.5px;">Turn on &amp; verify Cloud Storage above to unlock.</span>
-            </div>
-            <div class="toggle-grid" style="margin-bottom:8px;">
-              <label class="toggle-item" id="lblSchedCloudSync"><span>Sync backups to Cloud</span><input type="checkbox" id="schedCloudSync" onchange="onSchedCloudSyncUiChange()"></label>
-              <label class="toggle-item" id="lblSchedCloudDel"><span>Auto-delete local copy after verified cloud upload</span><input type="checkbox" id="schedCloudDeleteLocal"></label>
+          <div class="bkp-toolbar">
+            <div class="bkp-tabs" id="bkpTimeTabs">
+              <button type="button" class="active" data-btab="all" onclick="setBackupTimeTab('all')">All <span class="bkp-tab-cnt" id="btabCntAll">0</span></button>
+              <button type="button" data-btab="today" onclick="setBackupTimeTab('today')">Today <span class="bkp-tab-cnt" id="btabCntToday">0</span></button>
+              <button type="button" data-btab="week" onclick="setBackupTimeTab('week')">This Week <span class="bkp-tab-cnt" id="btabCntWeek">0</span></button>
+              <button type="button" data-btab="month" onclick="setBackupTimeTab('month')">This Month <span class="bkp-tab-cnt" id="btabCntMonth">0</span></button>
+              <button type="button" data-btab="older" onclick="setBackupTimeTab('older')">Older <span class="bkp-tab-cnt" id="btabCntOlder">0</span></button>
             </div>
             <div class="btn-row">
-              <button class="btn btn-sm" id="btnSyncAllLocal" onclick="syncAllLocalBackupsToCloud()">Sync All Local &rarr; Cloud</button>
+              <button type="button" class="btn btn-sm" id="btnToggleAllGroups" onclick="toggleAllBackupGroups()">Collapse All</button>
+              <button type="button" class="btn btn-sm" onclick="loadUnifiedBackups()">Refresh</button>
             </div>
           </div>
 
-          <div style="display:flex; justify-content:flex-end;">
-            <button class="btn btn-primary btn-sm" onclick="saveBackupSchedule()">Save Schedule</button>
+          <div class="bkp-filter-row">
+            <div class="bkp-tabs" id="bkpLocTabs">
+              <button type="button" class="active" data-bloc="all" onclick="setBackupLocFilter('all')">All</button>
+              <button type="button" data-bloc="local" onclick="setBackupLocFilter('local')">Local</button>
+              <button type="button" data-bloc="cloud" onclick="setBackupLocFilter('cloud')">Cloud</button>
+              <button type="button" data-bloc="both" onclick="setBackupLocFilter('both')">Both</button>
+            </div>
+            <input type="text" id="bkpSearchInput" placeholder="Search backup filename or date..." oninput="onBackupSearchChange(this.value)">
           </div>
+
+          <div class="bkp-bulk-bar" id="bkpBulkBar">
+            <div><strong id="bkpBulkCount">0 selected</strong> <span class="muted" id="bkpBulkSize">(0 MB)</span></div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm btn-green" id="btnBulkUpload" onclick="bulkUploadBackups()">Upload to Cloud</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btnBulkDownload" onclick="bulkDownloadBackups()">Download to Local</button>
+              <button type="button" class="btn btn-sm btn-red" id="btnBulkDelLocal" onclick="bulkDeleteBackups('local')">Del Local</button>
+              <button type="button" class="btn btn-sm btn-red" id="btnBulkDelCloud" onclick="bulkDeleteBackups('cloud')">Del Cloud</button>
+              <button type="button" class="btn btn-sm btn-red" id="btnBulkDelBoth" onclick="bulkDeleteBackups('both')">Del Both</button>
+              <button type="button" class="btn btn-sm" onclick="clearBackupSelection()">Clear</button>
+            </div>
+          </div>
+
+          <div class="bkp-scroll-window">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;"><input type="checkbox" class="bkp-chk" id="bkpSelectAllChk" onchange="toggleSelectAllVisible(this.checked)" title="Select all visible backups"></th>
+                  <th>Backup File</th>
+                  <th style="width:120px;">Location</th>
+                  <th style="width:90px;">Size</th>
+                  <th style="width:155px;">Created</th>
+                  <th style="width:245px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="backupsTableBody"></tbody>
+            </table>
+          </div>
+          <div class="muted" style="font-size:11px; margin-top:6px;">Tip: Click checkboxes or hold <kbd style="background:#1e2536; border:1px solid var(--border); border-radius:4px; padding:0 4px;">Shift</kbd>+click to select a range of backups.</div>
         </div>
       </div>
 
-      <!-- CARD 3: EXPORT & IMPORT -->
-      <div class="card mb" id="backupPortableCard">
+      <!-- CARD 3: EXPORT & IMPORT (BOTTOM) -->
+      <div class="card" id="backupPortableCard">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
           <div>
             <h3 style="margin:0;">Export &amp; Import</h3>
@@ -1477,15 +1684,6 @@
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- CARD 4: BACKUPS (UNIFIED LIST) -->
-      <div class="card" id="backupListCard">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-          <h3 style="margin:0;" id="backupsListTitle">Backups</h3>
-          <span class="muted" style="font-size:12px;" id="backupsContextLabel">Showing backups</span>
-        </div>
-        <table><thead><tr><th>Backup File</th><th style="width:125px;">Location</th><th style="width:95px;">Size</th><th style="width:165px;">Created / Updated</th><th style="width:270px;">Actions</th></tr></thead><tbody id="backupsTableBody"></tbody></table>
       </div>
     </section>
 
@@ -2554,9 +2752,12 @@ function isCloudReady() {
 function onSchedRetentionUiChange() {
   const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
   const dw = document.getElementById('schedKeepDaysWrap');
+  const ww = document.getElementById('schedKeepWeeksWrap');
   const cw = document.getElementById('schedKeepCountWrap');
-  if (dw) dw.style.display = (pol === 'smart') ? 'flex' : 'none';
+  if (dw) dw.style.display = (pol === 'smart' || pol === 'tiered') ? 'flex' : 'none';
+  if (ww) ww.style.display = (pol === 'tiered') ? 'flex' : 'none';
   if (cw) cw.style.display = (pol === 'count') ? 'flex' : 'none';
+  highlightActiveRetentionTier();
 }
 
 function onSchedCloudSyncUiChange() {
@@ -2904,7 +3105,7 @@ async function loadPortalSync() {
     const dt = document.getElementById('dashPortalText');
     if (dt) {
       dt.textContent = isOn
-        ? `Live sync every 30s • ID: ${s.serverId || 'auto'}`
+        ? `Live sync (on change + 1m heartbeat) • ID: ${s.serverId || 'auto'}`
         : 'Turn on to publish live server status & heatmap';
     }
     const line = document.getElementById('psStatusLine');
@@ -4296,6 +4497,10 @@ function populateCloudForm(cfg, link) {
   document.getElementById('clAccessKey').value = cfg.accessKey || '';
   document.getElementById('clSecretKey').value = cfg.secretKey || '';
   document.getElementById('clPrefix').value = cfg.basePrefix || 'arkmanager';
+  const qEl = document.getElementById('clQuotaGB');
+  if (qEl) qEl.value = (cfg.quotaGB !== undefined && cfg.quotaGB !== null) ? cfg.quotaGB : 0;
+  const sqEl = document.getElementById('schedCloudQuotaGB');
+  if (sqEl) sqEl.value = (cfg.quotaGB !== undefined && cfg.quotaGB !== null) ? cfg.quotaGB : 0;
   document.getElementById('clEnabled').checked = !!cfg.enabled;
   document.getElementById('cloudConnLink').value = link || '';
   toggleCloudBucketFields();
@@ -4354,7 +4559,8 @@ function gatherCloudPayload(includeLink) {
     region: document.getElementById('clRegion').value.trim(),
     accessKey: document.getElementById('clAccessKey').value.trim(),
     secretKey: document.getElementById('clSecretKey').value.trim(),
-    basePrefix: document.getElementById('clPrefix').value.trim() || 'arkmanager'
+    basePrefix: document.getElementById('clPrefix').value.trim() || 'arkmanager',
+    quotaGB: parseFloat((document.getElementById('clQuotaGB') || {}).value) || 0
   };
   if (includeLink) {
     const lnk = document.getElementById('cloudConnLink').value.trim();
@@ -4443,18 +4649,271 @@ async function refreshCloudProfilesList() {
   updateBackupPortableVisibility();
 }
 
-function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepDays, keepCount) {
+// --- BACKUPS STATE: SMART ALLOCATION, TIME TABS, GROUPS & MULTI-SELECT ---
+let storageScanState = null;
+let selectedBackupNames = new Set();
+let lastClickedBackupName = null;
+let backupTimeTab = 'all';
+let backupLocFilter = 'all';
+let backupSearchQuery = '';
+let collapsedBackupGroups = new Set();
+let backupGroupsInitialized = false;
+let schedBodyExpanded = false;
+let visibleBackupItemsCache = [];
+let visibleBackupGroupsCache = [];
+
+function fmtBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (!isFinite(b) || b <= 0) return '0 B';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(b >= 10737418240 ? 1 : 2) + ' GB';
+  if (b >= 1048576) return (b / 1048576).toFixed(b >= 104857600 ? 0 : 1) + ' MB';
+  return Math.round(b / 1024) + ' KB';
+}
+
+function toggleSchedConfigPanel() {
+  schedBodyExpanded = !schedBodyExpanded;
+  const body = document.getElementById('schedSettingsBody');
+  const btn = document.getElementById('btnToggleSchedBody');
+  if (body) body.style.display = schedBodyExpanded ? 'block' : 'none';
+  if (btn) btn.textContent = schedBodyExpanded ? 'Hide Options' : 'Configure';
+}
+
+function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepDays, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct) {
   const sum = document.getElementById('schedSummaryText');
   const body = document.getElementById('schedSettingsBody');
-  if (body) body.style.display = enabled ? 'block' : 'none';
+  const btn = document.getElementById('btnToggleSchedBody');
+  if (btn) {
+    btn.style.display = enabled ? 'inline-flex' : 'none';
+    btn.textContent = schedBodyExpanded ? 'Hide Options' : 'Configure';
+  }
+  if (body) body.style.display = (enabled && schedBodyExpanded) ? 'block' : 'none';
   if (!sum) return;
   if (!enabled) {
     sum.textContent = 'Automatic backups are off. Click Create Backup Now anytime.';
   } else {
-    const ret = (retentionPolicy === 'smart')
-      ? `all today + 1/day past ${keepDays}d`
-      : (keepCount === 0 ? 'unlimited' : `keep latest ${keepCount}`);
-    sum.textContent = `Every ${intervalHours}h • ${ret}`;
+    let ret = '';
+    if (retentionPolicy === 'smart') ret = `all today + 1/day past ${keepDays}d`;
+    else if (retentionPolicy === 'tiered') ret = `today + 1/day ${keepDays}d` + (keepWeeks > 0 ? ` + 1/wk ${keepWeeks}w` : '');
+    else ret = (keepCount === 0 ? 'unlimited' : `keep latest ${keepCount}`);
+    const caps = [];
+    if (localAllocOn) caps.push(`local ${localAllocPct}%`);
+    if (cloudAllocOn && isCloudReady()) caps.push(`cloud ${cloudAllocPct}%`);
+    sum.textContent = `Every ${intervalHours}h • ${ret}` + (caps.length ? ` • cap: ${caps.join(', ')}` : '');
+  }
+}
+
+function syncAllocInputs(which, val) {
+  let n = parseInt(val, 10);
+  if (isNaN(n)) n = which === 'local' ? 10 : 50;
+  n = Math.min(90, Math.max(1, n));
+  const r = document.getElementById(which + 'AllocRange');
+  const p = document.getElementById(which + 'AllocPercent');
+  if (r && String(r.value) !== String(n)) r.value = n;
+  if (p && String(p.value) !== String(n)) p.value = n;
+  renderStorageAllocationUI();
+}
+
+function onCloudQuotaInputChange(val) {
+  const num = Math.max(0, parseFloat(val) || 0);
+  const clQ = document.getElementById('clQuotaGB');
+  if (clQ && String(clQ.value) !== String(num)) clQ.value = num;
+  renderStorageAllocationUI();
+}
+
+function onStorageAllocUiChange() {
+  const lOn = !!(document.getElementById('localAllocEnabled') || {}).checked;
+  const cOn = !!(document.getElementById('cloudAllocEnabled') || {}).checked;
+  const lw = document.getElementById('localAllocSliderWrap');
+  const cw = document.getElementById('cloudAllocSliderWrap');
+  if (lw) lw.style.display = lOn ? 'block' : 'none';
+  if (cw) cw.style.display = (cOn && isCloudReady()) ? 'block' : 'none';
+  renderStorageAllocationUI();
+}
+
+function highlightActiveRetentionTier() {
+  const pol = (document.getElementById('schedRetentionPolicy') || {}).value || 'smart';
+  const days = parseInt((document.getElementById('schedKeepDays') || {}).value, 10) || 7;
+  const weeks = parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10) || 0;
+  const cnt = parseInt((document.getElementById('schedKeep') || {}).value, 10) || 0;
+  const map = {
+    tierCardSmall: (pol === 'count' && cnt === 5),
+    tierCardMedium: (pol === 'smart' && days === 7),
+    tierCardLarge: (pol === 'tiered' && days === 14 && weeks === 4)
+  };
+  Object.keys(map).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', !!map[id]);
+  });
+}
+
+function applyRetentionPreset(tier) {
+  const polEl = document.getElementById('schedRetentionPolicy');
+  const daysEl = document.getElementById('schedKeepDays');
+  const weeksEl = document.getElementById('schedKeepWeeks');
+  const cntEl = document.getElementById('schedKeep');
+  if (tier === 'small') {
+    if (polEl) polEl.value = 'count';
+    if (cntEl) cntEl.value = 5;
+  } else if (tier === 'medium') {
+    if (polEl) polEl.value = 'smart';
+    if (daysEl) daysEl.value = 7;
+  } else if (tier === 'large') {
+    if (polEl) polEl.value = 'tiered';
+    if (daysEl) daysEl.value = 14;
+    if (weeksEl) weeksEl.value = 4;
+  }
+  onSchedRetentionUiChange();
+}
+
+function renderStorageAllocationUI() {
+  const localCard = document.getElementById('localAllocCard');
+  const cloudCard = document.getElementById('cloudAllocCard');
+  const lOn = !!(document.getElementById('localAllocEnabled') || {}).checked;
+  const lPct = Math.min(90, Math.max(1, parseInt((document.getElementById('localAllocPercent') || {}).value, 10) || 10));
+  const cOn = !!(document.getElementById('cloudAllocEnabled') || {}).checked;
+  const cPct = Math.min(90, Math.max(1, parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 50));
+  const cloudReady = isCloudReady();
+
+  const scan = storageScanState || {};
+  const loc = scan.local || null;
+  const cld = scan.cloud || null;
+
+  let avgBytes = 50 * 1048576;
+  let effectiveBudgetBytes = 0;
+
+  // Local card
+  if (loc && !loc.error) {
+    avgBytes = loc.avgBackupBytes || avgBytes;
+    const budgetBytes = Math.floor((loc.usableBytes || 0) * (lPct / 100));
+    const estCount = Math.max(1, Math.floor(budgetBytes / Math.max(1, avgBytes)));
+    const drvEl = document.getElementById('localDriveLabel');
+    if (drvEl) drvEl.textContent = loc.driveName || '';
+    const statsEl = document.getElementById('localStorageStats');
+    if (statsEl) statsEl.textContent = `${fmtBytes(loc.profileUsedBytes)} used by this profile • ${fmtBytes(loc.usableBytes)} usable (${fmtBytes(loc.freeBytes)} free)`;
+    const usedPct = loc.usableBytes > 0 ? Math.min(100, (loc.profileUsedBytes / loc.usableBytes) * 100) : 0;
+    const usedBar = document.getElementById('localMeterUsed');
+    if (usedBar) {
+      usedBar.style.width = usedPct.toFixed(1) + '%';
+      usedBar.classList.toggle('over', lOn && loc.profileUsedBytes > budgetBytes && budgetBytes > 0);
+      usedBar.classList.toggle('warn', lOn && budgetBytes > 0 && loc.profileUsedBytes > budgetBytes * 0.8 && loc.profileUsedBytes <= budgetBytes);
+    }
+    const bMark = document.getElementById('localMeterBudget');
+    if (bMark) {
+      bMark.style.display = lOn ? 'block' : 'none';
+      bMark.style.left = lPct + '%';
+    }
+    const hint = document.getElementById('localBudgetHint');
+    if (hint) hint.textContent = `Budget: ${fmtBytes(budgetBytes)} (${lPct}% of ${fmtBytes(loc.usableBytes)}) • est. ~${estCount} backup${estCount === 1 ? '' : 's'} (avg ${fmtBytes(avgBytes)})`;
+    if (lOn && budgetBytes > 0) effectiveBudgetBytes = budgetBytes;
+  } else if (loc && loc.error) {
+    const statsEl = document.getElementById('localStorageStats');
+    if (statsEl) statsEl.textContent = 'Scan error: ' + loc.error;
+  }
+
+  // Cloud card
+  if (cloudCard) cloudCard.classList.toggle('disabled', !cloudReady);
+  const cToggle = document.getElementById('cloudAllocEnabled');
+  if (cToggle) cToggle.disabled = !cloudReady;
+  const cCtrls = document.getElementById('cloudAllocControls');
+  if (cCtrls) cCtrls.style.display = cloudReady ? 'block' : 'none';
+  const qBadge = document.getElementById('cloudQuotaSourceBadge');
+
+  if (!cloudReady) {
+    const statsEl = document.getElementById('cloudStorageStats');
+    if (statsEl) statsEl.textContent = 'Connect & verify Cloud Storage above to scan cloud space.';
+    if (qBadge) qBadge.style.display = 'none';
+  } else if (cld && !cld.error) {
+    const manualGB = Math.max(0, parseFloat((document.getElementById('schedCloudQuotaGB') || {}).value) || 0);
+    let totalBytes = cld.totalBytes || 0;
+    let srcLabel = cld.quotaSource || 'unknown';
+    if (manualGB > 0) {
+      totalBytes = Math.round(manualGB * 1073741824);
+      srcLabel = 'manual';
+    } else if (cld.detectedTotalBytes > 0) {
+      totalBytes = cld.detectedTotalBytes;
+      srcLabel = 'webdav-auto';
+    }
+    const otherBytes = Math.max(0, (cld.usedBytes || 0) - (cld.profileUsedBytes || 0));
+    const usableBytes = totalBytes > 0 ? Math.max(0, totalBytes - otherBytes) : 0;
+    const budgetBytes = Math.floor(usableBytes * (cPct / 100));
+    const estCount = totalBytes > 0 ? Math.max(1, Math.floor(budgetBytes / Math.max(1, avgBytes))) : 0;
+
+    if (qBadge) {
+      const txtMap = { manual: 'Manual Cap', 'webdav-auto': 'Auto-Detected', 'provider-default': 'Default 10 GB', unknown: 'Set Cap GB' };
+      qBadge.textContent = txtMap[srcLabel] || srcLabel;
+      qBadge.style.display = 'inline-flex';
+    }
+    const statsEl = document.getElementById('cloudStorageStats');
+    if (statsEl) {
+      statsEl.textContent = totalBytes > 0
+        ? `${fmtBytes(cld.profileUsedBytes)} profile • ${fmtBytes(cld.usedBytes)} total used of ${fmtBytes(totalBytes)} (${fmtBytes(usableBytes)} usable)`
+        : `${fmtBytes(cld.profileUsedBytes)} profile • ${fmtBytes(cld.usedBytes)} total used (${cld.objectCount} objects) — set Max Cap GB below to enable % budget`;
+    }
+    const usedPct = totalBytes > 0 ? Math.min(100, (cld.profileUsedBytes / Math.max(1, usableBytes)) * 100) : 0;
+    const usedBar = document.getElementById('cloudMeterUsed');
+    if (usedBar) {
+      usedBar.style.width = usedPct.toFixed(1) + '%';
+      usedBar.classList.toggle('over', cOn && budgetBytes > 0 && cld.profileUsedBytes > budgetBytes);
+      usedBar.classList.toggle('warn', cOn && budgetBytes > 0 && cld.profileUsedBytes > budgetBytes * 0.8 && cld.profileUsedBytes <= budgetBytes);
+    }
+    const bMark = document.getElementById('cloudMeterBudget');
+    if (bMark) {
+      bMark.style.display = (cOn && totalBytes > 0) ? 'block' : 'none';
+      bMark.style.left = cPct + '%';
+    }
+    const hint = document.getElementById('cloudBudgetHint');
+    if (hint) {
+      hint.textContent = totalBytes > 0
+        ? `Budget: ${fmtBytes(budgetBytes)} (${cPct}% of ${fmtBytes(usableBytes)}) • est. ~${estCount} backup${estCount === 1 ? '' : 's'}`
+        : 'Set Max Cap (GB) above to calculate a cloud % budget.';
+    }
+    if (cOn && budgetBytes > 0) {
+      effectiveBudgetBytes = effectiveBudgetBytes > 0 ? Math.min(effectiveBudgetBytes, budgetBytes) : budgetBytes;
+    }
+  } else if (cld && cld.error) {
+    const statsEl = document.getElementById('cloudStorageStats');
+    if (statsEl) statsEl.textContent = 'Cloud scan error: ' + cld.error;
+  }
+
+  // Recommend retention tier from effective budget
+  let recTier = 'medium';
+  let recReason = 'Based on default balance.';
+  if (effectiveBudgetBytes > 0) {
+    const est = Math.floor(effectiveBudgetBytes / Math.max(1, avgBytes));
+    const gb = effectiveBudgetBytes / 1073741824;
+    if (est < 12 || gb < 1.5) {
+      recTier = 'small';
+      recReason = `Budget (${fmtBytes(effectiveBudgetBytes)}, ~${est} backups) is tight — Compact recommended.`;
+    } else if (est <= 40 && gb <= 10) {
+      recTier = 'medium';
+      recReason = `Budget (${fmtBytes(effectiveBudgetBytes)}, ~${est} backups) fits Balanced retention.`;
+    } else {
+      recTier = 'large';
+      recReason = `Budget (${fmtBytes(effectiveBudgetBytes)}, ~${est} backups) comfortably supports Archive (GFS).`;
+    }
+  }
+  const recHint = document.getElementById('retentionRecHint');
+  if (recHint) recHint.textContent = recReason;
+  [['small', 'tierCardSmall', 'tierRecSmall'], ['medium', 'tierCardMedium', 'tierRecMedium'], ['large', 'tierCardLarge', 'tierRecLarge']].forEach(([t, cid, bid]) => {
+    const card = document.getElementById(cid);
+    const badge = document.getElementById(bid);
+    if (card) card.classList.toggle('recommended', recTier === t);
+    if (badge) badge.style.display = (recTier === t) ? 'inline-block' : 'none';
+  });
+  highlightActiveRetentionTier();
+}
+
+async function scanBackupStorage(skipCloud) {
+  const btn = document.getElementById('btnRescanStorage');
+  if (btn) { btn.disabled = true; btn.textContent = 'Scanning...'; }
+  try {
+    const { data } = await api('/api/backups/storage-scan' + (skipCloud ? '?skipCloud=1' : ''));
+    if (data && data.ok) {
+      storageScanState = data;
+      renderStorageAllocationUI();
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Rescan Storage'; }
   }
 }
 
@@ -4462,10 +4921,12 @@ async function toggleAutoBackupQuick(enabled) {
   const el = document.getElementById('schedEnabled');
   if (el) el.disabled = true;
   try {
+    if (enabled) schedBodyExpanded = true;
     const payload = { enabled: !!enabled };
     const { data } = await api('/api/backups/schedule', 'POST', payload);
     toast(data.ok ? data.message : (data.error || 'Failed to toggle auto-backup.'), data.ok ? 'ok' : 'err');
     await loadBackupSchedule();
+    if (enabled) await scanBackupStorage(false);
   } finally {
     if (el) el.disabled = false;
   }
@@ -4479,24 +4940,48 @@ async function loadBackupSchedule() {
   const interval = s.intervalHours ?? 2;
   const pol = s.retentionPolicy || 'smart';
   const days = s.keepDays ?? 7;
+  const weeks = s.keepWeeks ?? 4;
   const cnt = s.keepCount ?? 12;
+  const lOn = !!s.localAllocEnabled;
+  const lPct = s.localAllocPercent ?? 10;
+  const cOn = !!s.cloudAllocEnabled;
+  const cPct = s.cloudAllocPercent ?? 50;
+
   document.getElementById('schedEnabled').checked = enabled;
   document.getElementById('schedInterval').value = interval;
   const sp = document.getElementById('schedRetentionPolicy');
   const sd = document.getElementById('schedKeepDays');
+  const sw = document.getElementById('schedKeepWeeks');
   if (sp) sp.value = pol;
   if (sd) sd.value = days;
+  if (sw) sw.value = weeks;
   document.getElementById('schedKeep').value = cnt;
+
+  const lae = document.getElementById('localAllocEnabled');
+  const lap = document.getElementById('localAllocPercent');
+  const lar = document.getElementById('localAllocRange');
+  const cae = document.getElementById('cloudAllocEnabled');
+  const cap = document.getElementById('cloudAllocPercent');
+  const car = document.getElementById('cloudAllocRange');
+  if (lae) lae.checked = lOn;
+  if (lap) lap.value = lPct;
+  if (lar) lar.value = lPct;
+  if (cae) cae.checked = cOn;
+  if (cap) cap.value = cPct;
+  if (car) car.value = cPct;
+
   onSchedRetentionUiChange();
   onSchedCloudSyncUiChange();
+  onStorageAllocUiChange();
   document.getElementById('schedOnlyRunning').checked = !!s.onlyIfRunning;
   const badge = document.getElementById('schedBadge');
   badge.className = 'badge ' + (enabled && t.exists ? 'online' : (enabled ? 'warn' : 'offline'));
   badge.innerHTML = `<span class="dot"></span>${enabled && t.exists ? 'ENABLED' : (enabled ? 'ON' : 'OFF')}`;
   document.getElementById('schedNextRun').textContent = (enabled && t.nextRunTime) ? t.nextRunTime : '—';
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
-  updateSchedSummary(enabled, interval, pol, days, cnt);
+  updateSchedSummary(enabled, interval, pol, days, weeks, cnt, lOn, lPct, cOn, cPct);
 }
+
 async function saveBackupSchedule() {
   const cs = document.getElementById('schedCloudSync');
   const dl = document.getElementById('schedCloudDeleteLocal');
@@ -4509,16 +4994,28 @@ async function saveBackupSchedule() {
     intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2,
     retentionPolicy: (document.getElementById('schedRetentionPolicy') || {}).value || 'smart',
     keepDays: parseInt((document.getElementById('schedKeepDays') || {}).value, 10) || 7,
+    keepWeeks: parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10) || 0,
     keepCount: parseInt(document.getElementById('schedKeep').value, 10) || 0,
     onlyIfRunning: document.getElementById('schedOnlyRunning').checked,
+    localAllocEnabled: !!(document.getElementById('localAllocEnabled') || {}).checked,
+    localAllocPercent: parseInt((document.getElementById('localAllocPercent') || {}).value, 10) || 10,
+    cloudAllocEnabled: !!(document.getElementById('cloudAllocEnabled') || {}).checked,
+    cloudAllocPercent: parseInt((document.getElementById('cloudAllocPercent') || {}).value, 10) || 50,
+    cloudQuotaGB: Math.max(0, parseFloat((document.getElementById('schedCloudQuotaGB') || {}).value) || 0),
     backupMode
   };
   const { data } = await api('/api/backups/schedule', 'POST', payload);
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   if (data.ok) {
     backupModeState = backupMode;
+    if (cloudConfigState && cloudConfigState.config) {
+      cloudConfigState.config.quotaGB = payload.cloudQuotaGB;
+    }
+    const clQ = document.getElementById('clQuotaGB');
+    if (clQ) clQ.value = payload.cloudQuotaGB;
     await loadBackupSchedule();
     await loadUnifiedBackups();
+    await scanBackupStorage(false);
   }
 }
 
@@ -4530,6 +5027,193 @@ async function syncAllLocalBackupsToCloud() {
     toast(data.message || (data.ok ? 'Synced!' : 'Sync had errors'), data.ok ? 'ok' : 'warn');
     await loadUnifiedBackups();
     await refreshCloudProfilesList();
+    await scanBackupStorage(false);
+  } finally {
+    hideTransferLoading();
+  }
+}
+
+function parseBackupTimestamp(b) {
+  const m = String(b.name || '').match(/^ark-backup-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.zip$/);
+  if (m) {
+    return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  }
+  if (b.created) {
+    const d = new Date(String(b.created).replace(' ', 'T'));
+    if (!isNaN(d.getTime())) return d;
+  }
+  return new Date(0);
+}
+
+function getBackupBucket(dt, now) {
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const weekStart = todayStart - (6 * 86400000);
+  const monthStart = todayStart - (29 * 86400000);
+  const t = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+  if (t >= todayStart) return 'today';
+  if (t >= weekStart) return 'week';
+  if (t >= monthStart) return 'month';
+  return 'older';
+}
+
+function getBackupGroupInfo(dt, now) {
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dDay = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  const diffDays = Math.round((todayStart.getTime() - dDay.getTime()) / 86400000);
+  if (dt.getTime() <= 0) return { key: 'unknown', label: 'Unknown Date' };
+  const dateFmt = dDay.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: dDay.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+  if (diffDays <= 0) return { key: `d-${dDay.getFullYear()}-${dDay.getMonth()+1}-${dDay.getDate()}`, label: `Today — ${dateFmt}` };
+  if (diffDays === 1) return { key: `d-${dDay.getFullYear()}-${dDay.getMonth()+1}-${dDay.getDate()}`, label: `Yesterday — ${dateFmt}` };
+  if (diffDays < 7) return { key: `d-${dDay.getFullYear()}-${dDay.getMonth()+1}-${dDay.getDate()}`, label: dateFmt };
+  const wkStart = new Date(dDay);
+  wkStart.setDate(wkStart.getDate() - wkStart.getDay());
+  const wkFmt = wkStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: wkStart.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+  return { key: `w-${wkStart.getFullYear()}-${wkStart.getMonth()+1}-${wkStart.getDate()}`, label: `Week of ${wkFmt}` };
+}
+
+function setBackupTimeTab(tab) {
+  backupTimeTab = tab;
+  document.querySelectorAll('#bkpTimeTabs button').forEach(b => b.classList.toggle('active', b.dataset.btab === tab));
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function setBackupLocFilter(loc) {
+  backupLocFilter = loc;
+  document.querySelectorAll('#bkpLocTabs button').forEach(b => b.classList.toggle('active', b.dataset.bloc === loc));
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function onBackupSearchChange(val) {
+  backupSearchQuery = String(val || '').trim().toLowerCase();
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function toggleBackupGroup(key) {
+  if (collapsedBackupGroups.has(key)) collapsedBackupGroups.delete(key);
+  else collapsedBackupGroups.add(key);
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function toggleAllBackupGroups() {
+  const keys = visibleBackupGroupsCache.map(g => g.key);
+  const allCollapsed = keys.length > 0 && keys.every(k => collapsedBackupGroups.has(k));
+  if (allCollapsed) keys.forEach(k => collapsedBackupGroups.delete(k));
+  else keys.forEach(k => collapsedBackupGroups.add(k));
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function onBackupRowCheck(name, checked, ev) {
+  if (ev && ev.shiftKey && lastClickedBackupName && lastClickedBackupName !== name) {
+    const names = visibleBackupItemsCache.map(b => b.name);
+    const a = names.indexOf(lastClickedBackupName);
+    const b = names.indexOf(name);
+    if (a >= 0 && b >= 0) {
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      for (let i = lo; i <= hi; i++) {
+        if (checked) selectedBackupNames.add(names[i]);
+        else selectedBackupNames.delete(names[i]);
+      }
+    }
+  } else {
+    if (checked) selectedBackupNames.add(name);
+    else selectedBackupNames.delete(name);
+  }
+  lastClickedBackupName = name;
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function toggleGroupCheck(groupKey, checked) {
+  const grp = visibleBackupGroupsCache.find(g => g.key === groupKey);
+  if (!grp) return;
+  grp.items.forEach(it => {
+    if (checked) selectedBackupNames.add(it.name);
+    else selectedBackupNames.delete(it.name);
+  });
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function toggleSelectAllVisible(checked) {
+  visibleBackupItemsCache.forEach(it => {
+    if (checked) selectedBackupNames.add(it.name);
+    else selectedBackupNames.delete(it.name);
+  });
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function clearBackupSelection() {
+  selectedBackupNames.clear();
+  lastClickedBackupName = null;
+  renderUnifiedBackups(unifiedBackupsCache, (cloudConfigState && cloudConfigState.config) || {});
+}
+
+function updateBulkActionBar() {
+  const bar = document.getElementById('bkpBulkBar');
+  if (!bar) return;
+  const selItems = unifiedBackupsCache.filter(b => selectedBackupNames.has(b.name));
+  if (selItems.length === 0) {
+    bar.classList.remove('open');
+    return;
+  }
+  bar.classList.add('open');
+  const totalBytes = selItems.reduce((acc, b) => acc + (Number(b.sizeBytes) || Math.round((Number(b.sizeMB) || 0) * 1048576)), 0);
+  const canCloud = isCloudReady();
+  const hasLocalOnly = selItems.some(b => b.local && !b.cloud);
+  const hasCloudOnly = selItems.some(b => b.cloud && !b.local);
+  const hasLocal = selItems.some(b => b.local);
+  const hasCloud = selItems.some(b => b.cloud);
+  document.getElementById('bkpBulkCount').textContent = `${selItems.length} selected`;
+  document.getElementById('bkpBulkSize').textContent = `(${fmtBytes(totalBytes)})`;
+  document.getElementById('btnBulkUpload').style.display = (canCloud && hasLocalOnly) ? 'inline-flex' : 'none';
+  document.getElementById('btnBulkDownload').style.display = (canCloud && hasCloudOnly) ? 'inline-flex' : 'none';
+  document.getElementById('btnBulkDelLocal').style.display = hasLocal ? 'inline-flex' : 'none';
+  document.getElementById('btnBulkDelCloud').style.display = (canCloud && hasCloud) ? 'inline-flex' : 'none';
+  document.getElementById('btnBulkDelBoth').style.display = (canCloud && hasLocal && hasCloud) ? 'inline-flex' : 'none';
+}
+
+async function bulkDeleteBackups(scope) {
+  const names = Array.from(selectedBackupNames);
+  if (!names.length) return;
+  const label = scope === 'both' ? 'BOTH Local & Cloud' : (scope === 'cloud' ? 'Cloud' : 'Local');
+  if (!confirm(`Delete ${names.length} selected backup(s) from ${label}?\n\nThis cannot be undone.`)) return;
+  showTransferLoading(`Deleting ${names.length} Backup(s)...`, `Removing from ${label}...`);
+  try {
+    const { data } = await api('/api/backups/bulk-delete', 'POST', { profileId: activeProfileIdState, names, scope });
+    toast(data.message || (data.ok ? 'Deleted!' : 'Delete had errors'), data.ok ? 'ok' : 'warn');
+    if (scope === 'both' || scope === 'local' || scope === 'cloud') selectedBackupNames.clear();
+    await loadUnifiedBackups();
+    if (scope !== 'local') refreshCloudProfilesList();
+    scanBackupStorage(scope === 'local');
+  } finally {
+    hideTransferLoading();
+  }
+}
+
+async function bulkUploadBackups() {
+  const names = unifiedBackupsCache.filter(b => selectedBackupNames.has(b.name) && b.local && !b.cloud).map(b => b.name);
+  if (!names.length) return;
+  showTransferLoading(`Uploading ${names.length} Backup(s)...`, 'Syncing selected backups to cloud...');
+  try {
+    const { data } = await api('/api/cloud/backups/bulk-upload', 'POST', { profileId: activeProfileIdState, names });
+    toast(data.message || (data.ok ? 'Uploaded!' : 'Upload had errors'), data.ok ? 'ok' : 'warn');
+    selectedBackupNames.clear();
+    await loadUnifiedBackups();
+    refreshCloudProfilesList();
+    scanBackupStorage(false);
+  } finally {
+    hideTransferLoading();
+  }
+}
+
+async function bulkDownloadBackups() {
+  const names = unifiedBackupsCache.filter(b => selectedBackupNames.has(b.name) && b.cloud && !b.local).map(b => b.name);
+  if (!names.length) return;
+  showTransferLoading(`Downloading ${names.length} Backup(s)...`, 'Downloading selected backups from cloud...');
+  try {
+    const { data } = await api('/api/cloud/backups/bulk-download', 'POST', { profileId: activeProfileIdState, names });
+    toast(data.message || (data.ok ? 'Downloaded!' : 'Download had errors'), data.ok ? 'ok' : 'warn');
+    selectedBackupNames.clear();
+    await loadUnifiedBackups();
+    scanBackupStorage(true);
   } finally {
     hideTransferLoading();
   }
@@ -4544,6 +5228,8 @@ async function loadUnifiedBackups() {
     const { data } = await api(`/api/cloud/backups?profileId=${encodeURIComponent(activeProfileIdState)}`);
     if (data.ok) {
       unifiedBackupsCache = asArr(data.backups);
+      const validNames = new Set(unifiedBackupsCache.map(b => b.name));
+      selectedBackupNames.forEach(n => { if (!validNames.has(n)) selectedBackupNames.delete(n); });
       renderUnifiedBackups(unifiedBackupsCache, cc);
       return;
     }
@@ -4551,44 +5237,157 @@ async function loadUnifiedBackups() {
   document.getElementById('backupsContextLabel').textContent = `Profile '${activeProfileIdState || 'default'}' • Local`;
   const { data } = await api('/api/backups');
   if (!data.ok) return;
-  unifiedBackupsCache = asArr(data.backups).map(b => ({ name: b.name, sizeMB: b.sizeMB, created: b.created, local: true, cloud: false }));
+  unifiedBackupsCache = asArr(data.backups).map(b => ({ name: b.name, sizeBytes: b.sizeBytes || 0, sizeMB: b.sizeMB, created: b.created, local: true, cloud: false }));
+  const validNames = new Set(unifiedBackupsCache.map(b => b.name));
+  selectedBackupNames.forEach(n => { if (!validNames.has(n)) selectedBackupNames.delete(n); });
   renderUnifiedBackups(unifiedBackupsCache, cc);
 }
+
 function renderUnifiedBackups(list, cc) {
   const tbody = document.getElementById('backupsTableBody');
-  if (!list || list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="muted">No backups yet.</td></tr>';
+  const allList = asArr(list);
+  const now = new Date();
+
+  let localBytes = 0, cloudBytes = 0;
+  const counts = { all: allList.length, today: 0, week: 0, month: 0, older: 0 };
+  const enriched = allList.map(b => {
+    const dt = parseBackupTimestamp(b);
+    const szB = Number(b.sizeBytes) || Math.round((Number(b.sizeMB) || 0) * 1048576);
+    if (b.local) localBytes += szB;
+    if (b.cloud) cloudBytes += szB;
+    const bucket = getBackupBucket(dt, now);
+    if (bucket === 'today') { counts.today++; counts.week++; counts.month++; }
+    else if (bucket === 'week') { counts.week++; counts.month++; }
+    else if (bucket === 'month') { counts.month++; }
+    else counts.older++;
+    return { ...b, _dt: dt, _szB: szB, _bucket: bucket };
+  });
+
+  ['All', 'Today', 'Week', 'Month', 'Older'].forEach(lbl => {
+    const el = document.getElementById('btabCnt' + lbl);
+    if (el) el.textContent = counts[lbl.toLowerCase()];
+  });
+  const totEl = document.getElementById('backupsTotalSummary');
+  if (totEl) {
+    const parts = [`${allList.length} backup${allList.length === 1 ? '' : 's'}`];
+    if (localBytes > 0) parts.push(`${fmtBytes(localBytes)} Local`);
+    if (cloudBytes > 0) parts.push(`${fmtBytes(cloudBytes)} Cloud`);
+    totEl.textContent = parts.join(' • ');
+  }
+
+  // Filter by time tab, location, search
+  const filtered = enriched.filter(b => {
+    if (backupTimeTab === 'today' && b._bucket !== 'today') return false;
+    if (backupTimeTab === 'week' && b._bucket !== 'today' && b._bucket !== 'week') return false;
+    if (backupTimeTab === 'month' && b._bucket !== 'today' && b._bucket !== 'week' && b._bucket !== 'month') return false;
+    if (backupTimeTab === 'older' && b._bucket !== 'older') return false;
+    if (backupLocFilter === 'local' && !b.local) return false;
+    if (backupLocFilter === 'cloud' && !b.cloud) return false;
+    if (backupLocFilter === 'both' && !(b.local && b.cloud)) return false;
+    if (backupSearchQuery) {
+      const hay = `${b.name} ${b.created || ''}`.toLowerCase();
+      if (!hay.includes(backupSearchQuery)) return false;
+    }
+    return true;
+  });
+
+  visibleBackupItemsCache = filtered;
+
+  if (filtered.length === 0) {
+    visibleBackupGroupsCache = [];
+    const msg = allList.length === 0 ? 'No backups yet.' : 'No backups match the current filter.';
+    tbody.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center; padding:24px;">${msg}</td></tr>`;
+    const mChk = document.getElementById('bkpSelectAllChk');
+    if (mChk) { mChk.checked = false; mChk.indeterminate = false; }
+    updateBulkActionBar();
     return;
   }
+
+  // Group by Day (last 7d) / Week (older)
+  const groupsMap = new Map();
+  filtered.forEach(b => {
+    const info = getBackupGroupInfo(b._dt, now);
+    if (!groupsMap.has(info.key)) groupsMap.set(info.key, { key: info.key, label: info.label, items: [], totalBytes: 0 });
+    const g = groupsMap.get(info.key);
+    g.items.push(b);
+    g.totalBytes += b._szB;
+  });
+  const groups = Array.from(groupsMap.values());
+  visibleBackupGroupsCache = groups;
+
+  // Auto-collapse groups beyond first 2 on initial render when list is large
+  if (!backupGroupsInitialized && allList.length > 15) {
+    groups.slice(2).forEach(g => collapsedBackupGroups.add(g.key));
+    backupGroupsInitialized = true;
+  } else if (!backupGroupsInitialized && allList.length > 0) {
+    backupGroupsInitialized = true;
+  }
+
+  const allCollapsed = groups.length > 0 && groups.every(g => collapsedBackupGroups.has(g.key));
+  const toggleBtn = document.getElementById('btnToggleAllGroups');
+  if (toggleBtn) toggleBtn.textContent = allCollapsed ? 'Expand All' : 'Collapse All';
+
+  const forceExpand = !!backupSearchQuery;
   const canCloud = isCloudReady();
-  tbody.innerHTML = list.map(b => {
-    const pill = (b.local && b.cloud)
-      ? '<span class="pill-sync pill-both">Local + Cloud</span>'
-      : (b.cloud ? '<span class="pill-sync pill-cloud">Cloud Only</span>' : '<span class="pill-sync pill-local">Local Only</span>');
-    const btns = [];
-    if (b.cloud && !b.local) {
-      btns.push(`<button class="btn btn-sm btn-amber" onclick="restoreCloudBackup('${escAttr(b.name)}')">Restore</button>`);
-      btns.push(`<button class="btn btn-sm btn-primary" onclick="downloadCloudBackup('${escAttr(b.name)}')">Download</button>`);
-    } else {
-      btns.push(`<button class="btn btn-sm btn-amber" onclick="restoreBackup('zip','${escAttr(b.name)}')">Restore</button>`);
-    }
-    if (b.local && !b.cloud && canCloud) {
-      btns.push(`<button class="btn btn-sm btn-green" onclick="uploadLocalBackup('${escAttr(b.name)}')">Sync to Cloud</button>`);
-    }
-    if (b.local) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackup('${escAttr(b.name)}')">Del Local</button>`);
-    if (b.cloud && canCloud) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteCloudBackup('${escAttr(b.name)}')">Del Cloud</button>`);
-    return `<tr>
-      <td class="mono" style="font-size:12px;">${escHtml(b.name)}</td>
-      <td>${pill}</td>
-      <td>${b.sizeMB} MB</td>
-      <td class="muted" style="font-size:12px;">${escHtml(b.created || '—')}</td>
-      <td><div class="btn-row">${btns.join('')}</div></td>
-    </tr>`;
-  }).join('');
+  const rows = [];
+
+  groups.forEach(g => {
+    const isCollapsed = !forceExpand && collapsedBackupGroups.has(g.key);
+    const selInGrp = g.items.filter(it => selectedBackupNames.has(it.name)).length;
+    const grpChecked = selInGrp === g.items.length && g.items.length > 0;
+    const grpIndet = selInGrp > 0 && selInGrp < g.items.length;
+    rows.push(`<tr class="bkp-group-row${isCollapsed ? ' collapsed' : ''}" onclick="toggleBackupGroup('${escAttr(g.key)}')">
+      <td onclick="event.stopPropagation();"><input type="checkbox" class="bkp-chk bkp-grp-chk" data-gkey="${escAttr(g.key)}" ${grpChecked ? 'checked' : ''} data-indet="${grpIndet ? '1' : '0'}" onchange="toggleGroupCheck('${escAttr(g.key)}', this.checked)"></td>
+      <td colspan="5"><span class="bkp-group-chev">&#9660;</span>${escHtml(g.label)} <span class="muted" style="font-weight:500; margin-left:6px;">${g.items.length} backup${g.items.length === 1 ? '' : 's'} &bull; ${fmtBytes(g.totalBytes)}</span></td>
+    </tr>`);
+    if (isCollapsed) return;
+    g.items.forEach(b => {
+      const checked = selectedBackupNames.has(b.name);
+      const pill = (b.local && b.cloud)
+        ? '<span class="pill-sync pill-both">Local + Cloud</span>'
+        : (b.cloud ? '<span class="pill-sync pill-cloud">Cloud Only</span>' : '<span class="pill-sync pill-local">Local Only</span>');
+      const btns = [];
+      if (b.cloud && !b.local) {
+        btns.push(`<button class="btn btn-sm btn-amber" onclick="restoreCloudBackup('${escAttr(b.name)}')">Restore</button>`);
+        btns.push(`<button class="btn btn-sm btn-primary" onclick="downloadCloudBackup('${escAttr(b.name)}')">Download</button>`);
+      } else {
+        btns.push(`<button class="btn btn-sm btn-amber" onclick="restoreBackup('zip','${escAttr(b.name)}')">Restore</button>`);
+      }
+      if (b.local && !b.cloud && canCloud) {
+        btns.push(`<button class="btn btn-sm btn-green" onclick="uploadLocalBackup('${escAttr(b.name)}')">Upload</button>`);
+      }
+      if (b.local) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackup('${escAttr(b.name)}')">Del L</button>`);
+      if (b.cloud && canCloud) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteCloudBackup('${escAttr(b.name)}')">Del C</button>`);
+      rows.push(`<tr class="${checked ? 'bkp-row-selected' : ''}">
+        <td><input type="checkbox" class="bkp-chk" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); onBackupRowCheck('${escAttr(b.name)}', this.checked, event)"></td>
+        <td class="mono" style="font-size:12px;">${escHtml(b.name)}</td>
+        <td>${pill}</td>
+        <td>${b.sizeMB} MB</td>
+        <td class="muted" style="font-size:12px;">${escHtml(b.created || '—')}</td>
+        <td><div class="btn-row">${btns.join('')}</div></td>
+      </tr>`);
+    });
+  });
+
+  tbody.innerHTML = rows.join('');
+
+  // Set indeterminate states cleanly
+  tbody.querySelectorAll('.bkp-grp-chk').forEach(chk => {
+    chk.indeterminate = (chk.dataset.indet === '1');
+  });
+  const mChk = document.getElementById('bkpSelectAllChk');
+  if (mChk) {
+    const selVis = filtered.filter(b => selectedBackupNames.has(b.name)).length;
+    mChk.checked = (selVis === filtered.length && filtered.length > 0);
+    mChk.indeterminate = (selVis > 0 && selVis < filtered.length);
+  }
+  updateBulkActionBar();
 }
+
 async function loadBackups() {
-  loadBackupSchedule();
+  await loadBackupSchedule();
   await loadCloudConfig();
+  scanBackupStorage(false);
 }
 async function uploadLocalBackup(name) {
   toast('Uploading ' + name + ' to cloud...', 'warn');

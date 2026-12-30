@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
-import { get } from '@vercel/blob';
+import { createClient } from '@supabase/supabase-js';
 
 export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const ONLINE_WINDOW_MS = 120 * 1000;
+export const ONLINE_WINDOW_MS = 180 * 1000;
 
 export function sha256Hex(str) {
   return crypto.createHash('sha256').update(String(str || ''), 'utf8').digest('hex');
@@ -16,7 +16,12 @@ export function timingSafeEq(a, b) {
 }
 
 function getSigningSecret() {
-  const raw = process.env.SESSION_SECRET || process.env.SYNC_SECRET || process.env.BLOB_READ_WRITE_TOKEN || 'ark-portal-default';
+  const raw =
+    process.env.SESSION_SECRET ||
+    process.env.SYNC_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    'ark-portal-default';
   return sha256Hex(`ark-portal-session:${raw}`);
 }
 
@@ -64,13 +69,98 @@ export function setAuthCookie(res, serverId, token) {
   );
 }
 
-export async function readBlobJson(pathname) {
-  try {
-    const result = await get(pathname, { access: 'private', useCache: false });
-    if (!result || result.statusCode !== 200 || !result.stream) return null;
-    return await new Response(result.stream).json();
-  } catch {
-    return null;
+let _supabaseAdmin = null;
+let _supabaseAdminKey = '';
+
+export function getSupabaseAdmin() {
+  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  if (!url || !key) {
+    throw new Error(
+      'Supabase is not configured on this portal (missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY).'
+    );
+  }
+  const cacheId = `${url}|${key.slice(0, 12)}`;
+  if (!_supabaseAdmin || _supabaseAdminKey !== cacheId) {
+    _supabaseAdmin = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    _supabaseAdminKey = cacheId;
+  }
+  return _supabaseAdmin;
+}
+
+function rowToSnapshot(row) {
+  if (!row) return null;
+  const snap = row.snapshot && typeof row.snapshot === 'object' ? row.snapshot : {};
+  return {
+    ...snap,
+    serverId: row.server_id || snap.serverId,
+    ownerTokenHash: row.owner_token_hash ?? snap.ownerTokenHash ?? '',
+    pushedAt: row.pushed_at || snap.pushedAt || null
+  };
+}
+
+export async function getServerRow(serverId) {
+  const sb = getSupabaseAdmin();
+  const { data, error } = await sb
+    .from('portal_servers')
+    .select('server_id, owner_token_hash, snapshot, pushed_at')
+    .eq('server_id', serverId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`Database read failed: ${error.message}`);
+  }
+  return data || null;
+}
+
+export async function getServerSnapshot(serverId) {
+  const row = await getServerRow(serverId);
+  return row ? rowToSnapshot(row) : null;
+}
+
+export async function listServerSnapshots() {
+  const sb = getSupabaseAdmin();
+  const { data, error } = await sb
+    .from('portal_servers')
+    .select('server_id, snapshot, pushed_at')
+    .order('pushed_at', { ascending: false });
+  if (error) {
+    throw new Error(`Database list failed: ${error.message}`);
+  }
+  return (data || []).map(rowToSnapshot).filter(Boolean);
+}
+
+export async function upsertServerSnapshot(serverId, ownerTokenHash, snapshot, pushedAt) {
+  const sb = getSupabaseAdmin();
+  const { error } = await sb
+    .from('portal_servers')
+    .upsert(
+      {
+        server_id: serverId,
+        owner_token_hash: ownerTokenHash,
+        snapshot,
+        pushed_at: pushedAt,
+        updated_at: pushedAt
+      },
+      { onConflict: 'server_id' }
+    );
+  if (error) {
+    throw new Error(`Database write failed: ${error.message}`);
+  }
+}
+
+export async function touchServerHeartbeat(serverId, pushedAt) {
+  const sb = getSupabaseAdmin();
+  const { error } = await sb
+    .from('portal_servers')
+    .update({
+      pushed_at: pushedAt,
+      updated_at: pushedAt
+    })
+    .eq('server_id', serverId);
+  if (error) {
+    throw new Error(`Database heartbeat update failed: ${error.message}`);
   }
 }
 
@@ -134,4 +224,3 @@ export function toUnlockedPayload(snap) {
     pushedAt: snap.pushedAt || null
   };
 }
-

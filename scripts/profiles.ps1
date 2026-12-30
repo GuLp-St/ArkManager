@@ -174,7 +174,9 @@ function Select-BackupsToPrune {
         [object[]]$Items,
         [string]$Policy = "smart",
         [int]$DailyDays = 7,
+        [int]$KeepWeeks = 4,
         [int]$KeepCount = 12,
+        [int64]$MaxBudgetBytes = 0,
         [datetime]$Now = (Get-Date)
     )
     if ($null -eq $Items -or $Items.Count -le 1) { return @() }
@@ -185,6 +187,17 @@ function Select-BackupsToPrune {
         $name = ""
         if ($null -ne $it.PSObject.Properties["Name"]) { $name = [string]$it.Name }
         elseif ($null -ne $it.PSObject.Properties["name"]) { $name = [string]$it.name }
+
+        $sizeBytes = [int64]0
+        if ($null -ne $it.PSObject.Properties["Length"] -and $null -ne $it.Length) {
+            try { $sizeBytes = [int64]$it.Length } catch { $sizeBytes = 0 }
+        }
+        elseif ($null -ne $it.PSObject.Properties["sizeBytes"] -and $null -ne $it.sizeBytes) {
+            try { $sizeBytes = [int64]$it.sizeBytes } catch { $sizeBytes = 0 }
+        }
+        elseif ($null -ne $it.PSObject.Properties["sizeMB"] -and $null -ne $it.sizeMB) {
+            try { $sizeBytes = [int64][math]::Round(([double]$it.sizeMB) * 1MB) } catch { $sizeBytes = 0 }
+        }
 
         $ts = $null
         if ($name -match '^ark-backup-(\d{8})-(\d{6})\.zip$') {
@@ -210,52 +223,174 @@ function Select-BackupsToPrune {
             } catch { $ts = $null }
         }
         if ($null -eq $ts) { $ts = [datetime]::MinValue }
-        $parsed.Add([PSCustomObject]@{ Item = $it; Name = $name; Ts = $ts })
+        $parsed.Add([PSCustomObject]@{ Item = $it; Name = $name; Ts = $ts; SizeBytes = $sizeBytes })
     }
 
     $sorted = @($parsed | Sort-Object @{ Expression = { $_.Ts }; Descending = $true }, @{ Expression = { $_.Name }; Descending = $true })
     if ($sorted.Count -le 1) { return @() }
 
     $pol = if ([string]::IsNullOrWhiteSpace($Policy)) { "smart" } else { $Policy.Trim().ToLowerInvariant() }
-    if ($pol -eq "count") {
-        if ($KeepCount -le 0) { return @() }
-        return @($sorted | Select-Object -Skip $KeepCount | ForEach-Object { $_.Item })
-    }
-
-    $today = $Now.Date
-    $days = if ($DailyDays -lt 1) { 7 } else { $DailyDays }
-    $cutoff = $today.AddDays(-$days)
-    $keptDays = @{}
+    $retained = [System.Collections.Generic.List[object]]::new()
     $toPrune = [System.Collections.Generic.List[object]]::new()
 
-    for ($i = 0; $i -lt $sorted.Count; $i++) {
-        $entry = $sorted[$i]
-        # Always retain the single newest backup overall
-        if ($i -eq 0) {
-            $d0 = $entry.Ts.Date
-            if ($d0 -lt $today -and $d0 -ge $cutoff) {
-                $keptDays[$d0.ToString("yyyy-MM-dd")] = $true
+    if ($pol -eq "count") {
+        for ($i = 0; $i -lt $sorted.Count; $i++) {
+            if ($KeepCount -le 0 -or $i -lt $KeepCount) {
+                $retained.Add($sorted[$i])
             }
-            continue
+            else {
+                $toPrune.Add($sorted[$i].Item)
+            }
         }
-        $d = $entry.Ts.Date
-        if ($d -ge $today) {
-            continue
-        }
-        elseif ($d -ge $cutoff) {
-            $dayKey = $d.ToString("yyyy-MM-dd")
-            if (-not $keptDays.ContainsKey($dayKey)) {
-                $keptDays[$dayKey] = $true
+    }
+    else {
+        $today = $Now.Date
+        $days = if ($DailyDays -lt 1) { 7 } else { $DailyDays }
+        $weeks = if ($pol -eq "tiered" -and $KeepWeeks -gt 0) { $KeepWeeks } else { 0 }
+        $dailyCutoff = $today.AddDays(-$days)
+        $weeklyCutoff = $today.AddDays(-($days + ($weeks * 7)))
+        $keptDays = @{}
+        $keptWeeks = @{}
+
+        for ($i = 0; $i -lt $sorted.Count; $i++) {
+            $entry = $sorted[$i]
+            $d = $entry.Ts.Date
+            # Always retain the single newest backup overall
+            if ($i -eq 0) {
+                $retained.Add($entry)
+                if ($d -lt $today -and $d -ge $dailyCutoff) {
+                    $keptDays[$d.ToString("yyyy-MM-dd")] = $true
+                }
+                elseif ($weeks -gt 0 -and $d -lt $dailyCutoff -and $d -ge $weeklyCutoff) {
+                    $wkKey = $d.AddDays(-([int]$d.DayOfWeek)).ToString("yyyy-MM-dd")
+                    $keptWeeks[$wkKey] = $true
+                }
+                continue
+            }
+            if ($d -ge $today) {
+                $retained.Add($entry)
+            }
+            elseif ($d -ge $dailyCutoff) {
+                $dayKey = $d.ToString("yyyy-MM-dd")
+                if (-not $keptDays.ContainsKey($dayKey)) {
+                    $keptDays[$dayKey] = $true
+                    $retained.Add($entry)
+                }
+                else {
+                    $toPrune.Add($entry.Item)
+                }
+            }
+            elseif ($weeks -gt 0 -and $d -ge $weeklyCutoff) {
+                $wkKey = $d.AddDays(-([int]$d.DayOfWeek)).ToString("yyyy-MM-dd")
+                if (-not $keptWeeks.ContainsKey($wkKey)) {
+                    $keptWeeks[$wkKey] = $true
+                    $retained.Add($entry)
+                }
+                else {
+                    $toPrune.Add($entry.Item)
+                }
             }
             else {
                 $toPrune.Add($entry.Item)
             }
         }
-        else {
-            $toPrune.Add($entry.Item)
+    }
+
+    # Budget pruning pass: drop oldest retained backups until total size fits MaxBudgetBytes (always keep newest)
+    if ($MaxBudgetBytes -gt 0 -and $retained.Count -gt 1) {
+        [int64]$totalBytes = 0
+        for ($i = 0; $i -lt $retained.Count; $i++) {
+            $totalBytes += [int64]$retained[$i].SizeBytes
+        }
+        while ($retained.Count -gt 1 -and $totalBytes -gt $MaxBudgetBytes) {
+            $oldestIdx = $retained.Count - 1
+            $oldest = $retained[$oldestIdx]
+            $totalBytes -= [int64]$oldest.SizeBytes
+            $retained.RemoveAt($oldestIdx)
+            $toPrune.Add($oldest.Item)
         }
     }
+
     return @($toPrune)
+}
+
+function Get-LocalStorageBudgetInfo {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId,
+        [int]$AllocPercent = 10
+    )
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $probePath = if (Test-Path -LiteralPath $p.BackupsDir) {
+        $p.BackupsDir
+    }
+    elseif (Test-Path -LiteralPath $p.ProfileDir) {
+        $p.ProfileDir
+    }
+    else {
+        $RootDir
+    }
+    $fullProbe = [System.IO.Path]::GetFullPath($probePath)
+    $driveRoot = [System.IO.Path]::GetPathRoot($fullProbe)
+    $di = [System.IO.DriveInfo]::new($driveRoot)
+
+    [int64]$profileUsedBytes = 0
+    $backupCount = 0
+    if (Test-Path -LiteralPath $p.BackupsDir) {
+        foreach ($zf in @(Get-ChildItem -LiteralPath $p.BackupsDir -Filter "*.zip" -File -ErrorAction SilentlyContinue)) {
+            $profileUsedBytes += [int64]$zf.Length
+            $backupCount++
+        }
+    }
+
+    [int64]$allBackupsBytes = 0
+    foreach ($lid in @(Get-LocalProfileIds -RootDir $RootDir)) {
+        $lp = Get-ProfilePaths -RootDir $RootDir -ProfileId $lid
+        if (Test-Path -LiteralPath $lp.BackupsDir) {
+            foreach ($zf in @(Get-ChildItem -LiteralPath $lp.BackupsDir -Filter "*.zip" -File -ErrorAction SilentlyContinue)) {
+                $allBackupsBytes += [int64]$zf.Length
+            }
+        }
+    }
+
+    [int64]$totalBytes = [int64]$di.TotalSize
+    [int64]$freeBytes = [int64]$di.AvailableFreeSpace
+    [int64]$usableBytes = $freeBytes + $allBackupsBytes
+
+    [int64]$avgBackupBytes = 0
+    if ($backupCount -gt 0) {
+        $avgBackupBytes = [int64][math]::Round([double]$profileUsedBytes / [double]$backupCount)
+    }
+    else {
+        [int64]$savesSize = 0
+        if (Test-Path -LiteralPath $p.SavesDir) {
+            foreach ($sf in @(Get-ChildItem -LiteralPath $p.SavesDir -File -Recurse -ErrorAction SilentlyContinue)) {
+                $savesSize += [int64]$sf.Length
+            }
+        }
+        if ($savesSize -gt 0) {
+            $avgBackupBytes = [int64][math]::Max(25MB, [math]::Round([double]$savesSize * 0.65))
+        }
+        else {
+            $avgBackupBytes = [int64]50MB
+        }
+    }
+
+    $pct = [math]::Min(90, [math]::Max(1, $AllocPercent))
+    [int64]$budgetBytes = [int64][math]::Floor([double]$usableBytes * ($pct / 100.0))
+
+    return @{
+        driveName        = $driveRoot
+        totalBytes       = $totalBytes
+        freeBytes        = $freeBytes
+        usableBytes      = $usableBytes
+        profileUsedBytes = $profileUsedBytes
+        allBackupsBytes  = $allBackupsBytes
+        backupCount      = $backupCount
+        avgBackupBytes   = $avgBackupBytes
+        allocPercent     = $pct
+        budgetBytes      = $budgetBytes
+    }
 }
 
 function Read-ProfileMeta {
@@ -263,20 +398,23 @@ function Read-ProfileMeta {
     $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
     $nowIso = (Get-Date).ToUniversalTime().ToString("o")
     $defaults = @{
-        profileId      = $p.ProfileId
-        displayName    = $p.ProfileId
-        createdAt      = $nowIso
-        updatedAt      = $nowIso
+        profileId            = $p.ProfileId
+        displayName          = $p.ProfileId
+        createdAt            = $nowIso
+        updatedAt            = $nowIso
         backupMode           = "local"
         cloudAutoSync        = $false
         cloudRetentionPolicy = "smart"
         cloudKeepDays        = 7
+        cloudKeepWeeks       = 4
         cloudKeepCount       = 15
-        clusterEnabled = $false
-        clusterId      = "ArkManagerCluster"
-        networkMode    = "auto"
-        vpnProvider    = "auto"
-        customHost     = ""
+        cloudAllocEnabled    = $false
+        cloudAllocPercent    = 50
+        clusterEnabled       = $false
+        clusterId            = "ArkManagerCluster"
+        networkMode          = "auto"
+        vpnProvider          = "auto"
+        customHost           = ""
     }
     if (-not (Test-Path $p.ProfileJson)) { return $defaults }
     try {
@@ -295,7 +433,7 @@ function Read-ProfileMeta {
             $defaults.backupMode = if ($defaults.cloudAutoSync) { "both" } else { "local" }
         }
         if ($null -ne $obj.cloudKeepCount) { $defaults.cloudKeepCount = [int]$obj.cloudKeepCount }
-        if ($null -ne $obj.PSObject.Properties["cloudRetentionPolicy"] -and @("smart", "count") -contains ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()) {
+        if ($null -ne $obj.PSObject.Properties["cloudRetentionPolicy"] -and @("smart", "count", "tiered") -contains ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()) {
             $defaults.cloudRetentionPolicy = ([string]$obj.cloudRetentionPolicy).ToLowerInvariant()
         }
         if ($null -ne $obj.PSObject.Properties["cloudKeepDays"]) {
@@ -303,6 +441,21 @@ function Read-ProfileMeta {
             if ($kd -lt 1) { $kd = 1 }
             if ($kd -gt 90) { $kd = 90 }
             $defaults.cloudKeepDays = $kd
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudKeepWeeks"]) {
+            $kw = [int]$obj.cloudKeepWeeks
+            if ($kw -lt 0) { $kw = 0 }
+            if ($kw -gt 52) { $kw = 52 }
+            $defaults.cloudKeepWeeks = $kw
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudAllocEnabled"]) {
+            $defaults.cloudAllocEnabled = [bool]$obj.cloudAllocEnabled
+        }
+        if ($null -ne $obj.PSObject.Properties["cloudAllocPercent"]) {
+            $cap = [int]$obj.cloudAllocPercent
+            if ($cap -lt 1) { $cap = 1 }
+            if ($cap -gt 90) { $cap = 90 }
+            $defaults.cloudAllocPercent = $cap
         }
         if ($null -ne $obj.clusterEnabled) { $defaults.clusterEnabled = [bool]$obj.clusterEnabled }
         if ($null -ne $obj.clusterId -and -not [string]::IsNullOrWhiteSpace([string]$obj.clusterId)) { $defaults.clusterId = ([string]$obj.clusterId).Trim() }
