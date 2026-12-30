@@ -1561,8 +1561,11 @@
               </div>
             </div>
 
-            <div style="display:flex; justify-content:flex-end;">
-              <button class="btn btn-primary btn-sm" onclick="saveBackupSchedule()">Save Schedule</button>
+            <div style="margin-top:4px;">
+              <button type="button" class="btn btn-primary btn-save-full" id="btnSaveBackupSchedule" onclick="saveBackupSchedule()">
+                <span id="btnSaveSchedText">Save Schedule</span>
+                <span id="btnSaveSchedDirtyBadge" class="save-dirty-pill" style="display:none;">0 unsaved changes</span>
+              </button>
             </div>
           </div>
         </div>
@@ -6096,6 +6099,7 @@ async function loadCloudConfig() {
     updateBackupPortableVisibility();
   }
   await loadUnifiedBackups();
+  if (typeof resetBackupScheduleDirtyBaseline === 'function') resetBackupScheduleDirtyBaseline();
 }
 
 async function applyCloudLink() {
@@ -6253,6 +6257,7 @@ function syncAllocInputs(which, val) {
   if (r && String(r.value) !== String(n)) r.value = n;
   if (p && String(p.value) !== String(n)) p.value = n;
   renderStorageAllocationUI();
+  updateBackupScheduleDirtyUi();
 }
 
 function onCloudQuotaInputChange(val) {
@@ -6316,6 +6321,7 @@ function applyRetentionPreset(tier) {
     if (weeksEl) weeksEl.value = 4;
   }
   onSchedRetentionUiChange();
+  updateBackupScheduleDirtyUi();
 }
 
 function evaluateAllocWarnings(label, enabled, usedBytes, budgetBytes, avgBytes, pct) {
@@ -6650,7 +6656,89 @@ async function loadBackupSchedule() {
   document.getElementById('schedNextRun').textContent = (enabled && t.nextRunTime) ? t.nextRunTime : '—';
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
   updateSchedSummary(enabled, intervalMins, pol, todayCnt, perDay, days, perWeek, weeks, cnt, lOn, lPct, cOn, cPct, incMgr, incGame, incSave);
+  resetBackupScheduleDirtyBaseline();
 }
+
+let backupScheduleBaseline = null;
+window.backupScheduleDirtyCount = 0;
+
+function getBackupScheduleSnapshot() {
+  const val = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return '';
+    return el.type === 'checkbox' ? !!el.checked : String(el.value ?? '').trim();
+  };
+  return {
+    localAllocEnabled: val('localAllocEnabled'),
+    localAllocPercent: val('localAllocPercent'),
+    cloudAllocEnabled: val('cloudAllocEnabled'),
+    cloudAllocPercent: val('cloudAllocPercent'),
+    schedCloudQuotaGB: val('schedCloudQuotaGB'),
+    schedIntervalVal: val('schedIntervalVal'),
+    schedIntervalUnit: val('schedIntervalUnit'),
+    schedRetentionPolicy: val('schedRetentionPolicy'),
+    schedKeep: val('schedKeep'),
+    schedKeepToday: val('schedKeepToday'),
+    schedKeepPerDay: val('schedKeepPerDay'),
+    schedKeepDays: val('schedKeepDays'),
+    schedKeepPerWeek: val('schedKeepPerWeek'),
+    schedKeepWeeks: val('schedKeepWeeks'),
+    schedOnlyRunning: val('schedOnlyRunning'),
+    schedIncMgr: val('schedIncMgr'),
+    schedIncGame: val('schedIncGame'),
+    schedIncSave: val('schedIncSave'),
+    schedCloudSync: val('schedCloudSync'),
+    schedCloudDeleteLocal: val('schedCloudDeleteLocal')
+  };
+}
+
+function resetBackupScheduleDirtyBaseline() {
+  backupScheduleBaseline = getBackupScheduleSnapshot();
+  window.backupScheduleDirtyCount = 0;
+  const btn = document.getElementById('btnSaveBackupSchedule');
+  const txt = document.getElementById('btnSaveSchedText');
+  const badge = document.getElementById('btnSaveSchedDirtyBadge');
+  if (btn) btn.className = 'btn btn-primary btn-save-full';
+  if (txt) txt.textContent = 'Save Schedule';
+  if (badge) badge.style.display = 'none';
+}
+
+function updateBackupScheduleDirtyUi() {
+  if (!backupScheduleBaseline) return;
+  const cur = getBackupScheduleSnapshot();
+  let diff = 0;
+  Object.keys(backupScheduleBaseline).forEach(k => {
+    if (String(cur[k]) !== String(backupScheduleBaseline[k])) diff++;
+  });
+  window.backupScheduleDirtyCount = diff;
+  const btn = document.getElementById('btnSaveBackupSchedule');
+  const txt = document.getElementById('btnSaveSchedText');
+  const badge = document.getElementById('btnSaveSchedDirtyBadge');
+  if (diff > 0) {
+    if (btn) btn.className = 'btn btn-amber btn-save-full';
+    if (txt) txt.textContent = 'Save Schedule';
+    if (badge) {
+      badge.textContent = `${diff} unsaved change${diff === 1 ? '' : 's'}`;
+      badge.style.display = 'inline-flex';
+    }
+  } else {
+    if (btn) btn.className = 'btn btn-primary btn-save-full';
+    if (txt) txt.textContent = 'Save Schedule';
+    if (badge) badge.style.display = 'none';
+  }
+}
+
+(function bindBackupScheduleDirtyListeners() {
+  const host = document.getElementById('schedSettingsBody');
+  if (!host || host.dataset.dirtyBound === '1') return;
+  host.dataset.dirtyBound = '1';
+  const handler = (e) => {
+    if (!e.target || e.target.id === 'btnSaveBackupSchedule') return;
+    setTimeout(updateBackupScheduleDirtyUi, 0);
+  };
+  host.addEventListener('input', handler);
+  host.addEventListener('change', handler);
+})();
 
 async function saveBackupSchedule() {
   const cs = document.getElementById('schedCloudSync');
@@ -7070,6 +7158,7 @@ function renderUnifiedBackups(list, cc) {
       }
       if (b.local) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackup('${escAttr(b.name)}')">Del L</button>`);
       if (b.cloud && canCloud) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteCloudBackup('${escAttr(b.name)}')">Del C</button>`);
+      if (b.local && b.cloud && canCloud) btns.push(`<button class="btn btn-sm btn-red" onclick="deleteBackupBoth('${escAttr(b.name)}')" title="Delete from both Local PC and Cloud Storage">Del Both</button>`);
       const catPills = (() => {
         if (!b.includes) return '';
         const cp = [];
@@ -7318,6 +7407,26 @@ async function createBackup(btn = null) {
   loadUnifiedBackups(); loadSaveHistory(); scanBackupStorage(false);
 }
 async function deleteBackup(name) { if (!await uiConfirm({ title: 'Delete Local Backup', message: 'Delete backup ' + name + '?', confirmText: 'Delete', variant: 'red' })) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
+async function deleteBackupBoth(name) {
+  if (!await uiConfirm({ title: 'Delete Local & Cloud Backup', message: `Permanently delete '${name}' from BOTH this PC and Cloud Storage?`, confirmText: 'Delete Both', variant: 'red' })) return;
+  const [lRes, cRes] = await Promise.all([
+    api('/api/backups/delete', 'POST', { name }),
+    api('/api/cloud/backups/delete', 'POST', { profileId: activeProfileIdState, name })
+  ]);
+  const lOk = !!(lRes && lRes.data && lRes.data.ok);
+  const cOk = !!(cRes && cRes.data && cRes.data.ok);
+  if (lOk && cOk) {
+    toast(`Deleted ${name} from Local & Cloud.`, 'ok');
+  } else if (lOk || cOk) {
+    const failed = lOk ? `Cloud: ${(cRes?.data?.error || 'failed')}` : `Local: ${(lRes?.data?.error || 'failed')}`;
+    toast(`Partially deleted ${name} (${failed}).`, 'warn');
+  } else {
+    toast(`Failed to delete ${name} from Local & Cloud.`, 'err');
+  }
+  await loadUnifiedBackups();
+  if (typeof loadSaveHistory === 'function') loadSaveHistory();
+  if (typeof scanBackupStorage === 'function') scanBackupStorage(false);
+}
 async function restoreBackup(kind, name) {
   if (kind !== 'zip') {
     if (!await uiConfirm({ title: 'Rollback World Snapshot', message: `Roll back active world save to ${name}?\n\nA safety backup of your current world will be created automatically first. Server must be stopped.`, confirmText: 'Rollback', variant: 'amber' })) return;

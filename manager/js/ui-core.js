@@ -197,6 +197,9 @@
     if (tab === 'mods' && typeof modsDirtyState !== 'undefined' && modsDirtyState) {
       return 'Mods Manager';
     }
+    if (tab === 'backups' && typeof window.backupScheduleDirtyCount === 'number' && window.backupScheduleDirtyCount > 0) {
+      return 'Backup Schedule';
+    }
     return '';
   };
 

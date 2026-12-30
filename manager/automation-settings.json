@@ -1,5 +1,5 @@
 {
   "autoCheckUpdatesHours": 6,
-  "crashAutoRestart": false
+  "crashAutoRestart": true
 }
 
