@@ -318,8 +318,13 @@ try {
         } catch { }
     }
 
+    $cleanedSnaps = 0
+    if ($IncludeGameSave) {
+        try { $cleanedSnaps = Remove-OldArkSavedArksSnapshots -SavesDir $SavesDir } catch { }
+    }
+    $snapNote = if ($cleanedSnaps -gt 0) { " | cleaned $cleanedSnaps ARK snapshot(s)" } else { "" }
     $pruneNote = if ($pruned -gt 0) { " | pruned $pruned old" } else { "" }
-    Write-BackupLog "Created $zipName ($sizeMB MB)$rconNote$pruneNote"
+    Write-BackupLog "Created $zipName ($sizeMB MB)$rconNote$pruneNote$snapNote"
     if ($rconReadyForPost -and $autoBroadcastEnabled) {
         try { [ArkBackupRcon]::SendBroadcast("127.0.0.1", $rconPortVal, $rconPassVal, "Scheduled world backup complete!") } catch { }
     }

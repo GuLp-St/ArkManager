@@ -1680,7 +1680,16 @@
 
             <!-- Customizable Policy Fields -->
             <div class="grid grid-3" style="margin-bottom:10px;">
-              <div class="field" style="margin-bottom:0;"><label>Interval (hours)</label><input id="schedInterval" type="number" min="1" max="168" value="2"></div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Backup Interval</label>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <input id="schedIntervalVal" type="number" min="1" max="168" value="2" style="flex:1; min-width:68px;">
+                  <select id="schedIntervalUnit" onchange="onSchedIntervalUnitChange()" style="width:92px;">
+                    <option value="minutes">min</option>
+                    <option value="hours" selected>hours</option>
+                  </select>
+                </div>
+              </div>
               <div class="field" style="margin-bottom:0;">
                 <label>Retention Policy (Local &amp; Cloud)</label>
                 <select id="schedRetentionPolicy" onchange="onSchedRetentionUiChange()">
@@ -5922,7 +5931,29 @@ function toggleSchedConfigPanel() {
   if (btn) btn.textContent = schedBodyExpanded ? 'Hide Options' : 'Configure';
 }
 
-function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepToday, keepPerDay, keepDays, keepPerWeek, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct, incMgr = true, incGame = true, incSave = true) {
+function formatIntervalMinutes(mins) {
+  const mTotal = Math.max(15, parseInt(mins, 10) || 120);
+  if (mTotal < 60) return `${mTotal}m`;
+  const h = Math.floor(mTotal / 60);
+  const m = mTotal % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+function onSchedIntervalUnitChange() {
+  const valEl = document.getElementById('schedIntervalVal');
+  const unitEl = document.getElementById('schedIntervalUnit');
+  if (!valEl || !unitEl) return;
+  const cur = Math.max(1, parseInt(valEl.value, 10) || 2);
+  if (unitEl.value === 'minutes') {
+    valEl.min = 15; valEl.max = 1440;
+    valEl.value = Math.min(1440, Math.max(15, cur <= 24 ? cur * 60 : cur));
+  } else {
+    valEl.min = 1; valEl.max = 168;
+    valEl.value = Math.min(168, Math.max(1, Math.round(cur / 60) || 1));
+  }
+}
+
+function updateSchedSummary(enabled, intervalMinutes, retentionPolicy, keepToday, keepPerDay, keepDays, keepPerWeek, keepWeeks, keepCount, localAllocOn, localAllocPct, cloudAllocOn, cloudAllocPct, incMgr = true, incGame = true, incSave = true) {
   const sum = document.getElementById('schedSummaryText');
   const body = document.getElementById('schedSettingsBody');
   const btn = document.getElementById('btnToggleSchedBody');
@@ -5948,7 +5979,8 @@ function updateSchedSummary(enabled, intervalHours, retentionPolicy, keepToday, 
     if (incGame) cats.push('Game');
     if (incSave) cats.push('Save');
     const catTxt = cats.length > 0 && cats.length < 3 ? ` • [${cats.join('/')}]` : '';
-    sum.textContent = `Every ${intervalHours}h • ${ret}` + (caps.length ? ` • cap: ${caps.join(', ')}` : '') + catTxt;
+    const ivTxt = formatIntervalMinutes(intervalMinutes);
+    sum.textContent = `Every ${ivTxt} • ${ret}` + (caps.length ? ` • cap: ${caps.join(', ')}` : '') + catTxt;
   }
 }
 
@@ -6288,7 +6320,7 @@ async function loadBackupSchedule() {
   if (!data.ok) return;
   const s = data.settings || {}, t = data.task || {};
   const enabled = !!s.enabled;
-  const interval = s.intervalHours ?? 2;
+  const intervalMins = Math.max(15, parseInt(s.intervalMinutes, 10) || ((s.intervalHours ?? 2) * 60));
   const pol = s.retentionPolicy || 'smart';
   const todayCnt = s.keepTodayCount ?? 0;
   const perDay = s.keepPerDay ?? 1;
@@ -6302,7 +6334,15 @@ async function loadBackupSchedule() {
   const cPct = s.cloudAllocPercent ?? 80;
 
   document.getElementById('schedEnabled').checked = enabled;
-  document.getElementById('schedInterval').value = interval;
+  const ivVal = document.getElementById('schedIntervalVal');
+  const ivUnit = document.getElementById('schedIntervalUnit');
+  if (intervalMins >= 60 && intervalMins % 60 === 0) {
+    if (ivUnit) ivUnit.value = 'hours';
+    if (ivVal) { ivVal.min = 1; ivVal.max = 168; ivVal.value = intervalMins / 60; }
+  } else {
+    if (ivUnit) ivUnit.value = 'minutes';
+    if (ivVal) { ivVal.min = 15; ivVal.max = 1440; ivVal.value = intervalMins; }
+  }
   const sp = document.getElementById('schedRetentionPolicy');
   const st = document.getElementById('schedKeepToday');
   const spd = document.getElementById('schedKeepPerDay');
@@ -6349,7 +6389,7 @@ async function loadBackupSchedule() {
   badge.innerHTML = `<span class="dot"></span>${enabled && t.exists ? 'ENABLED' : (enabled ? 'ON' : 'OFF')}`;
   document.getElementById('schedNextRun').textContent = (enabled && t.nextRunTime) ? t.nextRunTime : '—';
   document.getElementById('schedLastRun').textContent = t.lastRunTime || '—';
-  updateSchedSummary(enabled, interval, pol, todayCnt, perDay, days, perWeek, weeks, cnt, lOn, lPct, cOn, cPct, incMgr, incGame, incSave);
+  updateSchedSummary(enabled, intervalMins, pol, todayCnt, perDay, days, perWeek, weeks, cnt, lOn, lPct, cOn, cPct, incMgr, incGame, incSave);
 }
 
 async function saveBackupSchedule() {
@@ -6370,9 +6410,15 @@ async function saveBackupSchedule() {
   const rawKeepPerWeek = parseInt((document.getElementById('schedKeepPerWeek') || {}).value, 10);
   const rawKeepWeeks = parseInt((document.getElementById('schedKeepWeeks') || {}).value, 10);
   const rawKeepCount = parseInt(document.getElementById('schedKeep').value, 10);
+  const rawIvVal = parseInt((document.getElementById('schedIntervalVal') || {}).value, 10) || 2;
+  const ivUnit = (document.getElementById('schedIntervalUnit') || {}).value || 'hours';
+  const intervalMinutes = ivUnit === 'minutes'
+    ? Math.min(10080, Math.max(15, rawIvVal))
+    : Math.min(10080, Math.max(60, rawIvVal * 60));
   const payload = {
     enabled: document.getElementById('schedEnabled').checked,
-    intervalHours: parseInt(document.getElementById('schedInterval').value, 10) || 2,
+    intervalMinutes,
+    intervalHours: Math.max(1, Math.round(intervalMinutes / 60)),
     retentionPolicy: (document.getElementById('schedRetentionPolicy') || {}).value || 'smart',
     keepTodayCount: isNaN(rawKeepToday) ? 0 : Math.max(0, rawKeepToday),
     keepPerDay: isNaN(rawKeepPerDay) ? 1 : Math.max(1, rawKeepPerDay),

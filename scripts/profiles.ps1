@@ -1241,6 +1241,29 @@ function Get-CustomModProfileCountFromFile {
     } catch { return 0 }
 }
 
+function Test-IsRedundantArkSnapshotFile {
+    param([string]$FileName)
+    if ([string]::IsNullOrWhiteSpace($FileName)) { return $false }
+    if ($FileName -imatch '_\d{2}\.\d{2}\.\d{4}_\d{2}\.\d{2}\.\d{2}\.ark$') { return $true }
+    if ($FileName -imatch '\.(bak|profilebak|tribebak)$') { return $true }
+    return $false
+}
+
+function Remove-OldArkSavedArksSnapshots {
+    param([string]$SavesDir)
+    if (-not $SavesDir -or -not (Test-Path -LiteralPath $SavesDir)) { return 0 }
+    $removed = 0
+    foreach ($f in @(Get-ChildItem -LiteralPath $SavesDir -File -ErrorAction SilentlyContinue)) {
+        if ($f.Name -imatch '_\d{2}\.\d{2}\.\d{4}_\d{2}\.\d{2}\.\d{2}\.ark$') {
+            try {
+                Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
+                $removed++
+            } catch { }
+        }
+    }
+    return $removed
+}
+
 function Copy-ProfileBackupStage {
     param(
         [string]$RootDir,
@@ -1313,9 +1336,26 @@ function Copy-ProfileBackupStage {
     if ($IncludeGameSave) {
         if (Test-Path -LiteralPath $p.SavesDir) {
             $dstSaves = Join-Path $StageDir "SavedArks"
-            Copy-Item -Path $p.SavesDir -Destination $dstSaves -Recurse -Force
-            $saveFiles = @(Get-ChildItem -LiteralPath $dstSaves -Recurse -File -ErrorAction SilentlyContinue)
-            if ($saveFiles.Count -gt 0) { $hasSave = $true }
+            New-Item -ItemType Directory -Force -Path $dstSaves | Out-Null
+            $srcSavesFull = [System.IO.Path]::GetFullPath($p.SavesDir).TrimEnd('\') + '\'
+            $copiedSaves = 0
+            foreach ($sf in @(Get-ChildItem -LiteralPath $p.SavesDir -Recurse -File -ErrorAction SilentlyContinue)) {
+                if (Test-IsRedundantArkSnapshotFile -FileName $sf.Name) { continue }
+                $sfFull = [System.IO.Path]::GetFullPath($sf.FullName)
+                $rel = if ($sfFull.StartsWith($srcSavesFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $sfFull.Substring($srcSavesFull.Length)
+                } else {
+                    $sf.Name
+                }
+                $destPath = Join-Path $dstSaves $rel
+                $destParent = Split-Path -Parent $destPath
+                if ($destParent -and -not (Test-Path -LiteralPath $destParent)) {
+                    New-Item -ItemType Directory -Force -Path $destParent | Out-Null
+                }
+                Copy-Item -LiteralPath $sf.FullName -Destination $destPath -Force
+                $copiedSaves++
+            }
+            if ($copiedSaves -gt 0) { $hasSave = $true }
         }
     }
 

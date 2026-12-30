@@ -897,10 +897,20 @@ function Get-OnlinePlayersViaRcon {
     }
 }
 
+function Format-BackupIntervalLabel {
+    param([int]$Minutes)
+    if ($Minutes -lt 60) { return "${Minutes}m" }
+    $h = [int][math]::Floor($Minutes / 60)
+    $m = [int]($Minutes % 60)
+    if ($m -eq 0) { return "${h}h" }
+    return "${h}h ${m}m"
+}
+
 function Read-BackupSettings {
     $defaults = @{
         enabled              = $true
         intervalHours        = 2
+        intervalMinutes      = 120
         retentionPolicy      = "smart"
         keepTodayCount       = 0
         keepPerDay           = 1
@@ -923,6 +933,15 @@ function Read-BackupSettings {
         $obj = $raw | ConvertFrom-Json
         if ($null -ne $obj.enabled) { $defaults.enabled = [bool]$obj.enabled }
         if ($null -ne $obj.intervalHours) { $defaults.intervalHours = [int]$obj.intervalHours }
+        if ($null -ne $obj.PSObject.Properties["intervalMinutes"]) {
+            $ivMin = [int]$obj.intervalMinutes
+            if ($ivMin -lt 15) { $ivMin = 15 }
+            if ($ivMin -gt 10080) { $ivMin = 10080 }
+            $defaults.intervalMinutes = $ivMin
+            $defaults.intervalHours = [math]::Max(1, [int][math]::Round($ivMin / 60.0))
+        } else {
+            $defaults.intervalMinutes = [math]::Min(10080, [math]::Max(15, [int]$defaults.intervalHours * 60))
+        }
         if ($null -ne $obj.PSObject.Properties["retentionPolicy"] -and @("smart", "count", "tiered") -contains ([string]$obj.retentionPolicy).ToLowerInvariant()) {
             $defaults.retentionPolicy = ([string]$obj.retentionPolicy).ToLowerInvariant()
         }
@@ -1944,7 +1963,10 @@ function Sync-BackupScheduledTask {
     }
     if ($Settings.onlyIfRunning) { $psArgs += ' -OnlyIfRunning' }
     $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $psArgs -WorkingDirectory $RootDir
-    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $Settings.intervalHours)
+    $ivMin = if ($null -ne $Settings.intervalMinutes -and [int]$Settings.intervalMinutes -ge 15) { [int]$Settings.intervalMinutes } else { [int]$Settings.intervalHours * 60 }
+    if ($ivMin -lt 15) { $ivMin = 15 }
+    if ($ivMin -gt 10080) { $ivMin = 10080 }
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes $ivMin)
     $taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
     Register-ScheduledTask -TaskName $BackupTaskName -Action $action -Trigger $trigger -Settings $taskSettings -Description "Automatic zip backup for ARK profile $($script:CurrentProfileId)" -Force | Out-Null
     if ($Settings.enabled) { Enable-ScheduledTask -TaskName $BackupTaskName | Out-Null } else { Disable-ScheduledTask -TaskName $BackupTaskName | Out-Null }
@@ -5420,6 +5442,9 @@ function Get-OnboardingStatus {
                         }
                     } catch { }
                 }
+                if ($incSave) {
+                    try { [void](Remove-OldArkSavedArksSnapshots -SavesDir $SavesDir) } catch { }
+                }
                 if ($isRunning -and $incSave -and (Read-AutoSettings).actionBroadcastEnabled) { Send-SafeBroadcast -Cfg $cfg -Message "World backup complete!" }
                 $msg = if ($localRemoved) {
                     "Uploaded cloud-only backup $zipName (local copy removed)"
@@ -5655,7 +5680,14 @@ function Get-OnboardingStatus {
             $body = Read-RequestJson -Request $req
             $current = Read-BackupSettings
             $enabled = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $current.enabled }
-            $intervalHours = if ($body.ContainsKey("intervalHours")) { [int]$body["intervalHours"] } else { $current.intervalHours }
+            $intervalMinutes = if ($body.ContainsKey("intervalMinutes")) {
+                [int]$body["intervalMinutes"]
+            } elseif ($body.ContainsKey("intervalHours")) {
+                [int]$body["intervalHours"] * 60
+            } else {
+                [int]$current.intervalMinutes
+            }
+            $intervalHours = [math]::Max(1, [int][math]::Round($intervalMinutes / 60.0))
             $retentionPolicy = if ($body.ContainsKey("retentionPolicy")) { ([string]$body["retentionPolicy"]).Trim().ToLowerInvariant() } else { $current.retentionPolicy }
             if (@("smart", "count", "tiered") -notcontains $retentionPolicy) { $retentionPolicy = "smart" }
             $keepTodayCount = if ($body.ContainsKey("keepTodayCount")) { [int]$body["keepTodayCount"] } else { $current.keepTodayCount }
@@ -5675,8 +5707,8 @@ function Get-OnboardingStatus {
             if (-not ($includeManagerConfig -or $includeGameConfig -or $includeGameSave)) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Select at least one backup category (Manager Config, Game Config, or Game Save File)." } -StatusCode 400; continue
             }
-            if ($intervalHours -lt 1 -or $intervalHours -gt 168) {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Interval must be between 1 and 168 hours." } -StatusCode 400; continue
+            if ($intervalMinutes -lt 15 -or $intervalMinutes -gt 10080) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Interval must be between 15 minutes and 168 hours (7 days)." } -StatusCode 400; continue
             }
             if ($keepTodayCount -lt 0 -or $keepTodayCount -gt 100) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Today keep count must be between 0 (all) and 100." } -StatusCode 400; continue
@@ -5705,6 +5737,7 @@ function Get-OnboardingStatus {
             $newSettings = @{
                 enabled              = $enabled
                 intervalHours        = $intervalHours
+                intervalMinutes      = $intervalMinutes
                 retentionPolicy      = $retentionPolicy
                 keepTodayCount       = $keepTodayCount
                 keepPerDay           = $keepPerDay
@@ -5767,10 +5800,11 @@ function Get-OnboardingStatus {
             if ($localAllocEnabled) { $capParts.Add("local cap ${localAllocPercent}%") }
             if ($cloudAllocEnabled) { $capParts.Add("cloud cap ${cloudAllocPercent}%") }
             $capTxt = if ($capParts.Count -gt 0) { "; " + ($capParts -join ", ") } else { "" }
-            Write-MgrLog -Category "backups" -Level "info" -Action "Backup Schedule Updated" -Detail "Enabled=$enabled; every ${intervalHours}h; $retDesc$capTxt; onlyIfRunning=$onlyIfRunning"
+            $ivLabel = Format-BackupIntervalLabel -Minutes $intervalMinutes
+            Write-MgrLog -Category "backups" -Level "info" -Action "Backup Schedule Updated" -Detail "Enabled=$enabled; every $ivLabel; $retDesc$capTxt; onlyIfRunning=$onlyIfRunning"
             Send-Json -Response $res -Data @{
                 ok = $true
-                message = if ($enabled) { "Auto-backup enabled (every ${intervalHours}h; $retDesc$capTxt)." } else { "Auto-backup disabled." }
+                message = if ($enabled) { "Auto-backup enabled (every $ivLabel; $retDesc$capTxt)." } else { "Auto-backup disabled." }
                 settings = $newSettings; task = (Get-BackupTaskStatus)
             }
             continue
