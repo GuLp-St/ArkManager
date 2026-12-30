@@ -76,18 +76,53 @@ function Install-ArkManager {
     Write-Host "==================================================================" -ForegroundColor Cyan
     Write-Host ""
 
+    function Resolve-ArkInstallDir {
+        param(
+            [string]$RawPath,
+            [bool]$AlwaysAppendSubfolder = $true
+        )
+        $norm = [System.IO.Path]::GetFullPath($RawPath.Trim().Trim('"').Trim("'")).TrimEnd('\')
+        if ($norm -match '^[A-Za-z]:$') {
+            return "$norm\ArkManager"
+        }
+        $hasExisting = Test-Path -LiteralPath ([System.IO.Path]::Combine($norm, "ARK-Manager.bat"))
+        if ($hasExisting) {
+            return $norm
+        }
+        if ($AlwaysAppendSubfolder) {
+            $leaf = [System.IO.Path]::GetFileName($norm)
+            if ($leaf -ine "ArkManager") {
+                return ([System.IO.Path]::Combine($norm, "ArkManager"))
+            }
+            return $norm
+        }
+        $protected = @(
+            $env:USERPROFILE,
+            [Environment]::GetFolderPath('Desktop'),
+            [Environment]::GetFolderPath('MyDocuments'),
+            ([System.IO.Path]::Combine($env:USERPROFILE, 'Downloads'))
+        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { [System.IO.Path]::GetFullPath($_).TrimEnd('\') }
+        foreach ($p in $protected) {
+            if ($norm -ieq $p) {
+                return ([System.IO.Path]::Combine($norm, "ArkManager"))
+            }
+        }
+        return $norm
+    }
+
     $defaultDir = "C:\ArkManager"
     $installDir = ""
 
     if (-not [string]::IsNullOrWhiteSpace($env:ARK_MANAGER_DIR)) {
-        $installDir = $env:ARK_MANAGER_DIR.Trim().Trim('"').Trim("'")
+        $installDir = Resolve-ArkInstallDir -RawPath $env:ARK_MANAGER_DIR -AlwaysAppendSubfolder $false
         Write-Host "[INFO] Using target directory from ARK_MANAGER_DIR: $installDir" -ForegroundColor Gray
     }
     else {
         while ([string]::IsNullOrWhiteSpace($installDir)) {
             Write-Host "Where should ARK Server Manager be installed?" -ForegroundColor White
+            Write-Host "  An 'ArkManager' folder will be created inside the path you enter." -ForegroundColor Gray
             Write-Host "  Leave empty and press Enter to use: $defaultDir" -ForegroundColor Gray
-            $entered = Read-Host "Install folder path (leave empty for $defaultDir)"
+            $entered = Read-Host "Install location (leave empty for $defaultDir)"
             if ([string]::IsNullOrWhiteSpace($entered)) {
                 $installDir = $defaultDir
             }
@@ -96,13 +131,15 @@ function Install-ArkManager {
             }
 
             try {
-                $installDir = [System.IO.Path]::GetFullPath($installDir).TrimEnd('\')
+                $installDir = Resolve-ArkInstallDir -RawPath $installDir -AlwaysAppendSubfolder $true
             }
             catch {
                 Write-Host "[WARN] Invalid path: $installDir. Please try again." -ForegroundColor Yellow
                 $installDir = ""
                 continue
             }
+
+            Write-Host "[INFO] Target install folder: $installDir" -ForegroundColor Gray
 
             # Check free disk space on the target drive
             try {
