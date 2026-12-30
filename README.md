@@ -40,6 +40,8 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 ## Repository Structure
 
 - **`ARK-Manager.bat`** — **Single main launcher** (fresh setup, server start, updates, backups, firewall, and Web UI).
+- **`Uninstaller.bat`** — Full interactive uninstaller (stops processes, removes Scheduled Tasks, Firewall rules, shortcuts, and all manager/server/profile files after typing `UNINSTALL`).
+- **`install.ps1`** — One-line PowerShell installer hosted on GitHub (with optional Desktop shortcut & auto-launch).
 - `scripts/` — Internal helper scripts & config (`config.example.bat`, `config.bat` [gitignored], `install-or-update.bat`, `start-server.bat`, `backup-now.ps1`, `setup-firewall.ps1`).
 - `templates/WindowsServer/` — Starter `GameUserSettings.ini`, `Game.ini`, and `Engine.ini` templates.
 - `manager/` — Local web manager backend (`server.ps1`), UI (`index.html`), shared dataset (`ark-data.js`), multi-map assets (`maps/`), and app icon (`icon.png`, `favicon.ico`).
@@ -49,6 +51,16 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 
 ## 1. Fresh-Clone Quick Start
 
+### One-Line PowerShell Install (Recommended)
+Run this single command in PowerShell to download and install ARK Server Manager (prompts for install folder, defaults to `C:\ArkManager`, checks free disk space, creates an optional Desktop shortcut, and can launch immediately):
+
+```powershell
+irm https://raw.githubusercontent.com/GuLp-St/ArkManager/main/install.ps1 | iex
+```
+
+*(Short alias via the Vercel portal: `irm https://arkmanager-vercel-portal.vercel.app/install.ps1 | iex`)*
+
+### Manual Git Clone
 1. Clone this repository:
    ```bash
    git clone https://github.com/GuLp-St/ArkManager.git
@@ -59,6 +71,10 @@ A complete, zero-dependency Windows toolkit for hosting an **ARK: Survival Evolv
 3. Open **Server Settings** and **change `ADMIN_PASSWORD`** from `ChangeMeAdmin123` (and optionally set a `SERVER_PASSWORD`).
 4. Click **Start Server** on the Dashboard (first boot + mod downloads take a few minutes).
 5. *(Optional)* Run `ARK-Manager.bat firewall` in an elevated PowerShell/CMD prompt to open the required Windows Firewall ports.
+
+### Deleting a Profile or Uninstalling Everything
+- **Delete a single profile (and all of its backups):** Open the **Dashboard** tab, scroll to **Danger Zone**, and click **Delete Profile & All Backups**. A warning modal shows what will be removed (including local backups, optional cloud backups, and the per-profile scheduled task) and asks you to type the profile ID to confirm.
+- **Full uninstall:** Run **`Uninstaller.bat`** next to `ARK-Manager.bat` and type **`UNINSTALL`**. It elevates via UAC, stops running servers/manager processes for this install, removes all `ARK Server*` Scheduled Tasks and Windows Firewall rules, removes shortcuts, safely unlinks NTFS junctions, and deletes the entire manager folder (external cloud storage backups are not deleted).
 
 ### CLI Shortcuts
 - `ARK-Manager.bat` — Fresh setup (if needed) + open Manager UI

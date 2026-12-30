@@ -316,6 +316,22 @@
           </table>
         </div>
       </div>
+
+      <!-- DANGER ZONE: DELETE PROFILE -->
+      <div class="card danger-zone-card" id="dashDangerZoneCard" style="margin-top:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div style="flex:1; min-width:240px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+              <h3 style="margin:0; color:#fca5a5;">Danger Zone</h3>
+              <span class="badge err" style="padding:2px 8px; font-size:10px;">Irreversible</span>
+            </div>
+            <p class="muted" style="margin:0; font-size:12.5px; line-height:1.45;">
+              Permanently delete profile <strong id="dashDeleteProfileName" style="color:var(--text);">&mdash;</strong> (<code id="dashDeleteProfileId">&mdash;</code>), including its world saves, configs, auto-backup scheduled task, and all backups. Shared ARK binaries and other profiles are not touched.
+            </p>
+          </div>
+          <button type="button" class="btn btn-red" id="btnDashDeleteProfile" onclick="openDeleteProfileModal()">Delete Profile &amp; All Backups</button>
+        </div>
+      </div>
     </section>
 
     <!-- PLAYERS & CONSOLE (3 SUB-TABS: PLAYERS | RCON | LIVE LOGS) -->
@@ -1733,6 +1749,60 @@
     </div>
   </div>
 
+  <!-- DELETE PROFILE WARNING MODAL -->
+  <div class="bkp-modal-backdrop" id="deleteProfileModal" onclick="if(event.target===this) closeDeleteProfileModal()">
+    <div class="bkp-modal-card danger-modal-card" role="dialog" aria-modal="true" aria-labelledby="dpTitle">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+        <div>
+          <h3 id="dpTitle" style="margin:0; font-size:16.5px; color:#fca5a5;">Permanently Delete Profile</h3>
+          <div class="muted" style="font-size:12px; margin-top:3px;">
+            <strong id="dpProfileName" style="color:var(--text);">&mdash;</strong> (<code id="dpProfileId">&mdash;</code>)
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="closeDeleteProfileModal()" style="padding:3px 9px;">&times;</button>
+      </div>
+
+      <div id="dpRunningAlert" class="alert err" style="display:none; margin-bottom:12px; font-size:12px;">
+        <span><strong>Server is currently running.</strong> Stop this server profile before deleting it.</span>
+      </div>
+
+      <div class="danger-summary-box">
+        <strong>This action cannot be undone.</strong> The following data will be permanently deleted:
+        <ul class="danger-list">
+          <li>World save files (<code>SavedArks/</code>) &mdash; <strong id="dpSavesInfo">&mdash;</strong></li>
+          <li>All server configs, INIs, mods, launch options &amp; player lists</li>
+          <li><strong>All local backups</strong> (<code>backups/</code>) &mdash; <strong id="dpBackupsInfo">&mdash;</strong></li>
+          <li id="dpTaskRow">Per-profile Windows Scheduled Task (<code id="dpTaskName">ARK Server Auto-Backup</code>)</li>
+        </ul>
+      </div>
+
+      <label class="bkp-cat-opt" id="dpCloudWrap" style="display:none; border-color:rgba(239,68,68,0.35); margin-bottom:12px;">
+        <input type="checkbox" id="dpDeleteCloud" checked>
+        <div style="flex:1; min-width:0;">
+          <div class="opt-head">
+            <span class="opt-title" style="color:#fecaca;">Also delete all Cloud Storage backups</span>
+            <span class="opt-tag missing" id="dpCloudProvider" style="background:rgba(239,68,68,0.18); color:#fca5a5;">Cloud</span>
+          </div>
+          <div class="opt-desc">Permanently removes this profile's cloud backups and config bundle from your connected storage.</div>
+        </div>
+      </label>
+
+      <div class="muted" style="font-size:11.5px; margin-bottom:12px; line-height:1.45;">
+        Shared ARK server files (<code>server/</code>) and your other server profiles will <strong>NOT</strong> be touched.
+      </div>
+
+      <div class="field" style="margin-bottom:14px;">
+        <label for="dpConfirmInput">Type <code id="dpConfirmTarget" style="color:#fca5a5; user-select:all;">&mdash;</code> to confirm permanent deletion:</label>
+        <input id="dpConfirmInput" type="text" class="mono" placeholder="Enter profile ID" autocomplete="off" spellcheck="false" oninput="syncDeleteProfileModalState()" onkeydown="if(event.key==='Enter'){ event.preventDefault(); const b=document.getElementById('dpConfirmBtn'); if(b && !b.disabled) confirmDeleteProfileModal(); }">
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-sm" id="dpCancelBtn" onclick="closeDeleteProfileModal()">Cancel</button>
+        <button type="button" class="btn btn-red btn-sm" id="dpConfirmBtn" onclick="confirmDeleteProfileModal()" disabled>Delete Profile &amp; Backups</button>
+      </div>
+    </div>
+  </div>
+
   <!-- STAGE 1: PREREQUISITES ONBOARDING GATE -->
   <div class="onboard-gate" id="onboardingPrereqGate">
     <div class="onboard-card">
@@ -3018,16 +3088,145 @@ async function syncActiveProfileInstance() {
   const { data } = await api('/api/profiles/sync-instance', 'POST', {});
   toast(data.ok ? `Repaired links (${data.hardlinks || 0} binary links).` : (data.error || 'Failed'), data.ok ? 'ok' : 'err');
 }
+let _deleteProfileModalState = { profileId: '', running: false, busy: false, cloudEnabled: false };
+
+async function openDeleteProfileModal(profileIdOverride) {
+  const targetId = (profileIdOverride || activeProfileIdState || '').trim();
+  if (!targetId) return;
+  const modal = document.getElementById('deleteProfileModal');
+  if (!modal) return;
+
+  _deleteProfileModalState = { profileId: targetId, running: false, busy: false, cloudEnabled: false };
+  document.getElementById('dpProfileName').textContent = targetId;
+  document.getElementById('dpProfileId').textContent = targetId;
+  document.getElementById('dpConfirmTarget').textContent = targetId;
+  document.getElementById('dpSavesInfo').textContent = 'Calculating...';
+  document.getElementById('dpBackupsInfo').textContent = 'Calculating...';
+  document.getElementById('dpTaskName').textContent = `ARK Server Auto-Backup - ${targetId}`;
+  document.getElementById('dpTaskRow').style.display = '';
+  document.getElementById('dpRunningAlert').style.display = 'none';
+  document.getElementById('dpCloudWrap').style.display = 'none';
+  const cloudCb = document.getElementById('dpDeleteCloud');
+  if (cloudCb) cloudCb.checked = true;
+  const inp = document.getElementById('dpConfirmInput');
+  inp.value = '';
+  inp.placeholder = targetId;
+  inp.disabled = false;
+  const btn = document.getElementById('dpConfirmBtn');
+  btn.textContent = 'Delete Profile & Backups';
+  btn.disabled = true;
+
+  modal.classList.add('open');
+
+  try {
+    const { data } = await api('/api/profiles/delete-info?profileId=' + encodeURIComponent(targetId));
+    if (!data || !data.ok) {
+      closeDeleteProfileModal();
+      return toast((data && data.error) || 'Failed to load profile info.', 'err');
+    }
+    _deleteProfileModalState.profileId = data.profileId || targetId;
+    _deleteProfileModalState.running = !!data.running;
+    _deleteProfileModalState.cloudEnabled = !!data.cloudEnabled;
+
+    document.getElementById('dpProfileName').textContent = data.displayName || data.profileId;
+    document.getElementById('dpProfileId').textContent = data.profileId;
+    document.getElementById('dpConfirmTarget').textContent = data.profileId;
+    document.getElementById('dpSavesInfo').textContent = data.savesBytes > 0 ? data.savesFormatted : '0 B (empty)';
+    document.getElementById('dpBackupsInfo').textContent = data.localBackupCount > 0
+      ? `${data.localBackupCount} zip archive(s) • ${data.localBackupFormatted}`
+      : '0 local backups';
+    document.getElementById('dpTaskRow').style.display = data.hasBackupTask ? '' : 'none';
+    document.getElementById('dpTaskName').textContent = `ARK Server Auto-Backup - ${data.profileId}`;
+    document.getElementById('dpRunningAlert').style.display = data.running ? '' : 'none';
+    inp.placeholder = data.profileId;
+    inp.disabled = !!data.running;
+
+    if (data.cloudEnabled) {
+      document.getElementById('dpCloudWrap').style.display = 'flex';
+      document.getElementById('dpCloudProvider').textContent = data.cloudProviderLabel || 'Cloud';
+      if (cloudCb) cloudCb.checked = true;
+    } else {
+      document.getElementById('dpCloudWrap').style.display = 'none';
+      if (cloudCb) cloudCb.checked = false;
+    }
+    syncDeleteProfileModalState();
+    if (!data.running) setTimeout(() => inp.focus(), 30);
+  } catch (err) {
+    closeDeleteProfileModal();
+    toast('Failed to inspect profile before deletion.', 'err');
+  }
+}
+
+function closeDeleteProfileModal() {
+  if (_deleteProfileModalState.busy) return;
+  const modal = document.getElementById('deleteProfileModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function syncDeleteProfileModalState() {
+  const inp = document.getElementById('dpConfirmInput');
+  const btn = document.getElementById('dpConfirmBtn');
+  if (!inp || !btn) return;
+  const match = inp.value.trim() === _deleteProfileModalState.profileId;
+  btn.disabled = _deleteProfileModalState.busy || _deleteProfileModalState.running || !match;
+}
+
+async function confirmDeleteProfileModal() {
+  const st = _deleteProfileModalState;
+  const inp = document.getElementById('dpConfirmInput');
+  const btn = document.getElementById('dpConfirmBtn');
+  const cancelBtn = document.getElementById('dpCancelBtn');
+  if (st.busy || st.running || !st.profileId) return;
+  if (!inp || inp.value.trim() !== st.profileId) return;
+
+  const deleteCloudBackups = !!(st.cloudEnabled && document.getElementById('dpDeleteCloud') && document.getElementById('dpDeleteCloud').checked);
+  st.busy = true;
+  btn.disabled = true;
+  btn.textContent = 'Deleting...';
+  if (cancelBtn) cancelBtn.disabled = true;
+  inp.disabled = true;
+
+  try {
+    const { data } = await api('/api/profiles/delete', 'POST', {
+      profileId: st.profileId,
+      deleteCloudBackups
+    });
+    if (data && data.ok) {
+      st.busy = false;
+      closeDeleteProfileModal();
+      toast(data.message || `Deleted profile '${st.profileId}'.`, data.cloudError ? 'warn' : 'ok');
+      activeProfileIdState = data.activeProfileId || '';
+      await refreshStatus();
+      if (activeProfileIdState && typeof loadSaveHistory === 'function') loadSaveHistory();
+      switchTab('dashboard');
+    } else {
+      toast((data && data.error) || 'Delete failed.', 'err');
+      st.busy = false;
+      inp.disabled = false;
+      btn.textContent = 'Delete Profile & Backups';
+      syncDeleteProfileModalState();
+    }
+  } catch (err) {
+    toast('Delete request failed.', 'err');
+    st.busy = false;
+    inp.disabled = false;
+    btn.textContent = 'Delete Profile & Backups';
+    syncDeleteProfileModalState();
+  } finally {
+    if (cancelBtn) cancelBtn.disabled = false;
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const modal = document.getElementById('deleteProfileModal');
+    if (modal && modal.classList.contains('open')) closeDeleteProfileModal();
+  }
+});
+
 async function deleteActiveProfile() {
   if (!activeProfileIdState) return;
-  if (!await uiConfirm({ title: 'Delete Profile', message: `Permanently delete local profile '${activeProfileIdState}'?\n\nShared server/ files will NOT be touched. Server must be stopped.`, confirmText: 'Delete Profile', variant: 'red' })) return;
-  const { data } = await api('/api/profiles/delete', 'POST', { profileId: activeProfileIdState });
-  if (data.ok) {
-    toast(data.message, 'ok');
-    activeProfileIdState = data.activeProfileId;
-    await refreshStatus();
-    switchTab('dashboard');
-  } else toast(data.error || 'Delete failed.', 'err');
+  await openDeleteProfileModal(activeProfileIdState);
 }
 
 async function refreshStatus() {
@@ -3044,8 +3243,16 @@ async function refreshStatus() {
     }
     if (!data.hasProfiles) {
       document.getElementById('sideMap').textContent = 'No server yet';
+      const dzCard = document.getElementById('dashDangerZoneCard');
+      if (dzCard) dzCard.style.display = 'none';
       return;
     }
+    const dzCard = document.getElementById('dashDangerZoneCard');
+    if (dzCard) dzCard.style.display = '';
+    const dzName = document.getElementById('dashDeleteProfileName');
+    const dzId = document.getElementById('dashDeleteProfileId');
+    if (dzName) dzName.textContent = (data.activeProfileMeta?.displayName || data.activeProfileId || '—');
+    if (dzId) dzId.textContent = (data.activeProfileId || '—');
     populateProfileMetaForm(data.activeProfileMeta);
     const s = data.server, h = data.host, c = data.config, u = data.updates;
     document.getElementById('sideMap').textContent = (data.activeProfileMeta?.displayName || c.sessionName) + ' · ' + (c.mapName || '—');

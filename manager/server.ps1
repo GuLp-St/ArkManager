@@ -4302,11 +4302,150 @@ function Get-OnboardingStatus {
             Send-Json -Response $res -Data @{ ok = $true; profile = $savedMeta; cloudSync = $cloudSync; message = "Saved profile settings for '$($savedMeta.displayName)'." }
             continue
         }
+        if ($method -eq "GET" -and $path -eq "/api/profiles/delete-info") {
+            $rawId = if ($req.QueryString["profileId"]) { [string]$req.QueryString["profileId"] } else { $script:CurrentProfileId }
+            $profId = Sanitize-ProfileId -Value $rawId -Fallback ""
+            $allIds = @(Get-LocalProfileIds -RootDir $RootDir)
+            if (-not $profId -or ($allIds -notcontains $profId)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile '$profId' not found." } -StatusCode 404
+                continue
+            }
+            $pp = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+            $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $profId
+            $isRunning = ($null -ne (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $profId))
+
+            $localBackupCount = 0
+            [int64]$localBackupBytes = 0
+            if (Test-Path -LiteralPath $pp.BackupsDir) {
+                foreach ($zf in @(Get-ChildItem -LiteralPath $pp.BackupsDir -Filter "*.zip" -File -ErrorAction SilentlyContinue)) {
+                    $localBackupCount++
+                    $localBackupBytes += [int64]$zf.Length
+                }
+            }
+
+            [int64]$savesBytes = 0
+            if (Test-Path -LiteralPath $pp.SavesDir) {
+                foreach ($sf in @(Get-ChildItem -LiteralPath $pp.SavesDir -File -Recurse -ErrorAction SilentlyContinue)) {
+                    $savesBytes += [int64]$sf.Length
+                }
+            }
+
+            $taskName = "ARK Server Auto-Backup - $profId"
+            $hasBackupTask = $false
+            try { $hasBackupTask = ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) } catch { $hasBackupTask = $false }
+
+            $cloudEnabled = $false
+            $cloudProviderLabel = ""
+            try {
+                $cc = Read-CloudStorageConfig -RootDir $RootDir
+                if ($cc -and $cc.enabled) {
+                    $cloudEnabled = $true
+                    $cloudProviderLabel = if ($cc.providerLabel) { [string]$cc.providerLabel } elseif ($cc.provider) { [string]$cc.provider } else { "Cloud Storage" }
+                }
+            } catch { }
+
+            Send-Json -Response $res -Data @{
+                ok                   = $true
+                profileId            = $profId
+                displayName          = if ($meta.displayName) { [string]$meta.displayName } else { $profId }
+                running              = $isRunning
+                localBackupCount     = $localBackupCount
+                localBackupBytes     = $localBackupBytes
+                localBackupFormatted = (Format-StorageBytes -Bytes $localBackupBytes)
+                savesBytes           = $savesBytes
+                savesFormatted       = (Format-StorageBytes -Bytes $savesBytes)
+                hasBackupTask        = $hasBackupTask
+                cloudEnabled         = $cloudEnabled
+                cloudProviderLabel   = $cloudProviderLabel
+            }
+            continue
+        }
         if ($method -eq "POST" -and $path -eq "/api/profiles/delete") {
             $body = Read-RequestJson -Request $req
-            $targetId = [string]$body["profileId"]
+            $targetId = Sanitize-ProfileId -Value ([string]$body["profileId"]) -Fallback ""
+            $deleteCloudBackups = ($body.ContainsKey("deleteCloudBackups") -and [bool]$body["deleteCloudBackups"])
+            $allIds = @(Get-LocalProfileIds -RootDir $RootDir)
+            if (-not $targetId -or ($allIds -notcontains $targetId)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile '$targetId' not found." } -StatusCode 404
+                continue
+            }
+            if (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $targetId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Stop the server for profile '$targetId' before deleting it." } -StatusCode 409
+                continue
+            }
+
             $delRes = Remove-LocalProfile -RootDir $RootDir -ProfileId $targetId
-            Write-MgrLog -Category "config" -Level $(if ($delRes.ok) { "warn" } else { "error" }) -ProfileId $targetId -Action "Deleted Profile" -Detail $(if ($delRes.ok) { "Removed profile '$targetId'." } else { $delRes.error })
+
+            # Switch active context away from the deleted profile immediately
+            [void](Set-ActiveProfileContext -ProfileId ([string]$delRes.activeProfileId))
+
+            # Clear in-memory per-profile state entries
+            foreach ($tbl in @(
+                $script:ChatHistoryByProfile,
+                $script:WasRunningByProfile,
+                $script:IntentionalStopByProfile,
+                $script:LastPortalSyncAttemptByProfile,
+                $script:LastPortalSnapshotHashByProfile,
+                $script:LastPortalFullSyncAtByProfile,
+                $script:LastPortalStateCheckAtByProfile,
+                $script:LastPortalSyncAtByProfile,
+                $script:LastPortalSyncStatusByProfile,
+                $script:LastPortalSyncErrorByProfile,
+                $script:LastPlayerCountAtByProfile,
+                $script:CachedPlayerCountByProfile,
+                $script:PendingPostRestartWipeByProfile,
+                $script:MaintStatusTextByProfile
+            )) {
+                if ($null -ne $tbl -and $tbl.ContainsKey($targetId)) {
+                    [void]$tbl.Remove($targetId)
+                }
+            }
+            foreach ($varName in @("MetricsHistoryByProfile", "CpuSamplePrevByProfile", "PrevPlayersByProfile", "PlayerActivityByProfile", "PhantomLogOffsetByProfile", "PhantomTimeoutSeenByProfile", "PhantomKickCooldownByProfile")) {
+                $v = Get-Variable -Scope Script -Name $varName -ErrorAction SilentlyContinue
+                if ($v -and $v.Value -is [hashtable] -and $v.Value.ContainsKey($targetId)) {
+                    [void]$v.Value.Remove($targetId)
+                }
+            }
+
+            # Sync Boot Auto-Start scheduled task if the deleted profile was registered in it
+            if ($delRes.removedFromBootAutoStart -and (Get-Command -Name "Set-BootAutoStartTask" -ErrorAction SilentlyContinue)) {
+                try {
+                    $stAfter = Read-ManagerState -RootDir $RootDir
+                    $remBoot = @($stAfter.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+                    [void](Set-BootAutoStartTask -RootDir $RootDir -Enabled ($remBoot.Count -gt 0) -AutoStartProfiles $remBoot)
+                } catch { }
+            }
+
+            # Optionally delete matching cloud backups & profile bundle
+            $cloudDeleted = $false
+            $cloudDeletedObjects = 0
+            $cloudError = $null
+            if ($deleteCloudBackups) {
+                try {
+                    $cc = Read-CloudStorageConfig -RootDir $RootDir
+                    if ($cc -and $cc.enabled) {
+                        $cRes = Remove-CloudProfile -Config $cc -ProfileId $targetId
+                        if ($cRes -and $cRes.ok) {
+                            $cloudDeleted = $true
+                            $cloudDeletedObjects = if ($null -ne $cRes.deletedObjects) { [int]$cRes.deletedObjects } else { 0 }
+                            $delRes["message"] = ([string]$delRes["message"]).TrimEnd('.') + " and $cloudDeletedObjects cloud file(s)."
+                        }
+                        else {
+                            $cloudError = if ($cRes -and $cRes.error) { [string]$cRes.error } else { "Cloud deletion failed." }
+                            $delRes["message"] = ([string]$delRes["message"]) + " Cloud warning: $cloudError"
+                        }
+                    }
+                }
+                catch {
+                    $cloudError = $_.Exception.Message
+                    $delRes["message"] = ([string]$delRes["message"]) + " Cloud warning: $cloudError"
+                }
+            }
+            $delRes["cloudDeleted"] = $cloudDeleted
+            $delRes["cloudDeletedObjects"] = $cloudDeletedObjects
+            $delRes["cloudError"] = $cloudError
+
+            Write-MgrLog -Category "config" -Level $(if ($delRes.ok) { "warn" } else { "error" }) -ProfileId $targetId -Action "Deleted Profile" -Detail $(if ($delRes.ok) { [string]$delRes.message } else { [string]$delRes.error })
             Send-Json -Response $res -Data $delRes
             continue
         }

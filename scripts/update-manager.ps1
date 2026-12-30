@@ -245,7 +245,7 @@ try {
             }
             $srcRoot = $topDirs[0].FullName
 
-            foreach ($fileName in @("ARK-Manager.bat", "README.md", ".gitignore")) {
+            foreach ($fileName in @("ARK-Manager.bat", "Uninstaller.bat", "install.ps1", "README.md", ".gitignore")) {
                 $srcFile = Join-Path $srcRoot $fileName
                 if (Test-Path -LiteralPath $srcFile) {
                     Copy-Item -LiteralPath $srcFile -Destination (Join-Path $RootDir $fileName) -Force

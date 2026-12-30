@@ -1202,6 +1202,11 @@ function Remove-LocalProfile {
     }
 
     $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
+    $removedBackupsCount = 0
+    if (Test-Path -LiteralPath $p.BackupsDir) {
+        $removedBackupsCount = @(Get-ChildItem -LiteralPath $p.BackupsDir -Filter "*.zip" -File -ErrorAction SilentlyContinue).Count
+    }
+
     # Unregister per-profile backup task if present
     $taskName = "ARK Server Auto-Backup - $profId"
     try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue } catch { }
@@ -1214,20 +1219,40 @@ function Remove-LocalProfile {
 
     $remaining = @(Get-LocalProfileIds -RootDir $RootDir)
     $st = Read-ManagerState -RootDir $RootDir
+    $stateChanged = $false
+
+    $existingBoot = @($st.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $filteredBoot = @($existingBoot | Where-Object { (Sanitize-ProfileId ([string]$_) "") -ne $profId })
+    $wasInBoot = ($filteredBoot.Count -ne $existingBoot.Count)
+    if ($wasInBoot) {
+        $st.bootAutoStartProfiles = $filteredBoot
+        $stateChanged = $true
+    }
+
     if ($remaining.Count -eq 0) {
-        $st.activeProfileId = ""
-        [void](Write-ManagerState -RootDir $RootDir -State $st)
+        if ($st.activeProfileId -ne "") {
+            $st.activeProfileId = ""
+            $stateChanged = $true
+        }
     }
     elseif ($st.activeProfileId -eq $profId) {
         $st.activeProfileId = $remaining[0]
+        $stateChanged = $true
+    }
+
+    if ($stateChanged) {
         [void](Write-ManagerState -RootDir $RootDir -State $st)
     }
+
+    $bkpNote = if ($removedBackupsCount -gt 0) { " (including $removedBackupsCount local backup(s))" } else { "" }
     return @{
-        ok              = $true
-        deleted         = $profId
-        activeProfileId = $st.activeProfileId
-        remainingCount  = $remaining.Count
-        message         = "Deleted profile '$profId'."
+        ok                       = $true
+        deleted                  = $profId
+        activeProfileId          = $st.activeProfileId
+        remainingCount           = $remaining.Count
+        removedBackupsCount      = $removedBackupsCount
+        removedFromBootAutoStart = $wasInBoot
+        message                  = "Deleted profile '$profId'$bkpNote."
     }
 }
 

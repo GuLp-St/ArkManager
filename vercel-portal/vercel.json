@@ -1,4 +1,16 @@
 {
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "redirects": [
+    {
+      "source": "/install.ps1",
+      "destination": "https://raw.githubusercontent.com/GuLp-St/ArkManager/main/install.ps1",
+      "permanent": false
+    },
+    {
+      "source": "/install",
+      "destination": "https://raw.githubusercontent.com/GuLp-St/ArkManager/main/install.ps1",
+      "permanent": false
+    }
+  ]
 }
 
