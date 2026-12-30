@@ -107,6 +107,11 @@
     }
   };
 
+  window.confirmSignOutRemoteAdmin = function confirmSignOutRemoteAdmin() {
+    if (!window.confirm('Sign out of Remote Admin on this device? You will need your Remote Key or QR code to reconnect.')) return;
+    signOutRemoteAdmin();
+  };
+
   window.signOutRemoteAdmin = function signOutRemoteAdmin() {
     localStorage.removeItem(LS_KEY);
     adminKey = '';
@@ -262,7 +267,7 @@
     if (hostBadge) {
       const online = !!adminData.hostOnline;
       hostBadge.className = 'badge ' + (online ? 'online' : 'offline');
-      hostBadge.innerHTML = `<span class="dot"></span>${online ? 'HOST LIVE' : 'HOST OFFLINE'}`;
+      hostBadge.innerHTML = `<span class="dot" style="width:6px;height:6px;"></span>${online ? 'LIVE' : 'OFFLINE'}`;
     }
     if (profSel) {
       profSel.innerHTML = profs.map(pr => `<option value="${_esc(pr.profileId)}" ${pr.profileId === activeProfileId ? 'selected' : ''}>${_esc(pr.displayName || pr.profileId)} (${_esc((pr.state || 'offline').toUpperCase())})</option>`).join('');
