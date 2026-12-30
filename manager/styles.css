@@ -363,10 +363,12 @@
   .mod-status-outdated { background: var(--amber-bg); color: var(--amber); }
   .mod-status-missing { background: rgba(148,163,184,0.16); color: #cbd5e1; }
   .mod-status-disabled { background: rgba(100,116,139,0.2); color: var(--muted); }
-  /* Boot-Stage Progress Bar */
+  /* Boot-Stage & Install Progress Bars */
   .boot-card { border-color: rgba(56,189,248,0.42); background: linear-gradient(180deg, rgba(56,189,248,0.08), var(--card)); }
-  .boot-track { height: 8px; border-radius: 999px; background: #12151e; border: 1px solid var(--border); overflow: hidden; margin: 10px 0 8px; }
+  .install-progress-card { border-color: rgba(56,189,248,0.46); background: linear-gradient(90deg, rgba(2,132,199,0.16), rgba(56,189,248,0.06)); }
+  .boot-track { height: 8px; border-radius: 999px; background: #12151e; border: 1px solid var(--border); overflow: hidden; margin: 10px 0 8px; position: relative; }
   .boot-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width .45s ease; }
+  .boot-fill.indeterminate { width: 38% !important; background: linear-gradient(90deg, #0284c7, #38bdf8); animation: transferSlide 1.35s ease-in-out infinite; }
   .boot-steps { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
   .boot-steps span.active { color: var(--accent); font-weight: 700; }
   .boot-steps span.done { color: var(--green); }

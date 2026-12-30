@@ -3782,8 +3782,109 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
 
+function Get-ArkInstallProgress {
+    param(
+        [string]$RootDir,
+        [bool]$SteamCmdInstalled,
+        [bool]$ServerExeInstalled,
+        [bool]$InstallRunning
+    )
+    if (-not $InstallRunning) {
+        $ready = ($SteamCmdInstalled -and $ServerExeInstalled)
+        return @{
+            running      = $false
+            stage        = $(if ($ready) { "ready" } else { "idle" })
+            stageLabel   = $(if ($ready) { "Installed & Ready" } else { "Not installed" })
+            percent      = $(if ($ready) { 100 } else { 0 })
+            downloadedGB = $null
+            totalGB      = $null
+            detail       = ""
+        }
+    }
+    if (-not $SteamCmdInstalled) {
+        return @{
+            running      = $true
+            stage        = "downloading_steamcmd"
+            stageLabel   = "Downloading & extracting SteamCMD..."
+            percent      = $null
+            downloadedGB = $null
+            totalGB      = $null
+            detail       = "Fetching steamcmd.zip..."
+        }
+    }
+
+    $manifestPath = Join-Path $RootDir "server\steamapps\appmanifest_376030.acf"
+    [int64]$bytesToDownload = 0
+    [int64]$bytesDownloaded = 0
+    [int64]$bytesToStage = 0
+    [int64]$bytesStaged = 0
+    if (Test-Path -LiteralPath $manifestPath) {
+        try {
+            $acfText = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8)
+            if ($acfText -match '"BytesToDownload"\s+"(\d+)"') { $bytesToDownload = [int64]$Matches[1] }
+            if ($acfText -match '"BytesDownloaded"\s+"(\d+)"') { $bytesDownloaded = [int64]$Matches[1] }
+            if ($acfText -match '"BytesToStage"\s+"(\d+)"') { $bytesToStage = [int64]$Matches[1] }
+            if ($acfText -match '"BytesStaged"\s+"(\d+)"') { $bytesStaged = [int64]$Matches[1] }
+        }
+        catch { }
+    }
+
+    if ($bytesToDownload -gt 0 -and $bytesDownloaded -lt $bytesToDownload) {
+        $pct = [math]::Min(99, [math]::Round(($bytesDownloaded / $bytesToDownload) * 100, 1))
+        $dlGB = [math]::Round($bytesDownloaded / 1GB, 2)
+        $totGB = [math]::Round($bytesToDownload / 1GB, 2)
+        return @{
+            running      = $true
+            stage        = "downloading_ark"
+            stageLabel   = "Downloading ARK Dedicated Server (App 376030)..."
+            percent      = $pct
+            downloadedGB = $dlGB
+            totalGB      = $totGB
+            detail       = "$dlGB / $totGB GB ($pct%)"
+        }
+    }
+    elseif ($bytesToStage -gt 0 -and $bytesStaged -lt $bytesToStage) {
+        $pct = [math]::Min(99, [math]::Round(($bytesStaged / $bytesToStage) * 100, 1))
+        $stGB = [math]::Round($bytesStaged / 1GB, 2)
+        $totStGB = [math]::Round($bytesToStage / 1GB, 2)
+        return @{
+            running      = $true
+            stage        = "staging_ark"
+            stageLabel   = "Unpacking & verifying ARK Server files..."
+            percent      = $pct
+            downloadedGB = $stGB
+            totalGB      = $totStGB
+            detail       = "Verifying $stGB / $totStGB GB ($pct%)"
+        }
+    }
+    elseif ($ServerExeInstalled) {
+        return @{
+            running      = $true
+            stage        = "finalizing"
+            stageLabel   = "Validating files & setting up mod updater..."
+            percent      = 98
+            downloadedGB = $null
+            totalGB      = $null
+            detail       = "Almost done - finalizing SteamCMD setup..."
+        }
+    }
+
+    return @{
+        running      = $true
+        stage        = "preparing_ark"
+        stageLabel   = "SteamCMD active - preparing ARK Server download (~30 GB)..."
+        percent      = $null
+        downloadedGB = $null
+        totalGB      = $null
+        detail       = "Connecting to Steam & allocating disk space..."
+    }
+}
+
 function Get-OnboardingStatus {
-    param([switch]$FreshFirewall)
+    param(
+        [switch]$FreshFirewall,
+        [hashtable]$NetworkDiag = $null
+    )
     if ($FreshFirewall) { $script:CachedFwPorts = $null }
 
     $driveLetter = "C"
@@ -3836,7 +3937,67 @@ function Get-OnboardingStatus {
     $firewallSkipped = [bool]$st.firewallSkipped
     $prereqsMet = (($steamCmdInstalled -or $steamCmdSkipped) -and ($serverExeInstalled -or $serverInstallSkipped) -and ($fwOk -or $firewallSkipped))
     $dashboardAlert = (-not $diskOk -or -not $steamCmdInstalled -or -not $serverExeInstalled)
-    $networkAlert = (-not $fwOk)
+
+    # Mode-aware network alert (suppressed in VPN and LAN modes)
+    $configuredNetMode = "auto"
+    $effectiveNetMode = "public"
+    if ($null -ne $NetworkDiag) {
+        if ($NetworkDiag.config -and $NetworkDiag.config.networkMode) {
+            $configuredNetMode = ([string]$NetworkDiag.config.networkMode).ToLowerInvariant()
+        }
+        if ($NetworkDiag.resolved -and $NetworkDiag.resolved.effectiveMode) {
+            $effectiveNetMode = ([string]$NetworkDiag.resolved.effectiveMode).ToLowerInvariant()
+        }
+    }
+    elseif ($hasProfiles -and $script:CurrentProfileId) {
+        try {
+            $activeMetaOb = Read-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId
+            if ($activeMetaOb -and $activeMetaOb.networkMode) {
+                $configuredNetMode = ([string]$activeMetaOb.networkMode).ToLowerInvariant()
+            }
+            $effectiveNetMode = if ($configuredNetMode -in @("vpn", "lan", "public")) { $configuredNetMode } else { "public" }
+        }
+        catch { }
+    }
+
+    $needsPublicAccess = ($effectiveNetMode -eq "public")
+    $portForwardFailed = $false
+    $portForwardDetail = ""
+    if ($needsPublicAccess -and $null -ne $NetworkDiag -and $NetworkDiag.verification -and $NetworkDiag.verification.checks) {
+        foreach ($chk in @($NetworkDiag.verification.checks)) {
+            if ($chk.label -like "External Port Forward Test*" -and $chk.status -eq "err") {
+                $portForwardFailed = $true
+                $portForwardDetail = [string]$chk.detail
+                break
+            }
+        }
+    }
+
+    $networkAlert = $false
+    $networkAlertReason = "none"
+    $networkAlertDetail = ""
+    if ($needsPublicAccess) {
+        if (-not $fwOk) {
+            $networkAlert = $true
+            $networkAlertReason = "firewall_missing"
+            $networkAlertDetail = if ($fwUnknown) {
+                "Run as Administrator to verify/add Windows Firewall rules (UDP 7777-7778, 27015 & TCP 27020), or switch Player Connection Mode to VPN or LAN."
+            } else {
+                "Ports UDP 7777-7778, 27015 & TCP 27020 are not allowed yet. Add Firewall Rules below, or switch Player Connection Mode to VPN or LAN."
+            }
+        }
+        elseif ($portForwardFailed) {
+            $networkAlert = $true
+            $networkAlertReason = "port_forward_failed"
+            $networkAlertDetail = if ($portForwardDetail) {
+                $portForwardDetail
+            } else {
+                "External Steam Master check could not reach your Public IP. Forward the ARK ports in your router, or switch Player Connection Mode to VPN or LAN."
+            }
+        }
+    }
+
+    $installProgress = Get-ArkInstallProgress -RootDir $RootDir -SteamCmdInstalled $steamCmdInstalled -ServerExeInstalled $serverExeInstalled -InstallRunning $installRunning
     $needsWelcome = ($prereqsMet -and -not $hasProfiles)
 
     return @{
@@ -3849,12 +4010,18 @@ function Get-OnboardingStatus {
         serverInstallSkipped = $serverInstallSkipped
         thirdPartySteamCmdOk = $thirdPartySteamCmdOk
         installRunning       = $installRunning
+        installProgress      = $installProgress
         firewallOk           = $fwOk
         firewallUnknown      = $fwUnknown
         firewallSkipped      = $firewallSkipped
         prereqsMet           = $prereqsMet
         dashboardAlert       = $dashboardAlert
+        networkMode          = $configuredNetMode
+        effectiveNetworkMode = $effectiveNetMode
+        needsPublicAccess    = $needsPublicAccess
         networkAlert         = $networkAlert
+        networkAlertReason   = $networkAlertReason
+        networkAlertDetail   = $networkAlertDetail
         profileCount         = $profileCount
         hasProfiles          = $hasProfiles
         needsWelcome         = $needsWelcome
@@ -3965,6 +4132,7 @@ function Get-OnboardingStatus {
             $srvState = Get-ServerReadinessState -ProfileId $activeId -Proc $proc -QueryPort $qPortInt
 
             $netDiag = Get-NetworkDiagnostics -ProfileId $activeId
+            $onboard = Get-OnboardingStatus -NetworkDiag $netDiag
             $tsPeersOnline = 0
             if ($netDiag.tailscale -and $netDiag.tailscale.peers) {
                 $tsPeersOnline = @($netDiag.tailscale.peers | Where-Object { $_.online }).Count
@@ -5075,7 +5243,9 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
         # --- Network & Connection Diagnostics (Mode-Adaptive) ---
         if ($method -eq "GET" -and $path -eq "/api/network/diagnostics") {
             $forceFresh = ($req.QueryString["fresh"] -eq "1")
-            Send-Json -Response $res -Data (Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId -ForceFresh:$forceFresh)
+            $diag = Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId -ForceFresh:$forceFresh
+            $diag["onboarding"] = Get-OnboardingStatus -NetworkDiag $diag -FreshFirewall:$forceFresh
+            Send-Json -Response $res -Data $diag
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/network/config") {
@@ -5095,6 +5265,7 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
             [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta $updates)
             $cloudSync = Invoke-AutoCloudConfigSync
             $diag = Get-NetworkDiagnostics -ProfileId $script:CurrentProfileId
+            $diag["onboarding"] = Get-OnboardingStatus -NetworkDiag $diag
             $diag["message"] = "Saved network mode ($($diag.resolved.label))."
             $diag["cloudSync"] = $cloudSync
             Write-MgrLog -Category "config" -Level "info" -Action "Network Mode Updated" -Detail "Mode=$($diag.resolved.label)."

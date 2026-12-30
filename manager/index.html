@@ -85,6 +85,19 @@
         </div>
       </div>
 
+      <div id="dashInstallProgressBanner" class="card mb install-progress-card" style="display:none; padding:14px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:13.5px; color:#e0f2fe;" id="dashInstallTitle">Installing SteamCMD &amp; ARK Dedicated Server...</strong>
+            <span class="badge warn" id="dashInstallPctBadge"><span class="dot"></span>IN PROGRESS</span>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="openPrereqChecklistManually()">Setup Checklist</button>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:5px;" id="dashInstallStageText">SteamCMD active &mdash; preparing download...</div>
+        <div class="boot-track"><div class="boot-fill indeterminate" id="dashInstallBarFill" style="width:38%;"></div></div>
+        <div class="muted" style="font-size:11.5px;" id="dashInstallHint">You can configure Server Settings, Mods, Network, and Backups while the download finishes.</div>
+      </div>
+
       <div id="dashPrereqBanner" class="alert err" style="display:none; flex-wrap:wrap;">
         <div style="flex:1; min-width:220px;">
           <strong>Host Setup Incomplete:</strong> <span id="dashPrereqText">—</span>
@@ -779,11 +792,12 @@
 
       <div id="netFirewallBanner" class="alert err" style="display:none; flex-wrap:wrap;">
         <div style="flex:1; min-width:220px;">
-          <strong>Windows Firewall Rules Missing:</strong> <span id="netFirewallBannerText">Ports UDP 7777-7778, 27015 &amp; TCP 27020 are not allowed yet (ignore if using VPN/LAN only).</span>
+          <strong id="netFirewallBannerTitle">Public IP Mode &mdash; Windows Firewall Rules Missing:</strong>
+          <span id="netFirewallBannerText">Ports UDP 7777-7778, 27015 &amp; TCP 27020 are not allowed yet. Add Firewall Rules below, or switch Player Connection Mode to VPN or LAN.</span>
         </div>
         <div class="btn-row">
-          <button class="btn btn-green btn-sm" onclick="triggerPrereqFirewall()">Add Firewall Rules (Admin)</button>
-          <button class="btn btn-sm" onclick="pollOnboardingStatus(true)">Re-Check</button>
+          <button class="btn btn-green btn-sm" id="btnNetBannerAddFw" onclick="triggerPrereqFirewall()">Add Firewall Rules (Admin)</button>
+          <button class="btn btn-sm" id="btnNetBannerReCheck" onclick="recheckNetworkAlert()">Re-Verify</button>
         </div>
       </div>
 
@@ -812,7 +826,7 @@
           <div class="grid grid-2" style="gap:10px; margin-bottom:10px;">
             <div class="field" style="margin-bottom:0;">
               <label>Connection Mode</label>
-              <select id="netModeSelect" onchange="onNetModeUiChange()">
+              <select id="netModeSelect" onchange="onNetModeChanged()">
                 <option value="auto">Auto-Detect (Recommended)</option>
                 <option value="public">Public IP (Port Forwarded)</option>
                 <option value="vpn">VPN (Tailscale / ZeroTier / Radmin / Hamachi)</option>
@@ -821,7 +835,7 @@
             </div>
             <div class="field" id="netVpnProviderWrap" style="margin-bottom:0; display:none;">
               <label>VPN Provider</label>
-              <select id="netVpnProvider" onchange="onNetModeUiChange()">
+              <select id="netVpnProvider" onchange="onNetModeChanged()">
                 <option value="auto">Auto-Detect Active VPN</option>
                 <option value="tailscale">Tailscale</option>
                 <option value="zerotier">ZeroTier</option>
@@ -2255,6 +2269,7 @@ function hideTransferLoading() {
 let onboardingState = null;
 let prereqManualOpen = false;
 let prereqPollTimer = null;
+let prevInstallRunningState = false;
 
 const TOUR_STEPS = [
   { title: 'Server Settings & Rates', tab: 'settings', sstab: 'gus', text: 'Pick a Quick Preset in GameUserSettings.ini & Game.ini (or customize rates), check General & Profile to confirm passwords & map, then click Save All Changes.' },
@@ -2360,9 +2375,14 @@ function renderOnboardingGates(ob) {
     else { subSc.textContent = 'SteamCMD: Missing'; subSc.style.color = '#fca5a5'; }
   }
   const subSrv = document.getElementById('preSubArkServer');
+  const prog = ob.installProgress || null;
   if (subSrv) {
-    if (ob.serverExeInstalled) { subSrv.textContent = 'ARK Server: Ready'; subSrv.style.color = '#86efac'; }
-    else if (ob.installRunning) { subSrv.textContent = 'ARK Server: Installing...'; subSrv.style.color = '#fcd34d'; }
+    if (ob.serverExeInstalled && !ob.installRunning) { subSrv.textContent = 'ARK Server: Ready'; subSrv.style.color = '#86efac'; }
+    else if (ob.installRunning) {
+      const pTxt = (prog && prog.detail) ? prog.detail : 'Installing...';
+      subSrv.textContent = `ARK Server: ${pTxt}`;
+      subSrv.style.color = '#fcd34d';
+    }
     else if (ob.serverInstallSkipped) { subSrv.textContent = 'ARK Server: Skipped'; subSrv.style.color = '#fcd34d'; }
     else { subSrv.textContent = 'ARK Server: Not Found'; subSrv.style.color = '#fca5a5'; }
   }
@@ -2388,58 +2408,144 @@ function renderOnboardingGates(ob) {
   if (skipBtn) skipBtn.style.display = fwDone ? 'none' : 'inline-block';
 
   const skipAllBtn = document.getElementById('btnPreSkipAll');
-  if (skipAllBtn) skipAllBtn.style.display = ob.prereqsMet ? 'none' : 'inline-block';
+  if (skipAllBtn) {
+    skipAllBtn.style.display = ob.prereqsMet ? 'none' : 'inline-block';
+    if (ob.installRunning) {
+      skipAllBtn.textContent = 'Configure Server While Installing \u2192';
+      skipAllBtn.className = 'btn btn-primary btn-sm';
+    } else {
+      skipAllBtn.textContent = 'Skip Remaining & Configure Server First';
+      skipAllBtn.className = 'btn btn-sm';
+    }
+  }
   document.getElementById('btnPrereqContinue').disabled = !ob.prereqsMet;
   document.getElementById('btnPrereqCloseManual').style.display = prereqManualOpen ? 'inline-block' : 'none';
   document.getElementById('prereqFooterHint').textContent = ob.prereqsMet
     ? 'Ready! Skipped items show a pulsing red dot on their sidebar tab until resolved.'
-    : (ob.installRunning ? 'Installer is running — waiting for ARK server files...' : 'Auto-checking every 3 seconds — or skip items to configure your server first.');
+    : (ob.installRunning
+        ? 'Installing in the background \u2014 click "Configure Server While Installing" to set up your server right now!'
+        : 'Auto-checking every 3 seconds \u2014 or skip items to configure your server first.');
 
-  // Pulsing red dots & tab alert banners
+  // Toast once when background install finishes
+  if (prevInstallRunningState && !ob.installRunning && ob.serverExeInstalled) {
+    toast('ARK Dedicated Server installed and ready!', 'ok');
+    if (typeof refreshStatus === 'function') setTimeout(() => refreshStatus(), 300);
+  }
+  prevInstallRunningState = !!ob.installRunning;
+
+  // Dashboard live install progress banner vs red incomplete banner
   const dashAlert = !!(ob.dashboardAlert !== undefined ? ob.dashboardAlert : (!ob.diskOk || !ob.steamCmdInstalled || !ob.serverExeInstalled));
-  const netAlert = !!(ob.networkAlert !== undefined ? ob.networkAlert : !ob.firewallOk);
+  const netAlert = !!(ob.networkAlert !== undefined ? ob.networkAlert : false);
   const dashDot = document.getElementById('navDashAlertDot');
   const netDot = document.getElementById('navNetworkAlertDot');
-  if (dashDot) dashDot.classList.toggle('visible', dashAlert);
-  if (netDot) netDot.classList.toggle('visible', netAlert);
+  if (dashDot) {
+    dashDot.classList.toggle('visible', dashAlert && !ob.installRunning);
+    dashDot.title = ob.installRunning ? 'Installing ARK Dedicated Server...' : 'Host setup incomplete';
+  }
+  if (netDot) {
+    netDot.classList.toggle('visible', netAlert);
+    netDot.title = ob.networkAlertReason === 'port_forward_failed'
+      ? 'External port forwarding not reachable in Public IP mode'
+      : 'Windows Firewall rules missing for Public IP mode';
+  }
 
+  const instBanner = document.getElementById('dashInstallProgressBanner');
   const dashBanner = document.getElementById('dashPrereqBanner');
-  if (dashBanner) {
-    if (dashAlert) {
-      const missing = [];
-      if (!ob.diskOk) missing.push(`Low disk space on ${ob.driveLetter || 'C'}: (${ob.diskFreeGB} GB free, free up to 45 GB+ recommended)`);
-      if (!ob.steamCmdInstalled) missing.push('SteamCMD not installed');
-      if (!ob.serverExeInstalled) missing.push('ARK Dedicated Server files missing');
-      document.getElementById('dashPrereqText').textContent = missing.join(' • ');
-      const dashInstBtn = document.getElementById('btnDashInstallServer');
-      if (dashInstBtn) {
-        dashInstBtn.style.display = (!ob.steamCmdInstalled || !ob.serverExeInstalled) ? 'inline-block' : 'none';
-        dashInstBtn.textContent = ob.steamCmdInstalled ? 'Install ARK Server' : 'Install SteamCMD & ARK Server';
+  if (ob.installRunning && instBanner) {
+    instBanner.style.display = 'block';
+    if (dashBanner) dashBanner.style.display = 'none';
+
+    const pct = (prog && prog.percent !== null && prog.percent !== undefined && !Number.isNaN(Number(prog.percent))) ? Number(prog.percent) : null;
+    const pctBadge = document.getElementById('dashInstallPctBadge');
+    const barFill = document.getElementById('dashInstallBarFill');
+    const stageEl = document.getElementById('dashInstallStageText');
+    const hintEl = document.getElementById('dashInstallHint');
+
+    if (pctBadge) {
+      pctBadge.className = 'badge warn';
+      pctBadge.innerHTML = `<span class="dot"></span>${pct !== null ? (pct + '%') : 'IN PROGRESS'}`;
+    }
+    if (barFill) {
+      if (pct !== null) {
+        barFill.classList.remove('indeterminate');
+        barFill.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+      } else {
+        barFill.classList.add('indeterminate');
+        barFill.style.width = '38%';
       }
-      dashBanner.style.display = 'flex';
-    } else {
-      dashBanner.style.display = 'none';
+    }
+    if (stageEl) {
+      const scState = ob.steamCmdInstalled ? 'SteamCMD: Installed' : 'SteamCMD: Downloading...';
+      const label = (prog && prog.stageLabel) ? prog.stageLabel : 'Installing ARK Dedicated Server...';
+      const det = (prog && prog.detail) ? ` \u2022 ${prog.detail}` : '';
+      stageEl.textContent = `${scState} \u2022 ${label}${det}`;
+    }
+    if (hintEl) {
+      hintEl.textContent = !ob.diskOk
+        ? `Low disk space warning: ${ob.diskFreeGB} GB free on ${ob.driveLetter || 'C'}: (45 GB+ recommended). You can still configure Server Settings, Mods, Network, and Backups while downloading.`
+        : 'You can configure Server Settings, Mods, Network, and Backups while the download finishes.';
+    }
+  } else {
+    if (instBanner) instBanner.style.display = 'none';
+    if (dashBanner) {
+      if (dashAlert) {
+        const missing = [];
+        if (!ob.diskOk) missing.push(`Low disk space on ${ob.driveLetter || 'C'}: (${ob.diskFreeGB} GB free, free up to 45 GB+ recommended)`);
+        if (!ob.steamCmdInstalled) missing.push('SteamCMD not installed');
+        if (!ob.serverExeInstalled) missing.push('ARK Dedicated Server files missing');
+        document.getElementById('dashPrereqText').textContent = missing.join(' \u2022 ');
+        const dashInstBtn = document.getElementById('btnDashInstallServer');
+        if (dashInstBtn) {
+          dashInstBtn.style.display = (!ob.steamCmdInstalled || !ob.serverExeInstalled) ? 'inline-block' : 'none';
+          dashInstBtn.textContent = ob.steamCmdInstalled ? 'Install ARK Server' : 'Install SteamCMD & ARK Server';
+        }
+        dashBanner.style.display = 'flex';
+      } else {
+        dashBanner.style.display = 'none';
+      }
     }
   }
+
+  // Mode-aware Network banner (hidden in VPN / LAN modes)
   const netBanner = document.getElementById('netFirewallBanner');
   if (netBanner) {
     netBanner.style.display = netAlert ? 'flex' : 'none';
-    const nt = document.getElementById('netFirewallBannerText');
-    if (nt && ob.firewallUnknown) nt.textContent = 'Run as Administrator to verify/add Windows Firewall rules (UDP 7777-7778, 27015 & TCP 27020). Ignore if using VPN/LAN only.';
+    const ntTitle = document.getElementById('netFirewallBannerTitle');
+    const ntText = document.getElementById('netFirewallBannerText');
+    const fwBtn = document.getElementById('btnNetBannerAddFw');
+    if (netAlert) {
+      if (ob.networkAlertReason === 'port_forward_failed') {
+        if (ntTitle) ntTitle.textContent = 'Public IP Mode \u2014 Port Forwarding Not Reachable:';
+        if (ntText) ntText.textContent = ob.networkAlertDetail || 'External Steam Master check could not reach your Public IP. Forward ARK ports in your router, or switch Player Connection Mode to VPN or LAN.';
+        if (fwBtn) fwBtn.style.display = 'none';
+      } else {
+        if (ntTitle) ntTitle.textContent = 'Public IP Mode \u2014 Windows Firewall Rules Missing:';
+        if (ntText) ntText.textContent = ob.networkAlertDetail || 'Ports UDP 7777-7778, 27015 & TCP 27020 are not allowed yet. Add Firewall Rules below, or switch Player Connection Mode to VPN or LAN.';
+        if (fwBtn) fwBtn.style.display = 'inline-block';
+      }
+    }
   }
 
   const startBtnEl = document.getElementById('btnStart');
   if (startBtnEl) {
-    startBtnEl.title = ob.serverExeInstalled ? '' : 'Install ARK Dedicated Server files first (Setup Checklist)';
+    if (ob.installRunning) {
+      startBtnEl.disabled = true;
+      startBtnEl.textContent = 'Installing...';
+      startBtnEl.title = 'ARK Dedicated Server is currently installing in the background.';
+    } else {
+      startBtnEl.textContent = 'Start Server';
+      startBtnEl.title = ob.serverExeInstalled ? '' : 'Install ARK Dedicated Server files first (Setup Checklist)';
+    }
   }
 
   const shouldShowPre = (!ob.prereqsMet) || prereqManualOpen;
   preGate.classList.toggle('open', shouldShowPre);
   welGate.classList.toggle('open', !shouldShowPre && ob.prereqsMet && !ob.hasProfiles);
 
-  if (shouldShowPre && !prereqPollTimer) {
+  const shouldPollPrereq = shouldShowPre || !!ob.installRunning;
+  if (shouldPollPrereq && !prereqPollTimer) {
     prereqPollTimer = setInterval(() => pollOnboardingStatus(false), 3000);
-  } else if (!shouldShowPre && prereqPollTimer) {
+  } else if (!shouldPollPrereq && prereqPollTimer) {
     clearInterval(prereqPollTimer);
     prereqPollTimer = null;
   }
@@ -4199,6 +4305,7 @@ function onNetModeUiChange() {
 
 function renderNetworkDiagnostics(data) {
   netDiagCache = data;
+  if (data.onboarding) renderOnboardingGates(data.onboarding);
   const cfg = data.config || {}, r = data.resolved || {}, v = data.verification || {}, det = data.detected || {};
   document.getElementById('netModeSelect').value = cfg.networkMode || 'auto';
   document.getElementById('netVpnProvider').value = cfg.vpnProvider || 'auto';
@@ -4280,7 +4387,14 @@ async function loadNetwork() {
   const { data } = await api('/api/network/diagnostics?fresh=1');
   if (data.ok) renderNetworkDiagnostics(data);
 }
-async function saveNetworkConfig() {
+async function recheckNetworkAlert() {
+  await Promise.all([pollOnboardingStatus(true), loadNetwork()]);
+}
+function onNetModeChanged() {
+  onNetModeUiChange();
+  saveNetworkConfig(true);
+}
+async function saveNetworkConfig(silentToast = false) {
   const payload = {
     networkMode: document.getElementById('netModeSelect').value,
     vpnProvider: document.getElementById('netVpnProvider').value,
@@ -4289,7 +4403,9 @@ async function saveNetworkConfig() {
   const { data } = await api('/api/network/config', 'POST', payload);
   if (data.ok) {
     renderNetworkDiagnostics(data);
-    toast(data.message, 'ok');
+    if (!silentToast) toast(data.message, 'ok');
+    else if (data.onboarding && !data.onboarding.networkAlert) toast(`Switched to ${data.resolved.label} \u2014 public port/firewall alert cleared.`, 'ok');
+    else if (data.onboarding && data.onboarding.networkAlert) toast(`Switched to ${data.resolved.label} \u2014 action needed for public access.`, 'warn');
     refreshStatus();
   } else toast(data.error || 'Failed to save network mode.', 'err');
 }
