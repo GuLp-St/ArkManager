@@ -93,7 +93,6 @@
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-sm btn-green" id="btnDashAutoStartWhenReady" onclick="toggleAutoStartWhenReady()" style="display:none;">Auto-Start When Ready</button>
-            <button type="button" class="btn btn-sm" onclick="openPrereqChecklistManually()">Setup Checklist</button>
           </div>
         </div>
         <div class="muted" style="font-size:12px; margin-top:5px;" id="dashInstallStageText">SteamCMD active &mdash; preparing download...</div>
@@ -106,8 +105,8 @@
           <strong>Host Setup Incomplete:</strong> <span id="dashPrereqText">—</span>
         </div>
         <div class="btn-row">
-          <button class="btn btn-primary btn-sm" id="btnDashInstallServer" onclick="triggerPrereqInstall()">Install ARK Server</button>
-          <button class="btn btn-sm" onclick="openPrereqChecklistManually()">Setup Checklist</button>
+          <button type="button" class="btn btn-sm btn-green" id="btnDashPrereqAutoStart" onclick="toggleAutoStartWhenReady()" style="display:none;">Auto-Start When Ready</button>
+          <button class="btn btn-primary btn-sm" id="btnDashInstallServer" onclick="triggerPrereqInstall()">Install SteamCMD &amp; ARK Server</button>
         </div>
       </div>
 
@@ -290,7 +289,10 @@
           <button class="btn" id="btnUpdate">Update Server</button>
           <button class="btn" id="btnDashBackup">Backup Now</button>
         </div>
-        <div class="btn-row">
+        <div class="btn-row" style="gap:16px; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;" title="Checks for ARK Server, Workshop Mod, and ArkManager GitHub updates before booting the server">
+            <input type="checkbox" id="startCheckUpdates" checked> Update before Start (ARK, Mods &amp; Manager)
+          </label>
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
             <input type="checkbox" id="restartBackupFirst" checked> Backup before Restart
           </label>
@@ -800,6 +802,7 @@
         </div>
         <div class="btn-row">
           <button class="btn btn-green btn-sm" id="btnNetBannerAddFw" onclick="triggerPrereqFirewall()">Add Firewall Rules (Admin)</button>
+          <button class="btn btn-primary btn-sm" id="btnNetBannerUpnp" style="display:none;" onclick="triggerUpnpForward()">Auto Port-Forward (UPnP)</button>
           <button class="btn btn-sm" id="btnNetBannerReCheck" onclick="recheckNetworkAlert()">Re-Verify</button>
         </div>
       </div>
@@ -1826,81 +1829,22 @@
   </div>
 
   <!-- STAGE 1: PREREQUISITES ONBOARDING GATE -->
-  <div class="onboard-gate" id="onboardingPrereqGate">
-    <div class="onboard-card">
-      <div class="onboard-header">
-        <img src="/icon.png" alt="ARK Server Manager">
-        <div>
-          <h2>First-Time Setup Checklist</h2>
-          <p>Checking your PC for required ARK server files. Each item ticks green automatically once complete.</p>
-        </div>
-      </div>
-
-      <div id="prereqChecklistBox">
-        <div class="onboard-step-row" id="preRowDisk">
-          <div>
-            <div class="onboard-step-title">1. Free Disk Space (<span id="preDiskDrive">C</span>:) <span class="muted" style="font-weight:400;">(Advisory)</span></div>
-            <div class="onboard-step-desc" id="preDiskDesc">Checking available space (45 GB+ recommended for ARK + mods/saves). Low space won't block setup.</div>
-          </div>
-          <span class="badge warn" id="preDiskBadge"><span class="dot"></span>Checking</span>
-        </div>
-        <div class="onboard-step-row" id="preRowServer">
-          <div style="flex:1; min-width:240px;">
-            <div class="onboard-step-title">2. SteamCMD &amp; ARK Dedicated Server (App 376030)</div>
-            <div class="onboard-step-desc" id="preServerDesc">Downloads SteamCMD (<code>steamcmd\steamcmd.exe</code>) and installs <code>ShooterGameServer.exe</code> (~30 GB) with auto-managed mod support.</div>
-            <div id="preServerSubStatus" style="margin-top:6px; font-size:11.5px; font-weight:600; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span id="preSubSteamCmd" class="muted">SteamCMD: Checking...</span>
-              <span class="muted">&bull;</span>
-              <span id="preSubArkServer" class="muted">ARK Server: Checking...</span>
-            </div>
-          </div>
-          <div class="btn-row">
-            <span class="badge warn" id="preServerBadge"><span class="dot"></span>Checking</span>
-            <button class="btn btn-primary btn-sm" id="btnPreInstallServer" onclick="triggerPrereqInstall()">Install SteamCMD &amp; ARK Server</button>
-            <button type="button" class="btn btn-sm btn-green" id="btnPreAutoStartWhenReady" style="display:none;" onclick="toggleAutoStartWhenReady()">Auto-Start When Ready</button>
-            <button class="btn btn-sm" id="btnPreSkipServer" onclick="skipServerBundle()">Skip for now</button>
-          </div>
-        </div>
-        <div class="onboard-step-row" id="preRowFirewall">
-          <div>
-            <div class="onboard-step-title">3. Windows Firewall Rules <span class="muted" style="font-weight:400;">(Recommended)</span></div>
-            <div class="onboard-step-desc" id="preFirewallDesc">Opens UDP 7777-7778, 27015 &amp; TCP 27020 for player connections (skip if using VPN/LAN only).</div>
-          </div>
-          <div class="btn-row">
-            <span class="badge warn" id="preFirewallBadge"><span class="dot"></span>Checking</span>
-            <button class="btn btn-sm btn-green" id="btnPreFirewall" onclick="triggerPrereqFirewall()">Add Firewall Rules (Admin)</button>
-            <button class="btn btn-sm" id="btnPreSkipFirewall" onclick="skipPrereqItem('firewallSkipped')">Skip for now</button>
-          </div>
-        </div>
-      </div>
-
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:18px; border-top:1px solid var(--border); padding-top:14px;">
-        <span class="muted" style="font-size:12px;" id="prereqFooterHint">Auto-checking every 3 seconds...</span>
-        <div class="btn-row">
-          <button class="btn btn-sm" onclick="pollOnboardingStatus(true)">Re-Check Now</button>
-          <button class="btn btn-sm" id="btnPreSkipAll" onclick="skipAllPrereqs()">Skip Remaining &amp; Configure Server First</button>
-          <button class="btn btn-sm" id="btnPrereqCloseManual" style="display:none;" onclick="closePrereqGateManual()">Close</button>
-          <button class="btn btn-primary" id="btnPrereqContinue" disabled onclick="continueFromPrereqGate()">Continue &rarr;</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- STAGE 2: WELCOME / CREATE YOUR FIRST SERVER GATE -->
+  <!-- FIRST-LAUNCH WELCOME GATE -->
   <div class="onboard-gate" id="onboardingWelcomeGate">
     <div class="onboard-card">
       <div class="onboard-header">
         <img src="/icon.png" alt="ARK Server Manager">
         <div>
-          <h2>Welcome &mdash; Set Up Your First Server</h2>
-          <p>Prerequisites are ready! Start fresh, pull from your cloud storage, or import a local backup <code>.zip</code>.</p>
+          <h2>Welcome &mdash; Set Up Your Server</h2>
+          <p>Start fresh with automatic setup, or import an existing server from Cloud Storage or a local <code>.zip</code>.</p>
         </div>
       </div>
 
+      <div id="welPrereqStatusStrip" class="alert warn" style="display:none; margin-bottom:14px; font-size:12px;"></div>
+
       <div class="ss-subtabs" role="tablist">
         <button class="active" data-wtab="scratch" onclick="switchWelcomeTab('scratch')"><span>Create From Scratch</span></button>
-        <button data-wtab="cloud" onclick="switchWelcomeTab('cloud')"><span>Import from Cloud</span></button>
-        <button data-wtab="local" onclick="switchWelcomeTab('local')"><span>Import Local .zip</span></button>
+        <button data-wtab="import" onclick="switchWelcomeTab('import')"><span>Import Existing Server</span></button>
       </div>
 
       <!-- WELCOME TAB 1: SCRATCH -->
@@ -1918,52 +1862,76 @@
             <label>Admin Password (for RCON &amp; in-game admin commands)</label>
             <div class="pw-wrap"><input id="welAdminPw" type="password" placeholder="Choose a strong admin password"><button class="btn btn-sm" type="button" onclick="togglePw('welAdminPw')">Show</button></div>
           </div>
-        </div>
-        <label class="toggle-item mb"><span>Walk me through setup step-by-step (Optional Tutorial)</span><input type="checkbox" id="welStartTour" checked></label>
-        <div style="display:flex; justify-content:flex-end;">
-          <button class="btn btn-green" onclick="submitWelcomeScratch()">Create My First Server &rarr;</button>
-        </div>
-      </div>
-
-      <!-- WELCOME TAB 2: CLOUD -->
-      <div class="w-panel ss-panel" id="wpanel-cloud">
-        <div class="field">
-          <label>1-Line Cloud Connection Link (saved automatically into Backups tab)</label>
-          <div class="pw-wrap">
-            <input id="welCloudLink" type="password" class="mono" placeholder="s3://KEY:SECRET@ENDPOINT/BUCKET?region=auto or webdavs://USER:PASS@HOST/PATH">
-            <button class="btn btn-sm" type="button" onclick="togglePw('welCloudLink')">Show</button>
-            <button class="btn btn-primary btn-sm" type="button" onclick="connectAndLoadCloudDropdown('wel')">Connect &amp; Load</button>
-          </div>
-        </div>
-        <div class="grid grid-2">
-          <div class="field"><label>Cloud Server Profile</label>
-            <select id="welCloudProfileSelect" onchange="loadCloudSnapshotsForSelect('welCloudProfileSelect','welCloudBackupSelect')">
-              <option value="">Connect above to load cloud profiles...</option>
+          <div class="field" style="grid-column: span 2;">
+            <label>Player Connection Mode</label>
+            <select id="welNetworkMode">
+              <option value="public">Public IP (Direct Internet) &mdash; Adds Firewall rules &amp; attempts UPnP auto port-forward</option>
+              <option value="vpn">VPN (Tailscale / Radmin / ZeroTier / Hamachi) &mdash; Adds Firewall rules, skips router port-forward</option>
+              <option value="lan">Local LAN Only &mdash; Adds Firewall rules, skips router port-forward</option>
             </select>
-          </div>
-          <div class="field"><label>Backup Snapshot</label>
-            <select id="welCloudBackupSelect"><option value="__latest__">Latest Cloud Backup</option></select>
+            <div class="muted" style="font-size:11px; margin-top:4px;">Windows Firewall ports are opened automatically in all modes (including Tailscale UDP 41641). Only Public IP mode tries router UPnP port forwarding.</div>
           </div>
         </div>
-        <label class="toggle-item mb"><span>Auto-reassign ports if conflicting with another local server</span><input type="checkbox" id="welCloudAutoPorts" checked></label>
-        <div style="display:flex; justify-content:flex-end;">
-          <button class="btn btn-primary" onclick="submitWelcomeCloudImport()">Import &amp; Load Server &rarr;</button>
+        <div class="btn-row" style="justify-content:flex-end; margin-top:10px; gap:10px;">
+          <button type="button" class="btn" onclick="submitWelcomeScratch('setup')">Go to Setup (Guided Tutorial)</button>
+          <button type="button" class="btn btn-green" id="btnWelScratchAutoStart" onclick="submitWelcomeScratch('autostart')">Install &amp; Auto-Start Server &rarr;</button>
         </div>
       </div>
 
-      <!-- WELCOME TAB 3: LOCAL ZIP -->
-      <div class="w-panel ss-panel" id="wpanel-local">
-        <div class="field">
-          <label>Select Exported Profile or Backup <code>.zip</code></label>
-          <input type="file" id="welLocalZipFile" accept=".zip" style="padding:10px; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text);">
+      <!-- WELCOME TAB 2: IMPORT (CLOUD OR LOCAL) -->
+      <div class="w-panel ss-panel" id="wpanel-import">
+        <div class="btn-row mb" style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:4px; width:fit-content;">
+          <button type="button" class="btn btn-sm btn-primary" data-wimp="cloud" onclick="switchWelcomeImportSource('cloud')">From Cloud Storage</button>
+          <button type="button" class="btn btn-sm" data-wimp="local" onclick="switchWelcomeImportSource('local')">From Local .zip</button>
         </div>
-        <div class="field">
-          <label>Profile ID Override (optional — leave blank to use ID inside ZIP)</label>
-          <input id="welLocalTargetPid" class="mono" placeholder="Auto-detect from ZIP">
+
+        <div id="wimp-cloud">
+          <div class="field">
+            <label>1-Line Cloud Connection Link (saved automatically into Backups tab)</label>
+            <div class="pw-wrap">
+              <input id="welCloudLink" type="password" class="mono" placeholder="s3://KEY:SECRET@ENDPOINT/BUCKET?region=auto or webdavs://USER:PASS@HOST/PATH">
+              <button class="btn btn-sm" type="button" onclick="togglePw('welCloudLink')">Show</button>
+              <button class="btn btn-primary btn-sm" type="button" onclick="connectAndLoadCloudDropdown('wel')">Connect &amp; Load</button>
+            </div>
+          </div>
+          <div class="grid grid-2">
+            <div class="field"><label>Cloud Server Profile</label>
+              <select id="welCloudProfileSelect" onchange="loadCloudSnapshotsForSelect('welCloudProfileSelect','welCloudBackupSelect')">
+                <option value="">Connect above to load cloud profiles...</option>
+              </select>
+            </div>
+            <div class="field"><label>Backup Snapshot</label>
+              <select id="welCloudBackupSelect"><option value="__latest__">Latest Cloud Backup</option></select>
+            </div>
+          </div>
+          <label class="toggle-item mb"><span>Auto-reassign ports if conflicting with another local server</span><input type="checkbox" id="welCloudAutoPorts" checked></label>
         </div>
-        <label class="toggle-item mb"><span>Auto-reassign ports if conflicting with another local server</span><input type="checkbox" id="welLocalAutoPorts" checked></label>
-        <div style="display:flex; justify-content:flex-end;">
-          <button class="btn btn-green" onclick="submitWelcomeLocalImport()">Import &amp; Load Server &rarr;</button>
+
+        <div id="wimp-local" style="display:none;">
+          <div class="field">
+            <label>Select Exported Profile or Backup <code>.zip</code></label>
+            <input type="file" id="welLocalZipFile" accept=".zip" style="padding:10px; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text);">
+          </div>
+          <div class="field">
+            <label>Profile ID Override (optional — leave blank to use ID inside ZIP)</label>
+            <input id="welLocalTargetPid" class="mono" placeholder="Auto-detect from ZIP">
+          </div>
+          <label class="toggle-item mb"><span>Auto-reassign ports if conflicting with another local server</span><input type="checkbox" id="welLocalAutoPorts" checked></label>
+        </div>
+
+        <div class="field" style="margin-top:8px;">
+          <label>Player Connection Mode (for Auto-Start)</label>
+          <select id="welImportNetworkMode">
+            <option value="">Keep Imported Setting (default)</option>
+            <option value="public">Override: Public IP (Firewall + UPnP port-forward)</option>
+            <option value="vpn">Override: VPN (Tailscale / Radmin / ZeroTier / Hamachi)</option>
+            <option value="lan">Override: Local LAN Only</option>
+          </select>
+        </div>
+
+        <div class="btn-row" style="justify-content:flex-end; margin-top:10px; gap:10px;">
+          <button type="button" class="btn" onclick="submitWelcomeImport('setup')">Import &amp; Go to Setup</button>
+          <button type="button" class="btn btn-green" id="btnWelImportAutoStart" onclick="submitWelcomeImport('autostart')">Import &amp; Auto-Start Server &rarr;</button>
         </div>
       </div>
     </div>
@@ -2276,7 +2244,7 @@ function hideTransferLoading() {
 
 // --- 3-STAGE ONBOARDING GATE & OPTIONAL GUIDED TOUR ---
 let onboardingState = null;
-let prereqManualOpen = false;
+let welcomeImportSource = 'cloud';
 let prereqPollTimer = null;
 let prevInstallRunningState = false;
 
@@ -2291,7 +2259,7 @@ const TOUR_STEPS = [
 function applyTourUi(st) {
   const bar = document.getElementById('guidedTourBar');
   if (!bar) return;
-  if (!st || !st.tourActive || !st.hasProfiles || !st.prereqsMet) {
+  if (!st || !st.tourActive || !st.hasProfiles) {
     bar.classList.remove('open');
     return;
   }
@@ -2348,92 +2316,39 @@ async function dismissTour(completed) {
 
 function renderOnboardingGates(ob) {
   onboardingState = ob;
-  const preGate = document.getElementById('onboardingPrereqGate');
   const welGate = document.getElementById('onboardingWelcomeGate');
-  if (!preGate || !welGate || !ob) return;
+  if (!welGate || !ob) return;
 
-  const setBadge = (id, cls, text) => {
-    const el = document.getElementById(id);
-    if (el) { el.className = 'badge ' + cls; el.innerHTML = `<span class="dot"></span>${escHtml(text)}`; }
-  };
-
-  // Disk row (red warning when low, never blocks setup)
-  document.getElementById('preDiskDrive').textContent = ob.driveLetter || 'C';
-  document.getElementById('preDiskDesc').textContent = ob.diskOk
-    ? `${ob.diskFreeGB} GB free on ${ob.driveLetter || 'C'}: (45 GB+ recommended for ARK + mods/saves).`
-    : `Only ${ob.diskFreeGB} GB free on ${ob.driveLetter || 'C'}: (45 GB+ recommended). Advisory only — won't block setup.`;
-  document.getElementById('preRowDisk').className = 'onboard-step-row ' + (ob.diskOk ? 'ok' : '');
-  setBadge('preDiskBadge', ob.diskOk ? 'online' : 'offline', ob.diskOk ? `${ob.diskFreeGB} GB FREE` : `LOW (${ob.diskFreeGB} GB)`);
-
-  // Unified SteamCMD & ARK Server row
-  const bothReady = !!(ob.steamCmdInstalled && ob.serverExeInstalled);
-  const bothDone = !!((ob.steamCmdInstalled || ob.steamCmdSkipped) && (ob.serverExeInstalled || ob.serverInstallSkipped));
-  const isSkipped = !bothReady && bothDone;
-  document.getElementById('preRowServer').className = 'onboard-step-row ' + (bothReady ? 'ok' : (isSkipped ? 'warn' : ''));
-  if (bothReady) setBadge('preServerBadge', 'online', 'READY');
-  else if (ob.installRunning) setBadge('preServerBadge', 'warn', 'INSTALLING...');
-  else if (isSkipped) setBadge('preServerBadge', 'warn', 'SKIPPED');
-  else if (ob.steamCmdInstalled && !ob.serverExeInstalled) setBadge('preServerBadge', 'offline', 'SERVER MISSING');
-  else setBadge('preServerBadge', 'offline', 'NOT INSTALLED');
-
-  const subSc = document.getElementById('preSubSteamCmd');
-  if (subSc) {
-    if (ob.steamCmdInstalled) { subSc.textContent = 'SteamCMD: Installed'; subSc.style.color = '#86efac'; }
-    else if (ob.installRunning) { subSc.textContent = 'SteamCMD: Installing...'; subSc.style.color = '#fcd34d'; }
-    else if (ob.steamCmdSkipped) { subSc.textContent = 'SteamCMD: Skipped'; subSc.style.color = '#fcd34d'; }
-    else { subSc.textContent = 'SteamCMD: Missing'; subSc.style.color = '#fca5a5'; }
-  }
-  const subSrv = document.getElementById('preSubArkServer');
   const prog = ob.installProgress || null;
-  if (subSrv) {
-    if (ob.serverExeInstalled && !ob.installRunning) { subSrv.textContent = 'ARK Server: Ready'; subSrv.style.color = '#86efac'; }
-    else if (ob.installRunning) {
-      const pTxt = (prog && prog.detail) ? prog.detail : 'Installing...';
-      subSrv.textContent = `ARK Server: ${pTxt}`;
-      subSrv.style.color = '#fcd34d';
-    }
-    else if (ob.serverInstallSkipped) { subSrv.textContent = 'ARK Server: Skipped'; subSrv.style.color = '#fcd34d'; }
-    else { subSrv.textContent = 'ARK Server: Not Found'; subSrv.style.color = '#fca5a5'; }
-  }
+  const bothReady = !!(ob.steamCmdInstalled && ob.serverExeInstalled);
 
-  const instBtn = document.getElementById('btnPreInstallServer');
-  if (instBtn) {
-    instBtn.disabled = !!ob.installRunning;
-    instBtn.textContent = bothReady
-      ? 'Verify / Update'
-      : (ob.installRunning ? 'Installing...' : (ob.steamCmdInstalled ? 'Install ARK Server' : 'Install SteamCMD & ARK Server'));
-  }
-  const skipSrvBtn = document.getElementById('btnPreSkipServer');
-  if (skipSrvBtn) skipSrvBtn.style.display = bothDone ? 'none' : 'inline-block';
-
-  // Firewall row
-  const fwDone = !!(ob.firewallOk || ob.firewallSkipped);
-  document.getElementById('preRowFirewall').className = 'onboard-step-row ' + (ob.firewallOk ? 'ok' : (ob.firewallSkipped ? 'warn' : 'warn'));
-  if (ob.firewallOk) setBadge('preFirewallBadge', 'online', 'ALLOWED');
-  else if (ob.firewallSkipped) setBadge('preFirewallBadge', 'warn', 'SKIPPED');
-  else if (ob.firewallUnknown) setBadge('preFirewallBadge', 'warn', 'CHECK ADMIN');
-  else setBadge('preFirewallBadge', 'warn', 'NOT ADDED');
-  const skipBtn = document.getElementById('btnPreSkipFirewall');
-  if (skipBtn) skipBtn.style.display = fwDone ? 'none' : 'inline-block';
-
-  const skipAllBtn = document.getElementById('btnPreSkipAll');
-  if (skipAllBtn) {
-    skipAllBtn.style.display = ob.prereqsMet ? 'none' : 'inline-block';
+  // Non-blocking prerequisite status strip inside Welcome gate
+  const welStrip = document.getElementById('welPrereqStatusStrip');
+  if (welStrip) {
+    const msgs = [];
+    if (!ob.diskOk) msgs.push(`Low disk space on ${ob.driveLetter || 'C'}: (${ob.diskFreeGB} GB free, 45 GB+ recommended)`);
     if (ob.installRunning) {
-      skipAllBtn.textContent = 'Configure Server While Installing \u2192';
-      skipAllBtn.className = 'btn btn-primary btn-sm';
+      const pTxt = (prog && prog.detail) ? ` (${prog.detail})` : '';
+      msgs.push(`SteamCMD/ARK install is currently running in the background${pTxt}.`);
+    } else if (!bothReady) {
+      msgs.push('ARK Dedicated Server (~30 GB) is not installed yet — clicking Auto-Start installs it automatically (plus any mods) and boots your server.');
+    }
+    if (msgs.length > 0) {
+      welStrip.style.display = 'block';
+      welStrip.className = 'alert ' + (!ob.diskOk ? 'err' : 'warn');
+      welStrip.textContent = msgs.join(' • ');
     } else {
-      skipAllBtn.textContent = 'Skip Remaining & Configure Server First';
-      skipAllBtn.className = 'btn btn-sm';
+      welStrip.style.display = 'none';
     }
   }
-  document.getElementById('btnPrereqContinue').disabled = !ob.prereqsMet;
-  document.getElementById('btnPrereqCloseManual').style.display = prereqManualOpen ? 'inline-block' : 'none';
-  document.getElementById('prereqFooterHint').textContent = ob.prereqsMet
-    ? 'Ready! Skipped items show a pulsing red dot on their sidebar tab until resolved.'
-    : (ob.installRunning
-        ? 'Installing in the background \u2014 click "Configure Server While Installing" to set up your server right now!'
-        : 'Auto-checking every 3 seconds \u2014 or skip items to configure your server first.');
+  const btnWelScr = document.getElementById('btnWelScratchAutoStart');
+  if (btnWelScr) {
+    btnWelScr.textContent = bothReady ? 'Quick Start Server \u2192' : 'Install & Auto-Start Server \u2192';
+  }
+  const btnWelImp = document.getElementById('btnWelImportAutoStart');
+  if (btnWelImp) {
+    btnWelImp.textContent = bothReady ? 'Import & Auto-Start Server \u2192' : 'Import, Install & Auto-Start \u2192';
+  }
 
   // Surface one-shot auto-start outcome notice from backend watchdog
   if (ob.autoStartNotice && ob.autoStartNotice.at) {
@@ -2475,9 +2390,11 @@ function renderOnboardingGates(ob) {
 
   const instBanner = document.getElementById('dashInstallProgressBanner');
   const dashBanner = document.getElementById('dashPrereqBanner');
+  const dashPreAutoBtn = document.getElementById('btnDashPrereqAutoStart');
   if (ob.installRunning && instBanner) {
     instBanner.style.display = 'block';
     if (dashBanner) dashBanner.style.display = 'none';
+    if (dashPreAutoBtn) dashPreAutoBtn.style.display = 'none';
 
     const titleEl = document.getElementById('dashInstallTitle');
     if (titleEl) {
@@ -2491,12 +2408,7 @@ function renderOnboardingGates(ob) {
       applyAutoStartBtnVisual(dashAutoBtn, !!ob.autoStartAfterInstall, '\u2713 Auto-Start Armed (Cancel)', 'Auto-Start When Ready', true);
       dashAutoBtn.title = ob.autoStartAfterInstall
         ? 'Server will launch automatically as soon as this finishes (click to cancel).'
-        : 'Queue this server to start automatically once the install/update finishes.';
-    }
-    const preAutoBtn = document.getElementById('btnPreAutoStartWhenReady');
-    if (preAutoBtn) {
-      preAutoBtn.style.display = ob.hasProfiles ? 'inline-block' : 'none';
-      applyAutoStartBtnVisual(preAutoBtn, !!ob.autoStartAfterInstall, '\u2713 Auto-Start Armed (Cancel)', 'Auto-Start When Ready', true);
+        : 'Queue this server (plus any mods) to start automatically once the install/update finishes.';
     }
 
     const pct = (prog && prog.percent !== null && prog.percent !== undefined && !Number.isNaN(Number(prog.percent))) ? Number(prog.percent) : null;
@@ -2530,7 +2442,7 @@ function renderOnboardingGates(ob) {
         : '';
       if (ob.autoStartAfterInstall) {
         hintEl.style.color = '#86efac';
-        hintEl.textContent = `Auto-Start armed \u2014 your server will launch automatically as soon as this completes (works even if you close this tab).${lowDiskSuffix}`;
+        hintEl.textContent = `Auto-Start armed \u2014 your server (and any mods) will launch automatically as soon as this completes (works even if you close this tab).${lowDiskSuffix}`;
       } else {
         hintEl.style.color = '';
         hintEl.textContent = !ob.diskOk
@@ -2540,8 +2452,6 @@ function renderOnboardingGates(ob) {
     }
   } else {
     if (instBanner) instBanner.style.display = 'none';
-    const preAutoBtn = document.getElementById('btnPreAutoStartWhenReady');
-    if (preAutoBtn) preAutoBtn.style.display = 'none';
     const dashAutoBtn = document.getElementById('btnDashAutoStartWhenReady');
     if (dashAutoBtn) dashAutoBtn.style.display = 'none';
     if (dashBanner) {
@@ -2551,13 +2461,20 @@ function renderOnboardingGates(ob) {
         if (!ob.steamCmdInstalled) missing.push('SteamCMD not installed');
         if (!ob.serverExeInstalled) missing.push('ARK Dedicated Server files missing');
         document.getElementById('dashPrereqText').textContent = missing.join(' \u2022 ');
+        const needInstall = (!ob.steamCmdInstalled || !ob.serverExeInstalled);
         const dashInstBtn = document.getElementById('btnDashInstallServer');
         if (dashInstBtn) {
-          dashInstBtn.style.display = (!ob.steamCmdInstalled || !ob.serverExeInstalled) ? 'inline-block' : 'none';
+          dashInstBtn.style.display = needInstall ? 'inline-block' : 'none';
           dashInstBtn.textContent = ob.steamCmdInstalled ? 'Install ARK Server' : 'Install SteamCMD & ARK Server';
+        }
+        if (dashPreAutoBtn) {
+          dashPreAutoBtn.style.display = (needInstall && ob.hasProfiles) ? 'inline-block' : 'none';
+          applyAutoStartBtnVisual(dashPreAutoBtn, !!ob.autoStartAfterInstall, '\u2713 Auto-Start Armed (Cancel)', 'Auto-Start When Ready', true);
+          dashPreAutoBtn.title = 'Toggle automatic server startup (including mods) once ARK Dedicated Server is installed.';
         }
         dashBanner.style.display = 'flex';
       } else {
+        if (dashPreAutoBtn) dashPreAutoBtn.style.display = 'none';
         dashBanner.style.display = 'none';
       }
     }
@@ -2570,26 +2487,27 @@ function renderOnboardingGates(ob) {
     const ntTitle = document.getElementById('netFirewallBannerTitle');
     const ntText = document.getElementById('netFirewallBannerText');
     const fwBtn = document.getElementById('btnNetBannerAddFw');
+    const upnpBtn = document.getElementById('btnNetBannerUpnp');
     if (netAlert) {
       if (ob.networkAlertReason === 'port_forward_failed') {
         if (ntTitle) ntTitle.textContent = 'Public IP Mode \u2014 Port Forwarding Not Reachable:';
-        if (ntText) ntText.textContent = ob.networkAlertDetail || 'External Steam Master check could not reach your Public IP. Forward ARK ports in your router, or switch Player Connection Mode to VPN or LAN.';
+        if (ntText) ntText.textContent = ob.networkAlertDetail || 'External Steam Master check could not reach your Public IP. Forward ARK ports in your router, try UPnP, or switch Player Connection Mode to VPN or LAN.';
         if (fwBtn) fwBtn.style.display = 'none';
+        if (upnpBtn) upnpBtn.style.display = 'inline-block';
       } else {
         if (ntTitle) ntTitle.textContent = 'Public IP Mode \u2014 Windows Firewall Rules Missing:';
         if (ntText) ntText.textContent = ob.networkAlertDetail || 'Ports UDP 7777-7778, 27015 & TCP 27020 are not allowed yet. Add Firewall Rules below, or switch Player Connection Mode to VPN or LAN.';
         if (fwBtn) fwBtn.style.display = 'inline-block';
+        if (upnpBtn) upnpBtn.style.display = 'none';
       }
     }
   }
 
   syncStartUpdateControls(lastServerRunningState, ob);
 
-  const shouldShowPre = (!ob.prereqsMet) || prereqManualOpen;
-  preGate.classList.toggle('open', shouldShowPre);
-  welGate.classList.toggle('open', !shouldShowPre && ob.prereqsMet && !ob.hasProfiles);
+  welGate.classList.toggle('open', !ob.hasProfiles);
 
-  const shouldPollPrereq = shouldShowPre || !!ob.installRunning;
+  const shouldPollPrereq = (!ob.hasProfiles) || !!ob.installRunning;
   if (shouldPollPrereq && !prereqPollTimer) {
     prereqPollTimer = setInterval(() => pollOnboardingStatus(false), 3000);
   } else if (!shouldPollPrereq && prereqPollTimer) {
@@ -2681,9 +2599,6 @@ async function pollOnboardingStatus(fresh = false) {
   const { data } = await api('/api/onboarding/status' + (fresh ? '?fresh=1' : ''));
   if (data.ok) renderOnboardingGates(data);
 }
-function openPrereqChecklistManually() { prereqManualOpen = true; pollOnboardingStatus(true); }
-function closePrereqGateManual() { prereqManualOpen = false; if (onboardingState) renderOnboardingGates(onboardingState); }
-function continueFromPrereqGate() { prereqManualOpen = false; pollOnboardingStatus(true); }
 async function triggerPrereqInstall() {
   const { data } = await api('/api/onboarding/install-server', 'POST', {});
   toast(data.ok ? data.message : (data.error || 'Install launch failed.'), data.ok ? 'ok' : 'err');
@@ -2694,60 +2609,122 @@ async function triggerPrereqFirewall() {
   toast(data.ok ? data.message : (data.error || 'Firewall setup failed.'), data.ok ? 'ok' : 'warn');
   setTimeout(() => pollOnboardingStatus(true), 2500);
 }
-async function skipPrereqItem(field) {
-  const payload = {};
-  payload[field] = true;
-  const { data } = await api('/api/onboarding/state', 'POST', payload);
-  if (data.ok) renderOnboardingGates(data);
-}
-async function skipServerBundle() {
-  const { data } = await api('/api/onboarding/state', 'POST', {
-    steamCmdSkipped: true,
-    serverInstallSkipped: true
-  });
-  if (data.ok) renderOnboardingGates(data);
-}
-async function skipAllPrereqs() {
-  const { data } = await api('/api/onboarding/state', 'POST', {
-    steamCmdSkipped: true,
-    serverInstallSkipped: true,
-    firewallSkipped: true
-  });
-  if (data.ok) {
-    prereqManualOpen = false;
-    renderOnboardingGates(data);
-    toast('Skipped remaining prerequisites — red dots mark incomplete items on Dashboard & Network.', 'warn');
+async function triggerUpnpForward() {
+  const btn = document.getElementById('btnNetBannerUpnp');
+  if (btn) { btn.disabled = true; btn.textContent = 'Forwarding...'; }
+  try {
+    const { data } = await api('/api/network/upnp-forward', 'POST', {});
+    toast(data.message || (data.ok ? 'UPnP ports forwarded!' : 'UPnP unavailable.'), data.ok ? 'ok' : 'warn');
+    setTimeout(() => { if (typeof recheckNetworkAlert === 'function') recheckNetworkAlert(); }, 1500);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Auto Port-Forward (UPnP)'; }
   }
 }
-async function skipPrereqFirewall() { return skipPrereqItem('firewallSkipped'); }
 
 function switchWelcomeTab(sub) {
   document.querySelectorAll('[data-wtab]').forEach(b => b.classList.toggle('active', b.dataset.wtab === sub));
   document.querySelectorAll('#onboardingWelcomeGate .w-panel').forEach(p => p.classList.toggle('active', p.id === 'wpanel-' + sub));
+}
+function switchWelcomeImportSource(src) {
+  welcomeImportSource = (src === 'local') ? 'local' : 'cloud';
+  document.querySelectorAll('[data-wimp]').forEach(b => {
+    const act = (b.dataset.wimp === welcomeImportSource);
+    b.classList.toggle('btn-primary', act);
+  });
+  const cEl = document.getElementById('wimp-cloud');
+  const lEl = document.getElementById('wimp-local');
+  if (cEl) cEl.style.display = (welcomeImportSource === 'cloud') ? 'block' : 'none';
+  if (lEl) lEl.style.display = (welcomeImportSource === 'local') ? 'block' : 'none';
 }
 function switchNewModalTab(sub) {
   document.querySelectorAll('[data-ntab]').forEach(b => b.classList.toggle('active', b.dataset.ntab === sub));
   document.querySelectorAll('#newProfileModal .n-panel').forEach(p => p.classList.toggle('active', p.id === 'npanel-' + sub));
 }
 
-async function submitWelcomeScratch() {
+async function submitWelcomeScratch(action) {
+  const mode = (action === 'autostart') ? 'autostart' : 'setup';
   const displayName = document.getElementById('welDisplayName').value.trim();
   const profileId = document.getElementById('welProfileId').value.trim();
   const { mapName, mapModId } = readMapControlValue('wel');
   const adminPassword = document.getElementById('welAdminPw').value.trim();
-  const startTour = document.getElementById('welStartTour').checked;
+  const networkMode = (document.getElementById('welNetworkMode') || {}).value || 'public';
   if (!profileId) return toast('Enter a server name or profile ID.', 'warn');
-  showTransferLoading('Creating Your First Server...', `Setting up profile '${profileId}' on ${mapName}...`);
+  const startTour = (mode === 'setup');
+  showTransferLoading(
+    mode === 'autostart' ? 'Creating & Auto-Starting Server...' : 'Creating Your Server...',
+    mode === 'autostart' ? `Setting up '${profileId}', firewall & port forwarding...` : `Setting up profile '${profileId}' on ${mapName}...`
+  );
   try {
-    const { data } = await api('/api/profiles/create', 'POST', { profileId, displayName, mapName, mapModId, adminPassword, startTour, select: true });
-    if (data.ok) {
-      activeProfileIdState = data.profile.profileId;
+    const { data } = await api('/api/profiles/create', 'POST', { profileId, displayName, mapName, mapModId, adminPassword, networkMode, startTour, select: true });
+    if (!data.ok) return toast(data.error || 'Failed to create server.', 'err');
+    const createdPid = data.profile.profileId;
+    activeProfileIdState = createdPid;
+    if (mode === 'autostart') {
+      const qs = await api('/api/onboarding/quick-start', 'POST', { profileId: createdPid, networkMode });
+      toast(qs.data.ok ? qs.data.message : (qs.data.error || 'Created profile, but auto-start failed.'), qs.data.ok ? 'ok' : 'warn');
+      await refreshStatus();
+      await pollOnboardingStatus(false);
+      switchTab('dashboard');
+    } else {
       toast(data.message, 'ok');
       await refreshStatus();
-      if (startTour) { switchTab(TOUR_STEPS[0].tab); if (TOUR_STEPS[0].sstab) switchSettingsTab(TOUR_STEPS[0].sstab); }
-      else switchTab('dashboard');
-    } else toast(data.error || 'Failed to create server.', 'err');
+      switchTab(TOUR_STEPS[0].tab);
+      if (TOUR_STEPS[0].sstab) switchSettingsTab(TOUR_STEPS[0].sstab);
+    }
   } finally { hideTransferLoading(); }
+}
+
+async function submitWelcomeImport(action) {
+  const mode = (action === 'autostart') ? 'autostart' : 'setup';
+  const networkMode = (document.getElementById('welImportNetworkMode') || {}).value || '';
+  if (welcomeImportSource === 'local') {
+    const fileInp = document.getElementById('welLocalZipFile');
+    const file = fileInp && fileInp.files && fileInp.files[0];
+    if (!file) return toast('Choose a .zip file first.', 'warn');
+    const targetProfileId = document.getElementById('welLocalTargetPid').value.trim();
+    const autoResolvePorts = document.getElementById('welLocalAutoPorts').checked;
+    showTransferLoading('Importing Local Profile Archive...', `Extracting ${file.name} (${(file.size / 1048576).toFixed(1)} MB)...`);
+    try {
+      const data = await uploadLocalProfileZip(file, { targetProfileId, overwrite: false, applyConfigs: true, autoResolvePorts });
+      if (!data.ok) return toast(data.error || 'Local import failed.', 'err');
+      activeProfileIdState = data.profileId;
+      await finishWelcomeImportAction(data.profileId, data.message, mode, networkMode);
+    } finally { hideTransferLoading(); }
+  } else {
+    const profId = document.getElementById('welCloudProfileSelect').value;
+    const backupName = document.getElementById('welCloudBackupSelect').value;
+    const autoResolvePorts = document.getElementById('welCloudAutoPorts').checked;
+    if (!profId) return toast('Connect and select a cloud profile first.', 'warn');
+    showTransferLoading('Downloading Server from Cloud...', `Pulling '${profId}' configs, INIs, mods & world save...`);
+    try {
+      const { data } = await api('/api/cloud/download-profile', 'POST', { profileId: profId, backupName, applyConfigs: true, autoResolvePorts });
+      if (!data.ok) return toast(data.error || 'Cloud import failed.', 'err');
+      activeProfileIdState = data.profileId;
+      await finishWelcomeImportAction(data.profileId, data.message, mode, networkMode);
+    } finally { hideTransferLoading(); }
+  }
+}
+
+async function finishWelcomeImportAction(profileId, baseMsg, mode, networkMode) {
+  if (networkMode) {
+    await api('/api/profiles/update', 'POST', { profileId, networkMode });
+  }
+  await reloadAllSettingsAfterRestore();
+  if (mode === 'autostart') {
+    const payload = { profileId };
+    if (networkMode) payload.networkMode = networkMode;
+    const qs = await api('/api/onboarding/quick-start', 'POST', payload);
+    toast(qs.data.ok ? qs.data.message : (qs.data.error || baseMsg), qs.data.ok ? 'ok' : 'warn');
+    await pollOnboardingStatus(false);
+    switchTab('dashboard');
+  } else {
+    toast(baseMsg, 'ok');
+    const tr = await api('/api/onboarding/state', 'POST', { tourActive: true, tourStep: 0, tourCompleted: false });
+    if (tr.data && tr.data.ok) onboardingState = tr.data;
+    switchTab(TOUR_STEPS[0].tab);
+    if (TOUR_STEPS[0].sstab) switchSettingsTab(TOUR_STEPS[0].sstab);
+    if (onboardingState) applyTourUi(onboardingState);
+  }
 }
 
 async function connectAndLoadCloudDropdown(prefix) {
@@ -3610,14 +3587,46 @@ async function refreshStatus() {
   } catch (e) { }
 }
 
+(function initStartCheckUpdatesPref() {
+  const chk = document.getElementById('startCheckUpdates');
+  if (!chk) return;
+  try {
+    const saved = localStorage.getItem('arkmgr_startCheckUpdates');
+    if (saved !== null) chk.checked = (saved === '1');
+    chk.addEventListener('change', () => {
+      try { localStorage.setItem('arkmgr_startCheckUpdates', chk.checked ? '1' : '0'); } catch (e) { }
+    });
+  } catch (e) { }
+})();
+
 document.getElementById('btnStart').onclick = async () => {
   if (onboardingState && onboardingState.installRunning) {
     await toggleAutoStartWhenReady();
     return;
   }
-  const { data } = await api('/api/server/start', 'POST');
-  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
-  setTimeout(refreshStatus, 2500);
+  const chk = document.getElementById('startCheckUpdates');
+  const checkUpdatesOnStart = chk ? !!chk.checked : true;
+  const btn = document.getElementById('btnStart');
+  if (btn) {
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+    btn.textContent = checkUpdatesOnStart ? 'Checking Updates...' : 'Starting...';
+  }
+  try {
+    const { data } = await api('/api/server/start', 'POST', { checkUpdatesOnStart });
+    toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+    if (data && data.ok && data.updatingServer) {
+      await pollOnboardingStatus(false);
+      setTimeout(refreshStatus, 800);
+    } else {
+      setTimeout(refreshStatus, 2000);
+    }
+  } finally {
+    if (btn) {
+      btn.dataset.busy = '';
+      syncStartUpdateControls(lastServerRunningState, onboardingState);
+    }
+  }
 };
 document.getElementById('btnSaveWorld').onclick = async () => {
   const btn = document.getElementById('btnSaveWorld');

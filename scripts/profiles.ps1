@@ -37,8 +37,9 @@ function Read-ManagerState {
         tourCompleted         = $false
         logRetentionDays      = 14
         logMaxEntries         = 2000
-        bootAutoStartEnabled  = $false
-        bootAutoStartProfiles = @()
+        bootAutoStartEnabled     = $false
+        bootAutoStartProfiles    = @()
+        pendingAutoStartProfiles = @()
     }
     $path = Get-ManagerStatePath -RootDir $RootDir
     if (-not (Test-Path $path)) { return $defaults }
@@ -68,6 +69,9 @@ function Read-ManagerState {
         if ($null -ne $obj.PSObject.Properties["bootAutoStartProfiles"] -and $null -ne $obj.bootAutoStartProfiles) {
             $defaults.bootAutoStartProfiles = @(@($obj.bootAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
         }
+        if ($null -ne $obj.PSObject.Properties["pendingAutoStartProfiles"] -and $null -ne $obj.pendingAutoStartProfiles) {
+            $defaults.pendingAutoStartProfiles = @(@($obj.pendingAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
+        }
     } catch { }
     return $defaults
 }
@@ -88,8 +92,9 @@ function Write-ManagerState {
         tourCompleted         = [bool]$State.tourCompleted
         logRetentionDays      = if ($null -ne $State.logRetentionDays) { [int]$State.logRetentionDays } else { 14 }
         logMaxEntries         = if ($null -ne $State.logMaxEntries) { [int]$State.logMaxEntries } else { 2000 }
-        bootAutoStartEnabled  = [bool]$State.bootAutoStartEnabled
-        bootAutoStartProfiles = @(@($State.bootAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
+        bootAutoStartEnabled     = [bool]$State.bootAutoStartEnabled
+        bootAutoStartProfiles    = @(@($State.bootAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
+        pendingAutoStartProfiles = @(@($State.pendingAutoStartProfiles) | ForEach-Object { Sanitize-ProfileId ([string]$_) "" } | Where-Object { $_ } | Select-Object -Unique)
     }
     [System.IO.File]::WriteAllText($path, (($clean | ConvertTo-Json -Depth 4) + "`r`n"), $script:ArkProfilesUtf8NoBom)
     return $clean
