@@ -7087,6 +7087,23 @@ if (Test-Path -LiteralPath '$escSc') {
         }
         if ($method -eq "POST" -and $path -eq "/api/backups/open-folder") {
             if (-not (Test-Path $BackupDir)) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null }
+            $body = @{}
+            try { $body = Read-RequestJson -Request $req } catch { $body = @{} }
+            $name = if ($body -and $body.ContainsKey("name") -and $null -ne $body["name"]) { ([string]$body["name"]).Trim() } else { "" }
+            if ($name) {
+                if (($name -notmatch '^[A-Za-z0-9._-]+$') -or $name.Contains("..")) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Invalid backup filename." } -StatusCode 400
+                    continue
+                }
+                $targetFile = Join-Path $BackupDir $name
+                if (-not (Test-Path -LiteralPath $targetFile)) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Local backup '$name' not found." } -StatusCode 404
+                    continue
+                }
+                Start-Process -FilePath "explorer.exe" -ArgumentList ('/select,"' + $targetFile + '"')
+                Send-Json -Response $res -Data @{ ok = $true }
+                continue
+            }
             Start-Process -FilePath "explorer.exe" -ArgumentList ('"' + $BackupDir + '"')
             Send-Json -Response $res -Data @{ ok = $true }
             continue

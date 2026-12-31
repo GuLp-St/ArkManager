@@ -7288,6 +7288,7 @@ function renderUnifiedBackups(list, cc) {
       } else {
         btns.push(`<button class="btn btn-sm btn-amber" onclick="restoreBackup('zip','${escAttr(b.name)}')">Restore</button>`);
       }
+      if (b.local) btns.push(`<button class="btn btn-sm" onclick="browseLocalBackup('${escAttr(b.name)}')" title="Open folder and select this backup file in File Explorer">Browse</button>`);
       if (b.local && !b.cloud && canCloud) {
         btns.push(`<button class="btn btn-sm btn-green" onclick="uploadLocalBackup('${escAttr(b.name)}')">Upload</button>`);
       }
@@ -7518,24 +7519,22 @@ async function loadSaveHistory() {
     } else {
       b.style.display = 'none';
     }
-    const events = asArr(data.events);
+    const events = asArr(data.events).filter(ev => ev && ev.type !== 'snapshot');
     const tbody = document.getElementById('saveHistoryBody');
     if (events.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" class="muted">No save events found yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">No backups found yet.</td></tr>';
       return;
     }
     tbody.innerHTML = events.map(ev => {
       const pill = ev.type === 'world_save'
         ? '<span class="nav-pill ok">World Save</span>'
-        : (ev.type === 'zip_backup'
-          ? '<span class="nav-pill" style="background:rgba(56,189,248,0.16);color:var(--accent);">Zip Backup</span>'
-          : '<span class="nav-pill">Snapshot</span>');
+        : '<span class="nav-pill" style="background:rgba(56,189,248,0.16);color:var(--accent);">Zip Backup</span>';
       return `<tr>
         <td class="mono muted" style="font-size:12px;">${ev.time}</td>
         <td>${pill}</td>
         <td class="${ev.type==='world_save'?'':'mono'}" style="font-size:12.5px;">${ev.label}</td>
         <td class="muted" style="font-size:12px;">${ev.detail}</td>
-        <td>${ev.type==='zip_backup'?`<button class="btn btn-sm btn-amber" onclick="restoreBackup('zip','${ev.label}')">Restore</button>`:(ev.type==='snapshot'?`<button class="btn btn-sm btn-amber" onclick="restoreBackup('snapshot','${ev.label}')">Rollback</button>`:'')}</td>
+        <td>${ev.type==='zip_backup'?`<div class="btn-row"><button class="btn btn-sm btn-amber" onclick="restoreBackup('zip','${escAttr(ev.label)}')">Restore</button><button class="btn btn-sm" onclick="browseLocalBackup('${escAttr(ev.label)}')" title="Open folder and select this backup file">Browse</button></div>`:''}</td>
       </tr>`;
     }).join('');
   } catch (e) { }
@@ -7557,6 +7556,10 @@ async function createBackup(btn = null) {
     } else toast(data.error, 'err');
   });
   loadUnifiedBackups(); loadSaveHistory(); scanBackupStorage(false);
+}
+async function browseLocalBackup(name) {
+  const { data } = await api('/api/backups/open-folder', 'POST', { name });
+  if (!data || !data.ok) toast((data && data.error) || 'Failed to open backup file location.', 'err');
 }
 async function deleteBackup(name) { if (!await uiConfirm({ title: 'Delete Local Backup', message: 'Delete backup ' + name + '?', confirmText: 'Delete', variant: 'red' })) return; const { data } = await api('/api/backups/delete', 'POST', { name }); toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err'); loadBackups(); }
 async function deleteBackupBoth(name) {
