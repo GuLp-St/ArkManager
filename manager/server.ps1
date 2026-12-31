@@ -1998,6 +1998,17 @@ function Build-CloudConfigResponse {
     }
 }
 
+function Set-CloudStorageVerifiedIfNeeded {
+    param([hashtable]$Config)
+    try {
+        if ($Config -and $Config.enabled -and -not $Config.verified -and $Config.endpoint -and $Config.accessKey) {
+            $Config["verified"] = $true
+            [void](Write-CloudStorageConfig -RootDir $RootDir -Config $Config)
+        }
+    }
+    catch { }
+}
+
 function Get-BackupTaskStatus {
     $task = Get-ScheduledTask -TaskName $BackupTaskName -ErrorAction SilentlyContinue
     if (-not $task) {
@@ -2022,10 +2033,11 @@ function Invoke-PostRestoreSync {
         [bool]$IncludeTailscale = $false
     )
     $syncOut = @{
-        tasksSynced    = $false
-        bootTaskSynced = $false
-        firewallStatus = "skipped"
-        note           = ""
+        tasksSynced         = $false
+        bootTaskSynced      = $false
+        remoteControlSynced = $false
+        firewallStatus      = "skipped"
+        note                = ""
     }
     $notes = [System.Collections.Generic.List[string]]::new()
     $targetPid = Sanitize-ProfileId -Value $ProfileId -Fallback $script:CurrentProfileId
@@ -2053,6 +2065,16 @@ function Invoke-PostRestoreSync {
                 $bootProfs = @($stSync.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
                 [void](Set-BootAutoStartTask -RootDir $RootDir -Enabled ($bootProfs.Count -gt 0) -AutoStartProfiles $bootProfs)
                 $syncOut.bootTaskSynced = $true
+            } catch { }
+        }
+        if (Get-Command -Name "Read-RemoteControlSettings" -ErrorAction SilentlyContinue) {
+            try {
+                $rcSync = Read-RemoteControlSettings
+                if ($rcSync.enabled -and -not [string]::IsNullOrWhiteSpace($rcSync.remoteKey)) {
+                    try { Invoke-RemoteRelayTick -ForceSnapshot } catch { }
+                    $syncOut.remoteControlSynced = $true
+                    $notes.Add("Remote Admin key restored & reconnected")
+                }
             } catch { }
         }
     }
@@ -5846,6 +5868,7 @@ if (Test-Path -LiteralPath '$escSc') {
                 $script:RemoteAdminActive = $false
                 $script:RemoteLastError = $null
             }
+            try { [void](Invoke-AutoCloudConfigSync) } catch { }
             Write-MgrLog -Category "system" -Level "ok" -Action "Remote Control Updated" -Detail "Remote Phone Web Manager $(if ($en) { 'enabled' } else { 'disabled' })."
             $pairUrl = "$($pUrl.TrimEnd('/'))/#admin=$rKey"
             Send-Json -Response $res -Data @{
@@ -5866,6 +5889,7 @@ if (Test-Path -LiteralPath '$escSc') {
             if ($cur.enabled) {
                 try { Invoke-RemoteRelayTick -ForceSnapshot } catch { }
             }
+            try { [void](Invoke-AutoCloudConfigSync) } catch { }
             Write-MgrLog -Category "system" -Level "warn" -Action "Remote Key Regenerated" -Detail "Generated a new Remote Phone Web Manager key (previous phones revoked)."
             $pairUrl = "$($cur.portalUrl.TrimEnd('/'))/#admin=$($cur.remoteKey)"
             Send-Json -Response $res -Data @{
@@ -7472,6 +7496,9 @@ if (Test-Path -LiteralPath '$escSc') {
             $cc = Read-CloudStorageConfig -RootDir $RootDir
             $locals = @(Get-LocalProfileIds -RootDir $RootDir)
             $cloudProfiles = @(Get-CloudProfiles -Config $cc)
+            if ($cloudProfiles.Count -gt 0) {
+                Set-CloudStorageVerifiedIfNeeded -Config $cc
+            }
             $merged = @($cloudProfiles | ForEach-Object {
                     $item = $_
                     $item["isLocal"] = ($locals -contains $item["profileId"])
@@ -7484,7 +7511,11 @@ if (Test-Path -LiteralPath '$escSc') {
             $body = Read-RequestJson -Request $req
             $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
             $cc = Read-CloudStorageConfig -RootDir $RootDir
-            Send-Json -Response $res -Data (Sync-CloudProfileBundle -RootDir $RootDir -Config $cc -ProfileId $targetId)
+            $syncCloudRes = Sync-CloudProfileBundle -RootDir $RootDir -Config $cc -ProfileId $targetId
+            if ($syncCloudRes -and $syncCloudRes.ok) {
+                Set-CloudStorageVerifiedIfNeeded -Config $cc
+            }
+            Send-Json -Response $res -Data $syncCloudRes
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/cloud/profiles/delete") {
@@ -7524,6 +7555,7 @@ if (Test-Path -LiteralPath '$escSc') {
             [Nullable[bool]]$incSave = if ($body.ContainsKey("includeGameSave")) { [bool]$body["includeGameSave"] } else { $null }
             $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave -AutoResolvePorts $autoPorts
             if ($dlRes.ok -and $dlRes.profileId) {
+                Set-CloudStorageVerifiedIfNeeded -Config $cc
                 $didMgrDl = ($dlRes.restoredCategories -and ($dlRes.restoredCategories -contains "managerConfig"))
                 $didGameDl = ($dlRes.restoredCategories -and ($dlRes.restoredCategories -contains "gameConfig"))
                 $syncRes = Invoke-PostRestoreSync -ProfileId ([string]$dlRes.profileId) -RestoredManagerConfig ([bool]$didMgrDl) -RestoredGameConfig ([bool]$didGameDl) -FirewallDesired ([bool]$dlRes.restoredFirewallDesired) -IncludeTailscale ([bool]$dlRes.restoredFirewallTailscale)

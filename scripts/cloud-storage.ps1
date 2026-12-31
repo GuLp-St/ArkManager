@@ -1924,6 +1924,7 @@ function Invoke-DownloadCloudProfile {
     $gotMgr = $false
     $gotGame = $false
     $gotSave = $false
+    $gotRemoteCtrl = $false
     $fwDesired = $false
     $fwTailscale = $false
     $mergedModProfiles = 0
@@ -1962,6 +1963,7 @@ function Invoke-DownloadCloudProfile {
                     if ($rB.restoredManagerConfig) { $gotMgr = $true }
                     if ($rB.restoredGameConfig) { $gotGame = $true }
                     if ($rB.restoredGameSave) { $gotSave = $true; $restoredBackup = $targetBackup }
+                    if ($rB.restoredRemoteControl) { $gotRemoteCtrl = $true }
                     if ($rB.restoredFirewallDesired) { $fwDesired = $true }
                     if ($rB.restoredFirewallTailscale) { $fwTailscale = $true }
                     $mergedModProfiles += [int]$rB.mergedModProfiles
@@ -1974,7 +1976,8 @@ function Invoke-DownloadCloudProfile {
 
     $needBundleMgr = ($wantMgr -and -not $gotMgr)
     $needBundleGame = ($wantGame -and -not $gotGame)
-    if ($needBundleMgr -or $needBundleGame) {
+    $needBundleRemoteOnly = ($wantMgr -and -not $needBundleMgr -and -not $gotRemoteCtrl)
+    if ($needBundleMgr -or $needBundleGame -or $needBundleRemoteOnly) {
         $tmpBundle = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-pull-bundle-" + (Get-Date -Format "yyyyMMddHHmmssfff") + ".zip")
         $extDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ark-pull-bundle-ext-" + (Get-Date -Format "yyyyMMddHHmmssfff"))
         try {
@@ -1982,20 +1985,33 @@ function Invoke-DownloadCloudProfile {
             if ($got) {
                 New-Item -ItemType Directory -Force -Path $extDir | Out-Null
                 [System.IO.Compression.ZipFile]::ExtractToDirectory($tmpBundle, $extDir)
-                $rBun = Restore-BackupStageToProfile `
-                    -RootDir $RootDir `
-                    -ProfileId $destPid `
-                    -ExtractedDir $extDir `
-                    -IncludeManagerConfig $needBundleMgr `
-                    -IncludeGameConfig $needBundleGame `
-                    -IncludeGameSave $false `
-                    -AutoResolvePorts $false `
-                    -PreserveProfileId $true
-                if ($rBun.restoredManagerConfig) { $gotMgr = $true }
-                if ($rBun.restoredGameConfig) { $gotGame = $true }
-                if ($rBun.restoredFirewallDesired) { $fwDesired = $true }
-                if ($rBun.restoredFirewallTailscale) { $fwTailscale = $true }
-                $mergedModProfiles += [int]$rBun.mergedModProfiles
+                if ($needBundleRemoteOnly) {
+                    $srcRc = Join-Path $extDir "remote-control.json"
+                    if (Test-Path -LiteralPath $srcRc) {
+                        $dstRc = Join-Path $RootDir "manager\remote-control.json"
+                        $rcParent = Split-Path -Parent $dstRc
+                        if ($rcParent -and -not (Test-Path -LiteralPath $rcParent)) { New-Item -ItemType Directory -Force -Path $rcParent | Out-Null }
+                        Copy-Item -LiteralPath $srcRc -Destination $dstRc -Force
+                        $gotRemoteCtrl = $true
+                    }
+                }
+                else {
+                    $rBun = Restore-BackupStageToProfile `
+                        -RootDir $RootDir `
+                        -ProfileId $destPid `
+                        -ExtractedDir $extDir `
+                        -IncludeManagerConfig $needBundleMgr `
+                        -IncludeGameConfig $needBundleGame `
+                        -IncludeGameSave $false `
+                        -AutoResolvePorts $false `
+                        -PreserveProfileId $true
+                    if ($rBun.restoredManagerConfig) { $gotMgr = $true }
+                    if ($rBun.restoredGameConfig) { $gotGame = $true }
+                    if ($rBun.restoredRemoteControl) { $gotRemoteCtrl = $true }
+                    if ($rBun.restoredFirewallDesired) { $fwDesired = $true }
+                    if ($rBun.restoredFirewallTailscale) { $fwTailscale = $true }
+                    $mergedModProfiles += [int]$rBun.mergedModProfiles
+                }
             }
         } finally {
             if (Test-Path -LiteralPath $tmpBundle) { Remove-Item -LiteralPath $tmpBundle -Force -ErrorAction SilentlyContinue }

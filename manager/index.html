@@ -2732,11 +2732,15 @@ async function connectAndLoadCloudDropdown(prefix) {
   const sel = document.getElementById(prefix + 'CloudProfileSelect');
   const lnk = linkEl ? linkEl.value.trim() : '';
   if (!lnk) return toast('Paste your s3:// or webdavs:// connection link first.', 'warn');
-  showTransferLoading('Connecting to Cloud Storage...', 'Saving your link into Backups & fetching available profiles...');
+  showTransferLoading('Connecting to Cloud Storage...', 'Verifying your link, saving it into Backups & fetching available profiles...');
   try {
-    const cfgRes = await api('/api/cloud/config', 'POST', { connectionLink: lnk, enabled: true });
-    if (!cfgRes.data.ok) return toast(cfgRes.data.error || 'Invalid cloud connection link.', 'err');
-    cloudConfigState = cfgRes.data;
+    const cfgRes = await api('/api/cloud/test', 'POST', { connectionLink: lnk, saveOnSuccess: true });
+    if (!cfgRes.data.ok) return toast(cfgRes.data.error || 'Could not connect to cloud storage.', 'err');
+    const savedLink = cfgRes.data.connectionLink || lnk;
+    cloudConfigState = { ok: true, config: cfgRes.data.config || {}, connectionLink: savedLink };
+    if (typeof populateCloudForm === 'function' && cfgRes.data.config) {
+      populateCloudForm(cfgRes.data.config, savedLink);
+    }
     const profRes = await api('/api/cloud/profiles');
     if (!profRes.data.ok) return toast(profRes.data.error || 'Connected, but failed to list cloud profiles.', 'err');
     const list = asArr(profRes.data.profiles);

@@ -1945,6 +1945,7 @@ function Restore-BackupStageToProfile {
     $restoredSave = $false
     $restoredBootAutoStart = $false
     $restoredBackupSettings = $false
+    $restoredRemoteControl = $false
     $restoredFirewallDesired = $false
     $restoredFirewallTailscale = $false
     $mergedModProfiles = 0
@@ -1983,6 +1984,7 @@ function Restore-BackupStageToProfile {
             $rcParent = Split-Path -Parent $dstRemoteCtrl
             if ($rcParent -and -not (Test-Path -LiteralPath $rcParent)) { New-Item -ItemType Directory -Force -Path $rcParent | Out-Null }
             Copy-Item -LiteralPath $srcRemoteCtrl -Destination $dstRemoteCtrl -Force
+            $restoredRemoteControl = $true
             $restoredMgr = $true
         }
         $srcMgrPrefs = Join-Path $ExtractedDir "manager-prefs.json"
@@ -2119,6 +2121,7 @@ function Restore-BackupStageToProfile {
         restoredGameSave          = $restoredSave
         restoredBootAutoStart     = $restoredBootAutoStart
         restoredBackupSettings    = $restoredBackupSettings
+        restoredRemoteControl     = $restoredRemoteControl
         restoredFirewallDesired   = $restoredFirewallDesired
         restoredFirewallTailscale = $restoredFirewallTailscale
         mergedModProfiles         = $mergedModProfiles
