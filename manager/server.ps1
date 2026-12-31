@@ -497,7 +497,7 @@ function Save-PendingAutoStartState {
     }
     catch { }
 }
-$script:LastWatchdogCheck = (Get-Date).AddMinutes(-5)
+$script:LastWatchdogCheck = (Get-Date).AddSeconds(-48)
 $script:CachedPublicIp = $null
 $script:CachedPublicIpAt = (Get-Date).AddHours(-2)
 
@@ -3946,6 +3946,12 @@ while ($Running -and $Listener.IsListening) {
         if ($method -eq "GET" -and $path -eq "/") {
             if (Test-Path $IndexHtml) {
                 $html = [System.IO.File]::ReadAllText($IndexHtml, [System.Text.Encoding]::UTF8)
+                try {
+                    if (@(Get-LocalProfileIds -RootDir $RootDir).Count -eq 0) {
+                        $html = $html.Replace('<div class="onboard-gate" id="onboardingWelcomeGate">', '<div class="onboard-gate open" id="onboardingWelcomeGate">')
+                    }
+                }
+                catch { }
                 Send-Text -Response $res -Text $html -ContentType "text/html; charset=utf-8"
             }
             else {
@@ -4100,11 +4106,13 @@ function Get-ArkInstallUpdateActivity {
 
     if (-not $running) {
         try {
-            $cmds = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue)
-            foreach ($cp in $cmds) {
-                if (([string]$cp.CommandLine).ToLowerInvariant().Contains("install-or-update.bat")) {
-                    $running = $true
-                    break
+            if (Get-Process -Name "cmd" -ErrorAction SilentlyContinue) {
+                $cmds = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue)
+                foreach ($cp in $cmds) {
+                    if (([string]$cp.CommandLine).ToLowerInvariant().Contains("install-or-update.bat")) {
+                        $running = $true
+                        break
+                    }
                 }
             }
         }
@@ -4113,17 +4121,19 @@ function Get-ArkInstallUpdateActivity {
 
     if (-not $running) {
         try {
-            $scProcs = @(Get-CimInstance Win32_Process -Filter "Name='steamcmd.exe'" -ErrorAction Stop)
-            foreach ($sp in $scProcs) {
-                $cmdLower = ([string]$sp.CommandLine).ToLowerInvariant()
-                $exeLower = ([string]$sp.ExecutablePath).ToLowerInvariant()
-                $hasAppUpdate = $cmdLower.Contains("app_update")
-                # Skip Workshop mod downloads started by launch-server.ps1 (which starts the server itself when done)
-                if (-not $hasAppUpdate -and ($cmdLower.Contains("workshop_download_item") -or $exeLower.Contains("thirdparty\steamcmd"))) {
-                    continue
+            if (Get-Process -Name "steamcmd" -ErrorAction SilentlyContinue) {
+                $scProcs = @(Get-CimInstance Win32_Process -Filter "Name='steamcmd.exe'" -ErrorAction Stop)
+                foreach ($sp in $scProcs) {
+                    $cmdLower = ([string]$sp.CommandLine).ToLowerInvariant()
+                    $exeLower = ([string]$sp.ExecutablePath).ToLowerInvariant()
+                    $hasAppUpdate = $cmdLower.Contains("app_update")
+                    # Skip Workshop mod downloads started by launch-server.ps1 (which starts the server itself when done)
+                    if (-not $hasAppUpdate -and ($cmdLower.Contains("workshop_download_item") -or $exeLower.Contains("thirdparty\steamcmd"))) {
+                        continue
+                    }
+                    $running = $true
+                    break
                 }
-                $running = $true
-                break
             }
         }
         catch {
@@ -4374,16 +4384,23 @@ function Get-OnboardingStatus {
     $act = Get-ArkInstallUpdateActivity -ServerExeInstalled $serverExeInstalled
     $installRunning = [bool]$act.running
 
-    $fw7777 = Test-FirewallPortCovered -Port 7777 -Protocol "UDP"
-    $fw7778 = Test-FirewallPortCovered -Port 7778 -Protocol "UDP"
-    $fw27015 = Test-FirewallPortCovered -Port 27015 -Protocol "UDP"
-    $fwOk = ($fw7777 -eq $true -and $fw7778 -eq $true -and $fw27015 -eq $true)
-    $fwUnknown = ($null -eq $fw7777 -or $null -eq $fw27015)
-
     $st = Read-ManagerState -RootDir $RootDir
     $locals = @(Get-LocalProfileIds -RootDir $RootDir)
     $profileCount = $locals.Count
     $hasProfiles = ($profileCount -gt 0)
+
+    # Skip cold NetSecurity firewall query on fresh 0-profile launch (unless explicitly requested)
+    if (-not $hasProfiles -and -not $FreshFirewall) {
+        $fwOk = $false
+        $fwUnknown = $true
+    }
+    else {
+        $fw7777 = Test-FirewallPortCovered -Port 7777 -Protocol "UDP"
+        $fw7778 = Test-FirewallPortCovered -Port 7778 -Protocol "UDP"
+        $fw27015 = Test-FirewallPortCovered -Port 27015 -Protocol "UDP"
+        $fwOk = ($fw7777 -eq $true -and $fw7778 -eq $true -and $fw27015 -eq $true)
+        $fwUnknown = ($null -eq $fw7777 -or $null -eq $fw27015)
+    }
     $steamCmdSkipped = [bool]$st.steamCmdSkipped
     $serverInstallSkipped = [bool]$st.serverInstallSkipped
     $firewallSkipped = [bool]$st.firewallSkipped
@@ -4493,7 +4510,6 @@ function Get-OnboardingStatus {
             $onboard = Get-OnboardingStatus
             $allSummary = Get-AllProfilesSummary
             $hasProfiles = ($allSummary.profiles.Count -gt 0)
-            $os = Get-CimInstance Win32_OperatingSystem
             $disk = Get-PSDrive -Name $onboard.driveLetter -ErrorAction SilentlyContinue
 
             if (-not $hasProfiles) {
@@ -4529,8 +4545,9 @@ function Get-OnboardingStatus {
                         playersOnline = 0
                     }
                     host              = @{
-                        ramFreeGB            = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
-                        ramTotalGB           = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
+                        ramFreeGB            = 0
+                        ramTotalGB           = 0
+                        ramUsedGB            = 0
                         diskFreeGB           = if ($disk) { [math]::Round($disk.Free / 1GB, 1) } else { 0 }
                         localIp              = (Get-LocalIp)
                         publicIp             = $null
@@ -4555,6 +4572,8 @@ function Get-OnboardingStatus {
                 }
                 continue
             }
+
+            $os = Get-CimInstance Win32_OperatingSystem
 
             $activeId = $script:CurrentProfileId
             $activeMeta = Read-ProfileMeta -RootDir $RootDir -ProfileId $activeId

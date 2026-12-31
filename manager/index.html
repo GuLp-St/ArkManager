@@ -2663,11 +2663,13 @@ async function submitWelcomeScratch(action) {
       const qs = await api('/api/onboarding/quick-start', 'POST', { profileId: createdPid, networkMode });
       toast(qs.data.ok ? qs.data.message : (qs.data.error || 'Created profile, but auto-start failed.'), qs.data.ok ? 'ok' : 'warn');
       await refreshStatus();
+      loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation();
       await pollOnboardingStatus(false);
       switchTab('dashboard');
     } else {
       toast(data.message, 'ok');
       await refreshStatus();
+      loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation();
       switchTab(TOUR_STEPS[0].tab);
       if (TOUR_STEPS[0].sstab) switchSettingsTab(TOUR_STEPS[0].sstab);
     }
@@ -7992,7 +7994,11 @@ populateMapDropdown('cfgMapSelect', 'TheIsland');
 populateMapDropdown('welMapSelect', 'TheIsland');
 populateMapDropdown('npmMapSelect', 'Fjordur');
 if (typeof initUnsavedAndShortcuts === 'function') initUnsavedAndShortcuts();
-refreshStatus(); loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation();
+refreshStatus().then(() => {
+  if (onboardingState && onboardingState.hasProfiles) {
+    loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation();
+  }
+});
 setInterval(refreshStatus, 5000);
 setInterval(() => {
   if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'logs' && document.getElementById('autoRefreshLog').checked) loadLogs();
