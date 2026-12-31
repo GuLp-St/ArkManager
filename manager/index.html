@@ -2318,28 +2318,70 @@ async function dismissTour(completed) {
   if (completed) toast('Setup complete! You can restart the guide anytime from Updates & Health.', 'ok');
 }
 
+let welcomeServerBuildCheck = null;
+let welcomeServerBuildCheckStarted = false;
+
+async function checkWelcomeExistingServerBuild() {
+  if (welcomeServerBuildCheckStarted) return;
+  welcomeServerBuildCheckStarted = true;
+  try {
+    const { data } = await api('/api/onboarding/server-update-check');
+    if (data && data.ok) {
+      welcomeServerBuildCheck = data;
+      if (onboardingState) renderOnboardingGates(onboardingState);
+    }
+  } catch (e) { }
+}
+
 function renderOnboardingGates(ob) {
   onboardingState = ob;
   const welGate = document.getElementById('onboardingWelcomeGate');
   if (!welGate || !ob) return;
 
   const prog = ob.installProgress || null;
-  const bothReady = !!(ob.steamCmdInstalled && ob.serverExeInstalled);
+  const serverInstalled = !!ob.serverExeInstalled;
+
+  if (!ob.hasProfiles && serverInstalled && !ob.installRunning && !welcomeServerBuildCheckStarted) {
+    checkWelcomeExistingServerBuild();
+  }
 
   // Non-blocking prerequisite status strip inside Welcome gate
   const welStrip = document.getElementById('welPrereqStatusStrip');
+  let existingNeedsUpdate = false;
   if (welStrip) {
     const msgs = [];
-    if (!ob.diskOk) msgs.push(`Low disk space on ${ob.driveLetter || 'C'}: (${ob.diskFreeGB} GB free, 45 GB+ recommended)`);
+    let stripCls = 'warn';
+    if (!ob.diskOk) {
+      msgs.push(`Low disk space on ${ob.driveLetter || 'C'}: (${ob.diskFreeGB} GB free, 45 GB+ recommended)`);
+      stripCls = 'err';
+    }
     if (ob.installRunning) {
       const pTxt = (prog && prog.detail) ? ` (${prog.detail})` : '';
       msgs.push(`SteamCMD/ARK install is currently running in the background${pTxt}.`);
-    } else if (!bothReady) {
+    } else if (serverInstalled) {
+      const bc = welcomeServerBuildCheck;
+      if (!bc) {
+        msgs.push('Existing ARK Dedicated Server detected! Checking if it is up to date...');
+        if (ob.diskOk) stripCls = 'ok';
+      } else if (bc.updateAvailable) {
+        existingNeedsUpdate = true;
+        const bTxt = (bc.installedBuild && bc.latestBuild) ? ` (Build ${bc.installedBuild} \u2192 ${bc.latestBuild})` : '';
+        msgs.push(`Existing ARK Dedicated Server detected \u2014 update available${bTxt}. Auto-Start will apply a fast delta update before booting!`);
+      } else if (bc.manifestMissing) {
+        existingNeedsUpdate = true;
+        msgs.push('Existing ARK Dedicated Server detected (missing Steam manifest). Auto-Start will verify it & download SteamCMD (~3 MB) if needed — no 30 GB re-download.');
+      } else {
+        const bTxt = bc.installedBuild ? ` (Build ${bc.installedBuild})` : '';
+        const scNote = !ob.steamCmdInstalled ? ' • SteamCMD (~3 MB) will be fetched automatically when needed.' : '';
+        msgs.push(`Existing ARK Dedicated Server detected & up to date${bTxt}.${scNote}`);
+        if (ob.diskOk) stripCls = 'ok';
+      }
+    } else {
       msgs.push('ARK Dedicated Server (~30 GB) is not installed yet — clicking Auto-Start installs it automatically (plus any mods) and boots your server.');
     }
     if (msgs.length > 0) {
       welStrip.style.display = 'block';
-      welStrip.className = 'alert ' + (!ob.diskOk ? 'err' : 'warn');
+      welStrip.className = 'alert ' + stripCls;
       welStrip.textContent = msgs.join(' • ');
     } else {
       welStrip.style.display = 'none';
@@ -2347,11 +2389,15 @@ function renderOnboardingGates(ob) {
   }
   const btnWelScr = document.getElementById('btnWelScratchAutoStart');
   if (btnWelScr) {
-    btnWelScr.textContent = bothReady ? 'Quick Start Server \u2192' : 'Install & Auto-Start Server \u2192';
+    btnWelScr.textContent = !serverInstalled
+      ? 'Install & Auto-Start Server \u2192'
+      : (existingNeedsUpdate ? 'Update & Auto-Start Server \u2192' : 'Quick Start Server \u2192');
   }
   const btnWelImp = document.getElementById('btnWelImportAutoStart');
   if (btnWelImp) {
-    btnWelImp.textContent = bothReady ? 'Import & Auto-Start Server \u2192' : 'Import, Install & Auto-Start \u2192';
+    btnWelImp.textContent = !serverInstalled
+      ? 'Import, Install & Auto-Start \u2192'
+      : (existingNeedsUpdate ? 'Import, Update & Auto-Start \u2192' : 'Import & Auto-Start Server \u2192');
   }
 
   // Surface one-shot auto-start outcome notice from backend watchdog

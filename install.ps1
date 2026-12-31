@@ -55,7 +55,7 @@ function Install-ArkManager {
         foreach ($item in @(Get-ChildItem -LiteralPath $SourceDir -Force)) {
             $target = Join-Path $DestDir $item.Name
             if ($item.PSIsContainer) {
-                if ($item.Name -in @("node_modules", ".vercel", ".git", "profiles", "clusters", "server", "backups", "steamcmd")) {
+                if ($item.Name -in @("node_modules", ".vercel", ".git", "profiles", "clusters", "mods-store", "server", "backups", "steamcmd")) {
                     continue
                 }
                 Copy-OverlayDirectory -SourceDir $item.FullName -DestDir $target
@@ -85,7 +85,10 @@ function Install-ArkManager {
         if ($norm -match '^[A-Za-z]:$') {
             return "$norm\ArkManager"
         }
-        $hasExisting = Test-Path -LiteralPath ([System.IO.Path]::Combine($norm, "ARK-Manager.bat"))
+        $hasExisting = (Test-Path -LiteralPath ([System.IO.Path]::Combine($norm, "ARK-Manager.bat"))) -or
+                       (Test-Path -LiteralPath ([System.IO.Path]::Combine($norm, "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))) -or
+                       (Test-Path -LiteralPath ([System.IO.Path]::Combine($norm, "profiles"))) -or
+                       (Test-Path -LiteralPath ([System.IO.Path]::Combine($norm, "mods-store")))
         if ($hasExisting) {
             return $norm
         }
@@ -163,6 +166,11 @@ function Install-ArkManager {
     }
 
     $installDir = [System.IO.Path]::GetFullPath($installDir).TrimEnd('\')
+
+    $existingSrvExe = [System.IO.Path]::Combine($installDir, "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe")
+    if (Test-Path -LiteralPath $existingSrvExe) {
+        Write-Host "[INFO] Detected existing ARK Dedicated Server at $installDir\server - preserving all server files." -ForegroundColor Green
+    }
 
     # Warn/confirm if an existing installation is detected
     $launcherPath = Join-Path $installDir "ARK-Manager.bat"

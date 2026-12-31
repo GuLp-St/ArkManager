@@ -2184,6 +2184,46 @@ function Sync-BackupScheduledTask {
     if ($Settings.enabled) { Enable-ScheduledTask -TaskName $BackupTaskName | Out-Null } else { Disable-ScheduledTask -TaskName $BackupTaskName | Out-Null }
 }
 
+function Get-ArkServerBuildStatus {
+    param([string]$Branch = "public")
+    if ([string]::IsNullOrWhiteSpace($Branch)) { $Branch = "public" }
+    $exePath = Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"
+    $serverInstalled = (Test-Path -LiteralPath $exePath)
+    $manifestMissing = (-not (Test-Path -LiteralPath $ManifestPath))
+    $installedBuild = $null
+    if (-not $manifestMissing) {
+        try {
+            $m = Select-String -Path $ManifestPath -Pattern '"buildid"\s+"(\d+)"' | Select-Object -First 1
+            if ($m) { $installedBuild = $m.Matches.Groups[1].Value }
+        } catch { }
+    }
+    $latestBuild = $null
+    $err = $null
+    if ($serverInstalled) {
+        try {
+            $info = Invoke-RestMethod -Uri "https://api.steamcmd.net/v1/info/376030" -TimeoutSec 6
+            $branchObj = $info.data.'376030'.depots.branches.$Branch
+            if ($branchObj -and $branchObj.buildid) {
+                $latestBuild = [string]$branchObj.buildid
+            } else {
+                $err = "Branch '$Branch' not found in Steam metadata."
+            }
+        } catch {
+            $err = $_.Exception.Message
+        }
+    }
+    return @{
+        ok              = $true
+        serverInstalled = $serverInstalled
+        branch          = $Branch
+        installedBuild  = $installedBuild
+        latestBuild     = $latestBuild
+        updateAvailable = [bool]($installedBuild -and $latestBuild -and ($installedBuild -ne $latestBuild))
+        manifestMissing = $manifestMissing
+        error           = $err
+    }
+}
+
 function Invoke-UpdateCheck {
     $cfg = Read-ConfigBat
     $branch = if ([string]::IsNullOrWhiteSpace($cfg["STEAM_BRANCH"])) { "public" } else { $cfg["STEAM_BRANCH"].Trim() }
@@ -4716,6 +4756,11 @@ function Get-OnboardingStatus {
             Send-Json -Response $res -Data (@{ ok = $true } + (Get-OnboardingStatus -FreshFirewall:$freshFw))
             continue
         }
+        if ($method -eq "GET" -and $path -eq "/api/onboarding/server-update-check") {
+            $bName = if ($req.QueryString["branch"]) { ([string]$req.QueryString["branch"]).Trim() } else { "public" }
+            Send-Json -Response $res -Data (Get-ArkServerBuildStatus -Branch $bName)
+            continue
+        }
         if ($method -eq "POST" -and $path -eq "/api/onboarding/install-server") {
             if (-not (Test-Path -LiteralPath $UpdateBat)) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "scripts/install-or-update.bat not found." } -StatusCode 404
@@ -4851,6 +4896,69 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Port conflict: $($portCheckQs.message). Change ports in Server Settings first." } -StatusCode 409
                 continue
             }
+
+            # Existing ARK server: auto-fetch SteamCMD (~3 MB) if missing and apply fast delta update if outdated
+            $rootScDirQs = Join-Path $RootDir "steamcmd"
+            $rootScExeQs = Join-Path $rootScDirQs "steamcmd.exe"
+            if (-not (Test-Path -LiteralPath $rootScExeQs)) {
+                try {
+                    $zipTmpQs = Join-Path $RootDir "steamcmd.zip"
+                    New-Item -ItemType Directory -Force -Path $rootScDirQs | Out-Null
+                    Invoke-WebRequest -Uri "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip" -OutFile $zipTmpQs -UseBasicParsing -TimeoutSec 20
+                    Expand-Archive -Path $zipTmpQs -DestinationPath $rootScDirQs -Force
+                    Remove-Item -LiteralPath $zipTmpQs -Force -ErrorAction SilentlyContinue
+                    Write-MgrLog -Category "system" -Level "ok" -ProfileId $targetId -Action "SteamCMD Auto-Fetched" -Detail "Downloaded SteamCMD (~3 MB) into steamcmd\ for existing ARK server."
+                } catch {
+                    Write-MgrLog -Category "system" -Level "warn" -ProfileId $targetId -Action "SteamCMD Auto-Fetch Skipped" -Detail $_.Exception.Message
+                }
+            }
+
+            $branchQs = if ([string]::IsNullOrWhiteSpace($cfgQs["STEAM_BRANCH"])) { "public" } else { $cfgQs["STEAM_BRANCH"].Trim() }
+            $buildChkQs = $null
+            try { $buildChkQs = Get-ArkServerBuildStatus -Branch $branchQs } catch { }
+            if ($buildChkQs -and ($buildChkQs.updateAvailable -or $buildChkQs.manifestMissing) -and -not (Get-Process -Name "ShooterGameServer" -ErrorAction SilentlyContinue)) {
+                $serverRootQs = Join-Path $RootDir "server"
+                $betaArgQs = if ($branchQs -and $branchQs -ine "public") { "-beta $branchQs " } else { "" }
+                $escScQs = $rootScExeQs.Replace("'", "''")
+                $escSrvQs = $serverRootQs.Replace("'", "''")
+                $escBatQs = $UpdateBat.Replace("'", "''")
+                $escRootQs = $RootDir.Replace("'", "''")
+                $escBetaQs = $betaArgQs.Replace("'", "''")
+                $updScriptQs = @"
+Set-Location -LiteralPath '$escRootQs'
+if (Test-Path -LiteralPath '$escScQs') {
+    Write-Host 'Updating existing ARK Dedicated Server (App 376030)...' -ForegroundColor Cyan
+    & '$escScQs' +force_install_dir '$escSrvQs' +login anonymous +app_update 376030 ${escBetaQs}validate +quit
+} elseif (Test-Path -LiteralPath '$escBatQs') {
+    Write-Host 'Running install-or-update.bat...' -ForegroundColor Cyan
+    & cmd.exe /c '"$escBatQs"'
+} else {
+    Write-Host 'Neither steamcmd.exe nor install-or-update.bat found!' -ForegroundColor Red
+}
+"@
+                [void]$script:PendingAutoStartAfterInstall.Add($targetId)
+                $script:PendingAutoStartSawRunningByProfile[$targetId] = $true
+                if ($script:AutoStartNoticeByProfile.ContainsKey($targetId)) {
+                    [void]$script:AutoStartNoticeByProfile.Remove($targetId)
+                }
+                Save-PendingAutoStartState
+                $script:IntentionalStopByProfile[$targetId] = $false
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
+                $encQs = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($updScriptQs))
+                $procUpdQs = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encQs) -WorkingDirectory $RootDir -PassThru
+                if ($procUpdQs -and $procUpdQs.Id) { [void]$script:ActiveInstallUpdatePids.Add([int]$procUpdQs.Id) }
+                Write-MgrLog -Category "updates" -Level "info" -ProfileId $targetId -Action "Quick Start (Updating Existing Server)" -Detail "Existing ARK server update/verify initiated (installed=$($buildChkQs.installedBuild), latest=$($buildChkQs.latestBuild)); auto-start armed."
+                Send-Json -Response $res -Data @{
+                    ok        = $true
+                    profileId = $targetId
+                    action    = "updating_and_queued"
+                    firewall  = $fwRes
+                    upnp      = $upnpRes
+                    message   = "Existing ARK Server detected with an update available - applying delta update and auto-starting '$targetId' once complete!$noteSuffix"
+                }
+                continue
+            }
+
             [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $targetId)
             if (-not (Test-Path -LiteralPath $LaunchScript)) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "launch-server.ps1 not found." } -StatusCode 404
