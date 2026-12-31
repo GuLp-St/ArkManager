@@ -580,10 +580,37 @@ public static class ArkLongPathModExtractor
 
     public static ArkModExtractResult ExtractMod(string workshopModDir, string modsOutputDir, ulong modId)
     {
-        return ExtractMod(workshopModDir, modsOutputDir, modId, true);
+        return ExtractMod(workshopModDir, modsOutputDir, modId, true, null, 0, 1, 1, 55.0, 35.0);
     }
 
     public static ArkModExtractResult ExtractMod(string workshopModDir, string modsOutputDir, ulong modId, bool showProgress)
+    {
+        return ExtractMod(workshopModDir, modsOutputDir, modId, showProgress, null, 0, 1, 1, 55.0, 35.0);
+    }
+
+    private static void WriteProgressJsonSafe(string path, int callerPid, string stage, ulong modId, int modIndex, int totalMods, int percent, string detail, int filesDone, int totalFiles, double mbDone, double speedMBs)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        try
+        {
+            string escDetail = (detail ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
+            string json = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "{{\"pid\":{0},\"stage\":\"{1}\",\"modId\":\"{2}\",\"modIndex\":{3},\"totalMods\":{4},\"percent\":{5},\"detail\":\"{6}\",\"filesDone\":{7},\"totalFiles\":{8},\"mbDone\":{9:F1},\"speedMBs\":{10:F1},\"updatedAt\":\"{11}\",\"error\":\"\"}}",
+                callerPid, stage, modId, modIndex, totalMods, percent, escDetail, filesDone, totalFiles, mbDone, speedMBs, DateTime.UtcNow.ToString("o"));
+            string tmp = path + ".tmp." + Guid.NewGuid().ToString("N").Substring(0, 6);
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            if (File.Exists(path))
+            {
+                try { File.Replace(tmp, path, null); return; }
+                catch { File.Copy(tmp, path, true); File.Delete(tmp); return; }
+            }
+            File.Move(tmp, path);
+        }
+        catch { }
+    }
+
+    public static ArkModExtractResult ExtractMod(string workshopModDir, string modsOutputDir, ulong modId, bool showProgress, string progressFilePath, int callerPid, int modIndex, int totalMods, double basePct, double spanPct)
     {
         ArkModExtractResult res = new ArkModExtractResult();
         try
@@ -633,12 +660,17 @@ public static class ArkLongPathModExtractor
             int timerDone = 0;
             Exception firstError = null;
             object errLock = new object();
-            int dop = Math.Min(Math.Max(Environment.ProcessorCount, 2), 6);
+            int dop = Math.Min(Math.Max(Environment.ProcessorCount, 2), 8);
             Stopwatch sw = Stopwatch.StartNew();
             Timer progressTimer = null;
 
-            if (showProgress)
+            if (showProgress || !string.IsNullOrEmpty(progressFilePath))
             {
+                if (!string.IsNullOrEmpty(progressFilePath))
+                {
+                    int initPct = (int)Math.Max(0, Math.Min(99, Math.Round(basePct)));
+                    WriteProgressJsonSafe(progressFilePath, callerPid, "extracting", modId, modIndex, totalMods, initPct, string.Format("Extracting mod {0} (0/{1} files)...", modId, totalFiles), 0, totalFiles, 0.0, 0.0);
+                }
                 progressTimer = new Timer(_ =>
                 {
                     if (Volatile.Read(ref timerDone) != 0) return;
@@ -651,9 +683,19 @@ public static class ArkLongPathModExtractor
                         double mb = written / 1048576.0;
                         double sec = sw.Elapsed.TotalSeconds;
                         double mbps = sec > 0.1 ? mb / sec : 0.0;
-                        Console.WriteLine(string.Format(
-                            "[PROGRESS] Extracting mod {0}: {1}/{2} files ({3:F0}%) - {4:F1} MB ({5:F1} MB/s)...",
-                            modId, done, totalFiles, pct, mb, mbps));
+                        string msg = string.Format(
+                            "Extracting mod {0}: {1}/{2} files ({3:F0}%) - {4:F1} MB ({5:F1} MB/s)",
+                            modId, done, totalFiles, pct, mb, mbps);
+                        if (showProgress)
+                        {
+                            Console.WriteLine("[PROGRESS] " + msg + "...");
+                        }
+                        if (!string.IsNullOrEmpty(progressFilePath))
+                        {
+                            double overall = basePct + (spanPct * (pct / 100.0));
+                            int overallInt = (int)Math.Max(0, Math.Min(99, Math.Round(overall)));
+                            WriteProgressJsonSafe(progressFilePath, callerPid, "extracting", modId, modIndex, totalMods, overallInt, msg, done, totalFiles, mb, mbps);
+                        }
                     }
                     catch { }
                 }, null, 2500, 2500);
@@ -770,7 +812,16 @@ function Invoke-ExtractArkMod {
         [Parameter(Mandatory = $true)][string]$WorkshopModDir,
         [Parameter(Mandatory = $true)][string]$ModsOutputDir,
         [Parameter(Mandatory = $true)][string]$ModId,
-        [bool]$ShowProgress = $true
+        [bool]$ShowProgress = $true,
+        [string]$ProgressFilePath = "",
+        [int]$CallerPid = 0,
+        [int]$ModIndex = 1,
+        [int]$TotalMods = 1,
+        [double]$BasePct = 55.0,
+        [double]$SpanPct = 35.0
     )
-    return [ArkLongPathModExtractor]::ExtractMod($WorkshopModDir, $ModsOutputDir, [uint64]$ModId, $ShowProgress)
+    if ([string]::IsNullOrWhiteSpace($ProgressFilePath)) {
+        return [ArkLongPathModExtractor]::ExtractMod($WorkshopModDir, $ModsOutputDir, [uint64]$ModId, $ShowProgress)
+    }
+    return [ArkLongPathModExtractor]::ExtractMod($WorkshopModDir, $ModsOutputDir, [uint64]$ModId, $ShowProgress, $ProgressFilePath, $CallerPid, $ModIndex, $TotalMods, $BasePct, $SpanPct)
 }

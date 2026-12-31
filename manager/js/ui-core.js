@@ -188,24 +188,42 @@
     if (pBox) pBox.innerHTML = _buildSparkSvg(players, '#22c55e', 'rgba(34,197,94,0.16)', 4);
   };
 
+  window.getSettingsDirtyCount = function getSettingsDirtyCountFallback() {
+    return 0;
+  };
+
   window.getCurrentTabDirtyLabel = function getCurrentTabDirtyLabel() {
     const active = document.querySelector('.nav button.active');
     const tab = active ? active.dataset.tab : '';
-    if (tab === 'settings' && typeof settingsDirtyState !== 'undefined' && settingsDirtyState && settingsDirtyState.size > 0) {
-      return 'Server Settings';
+    if (tab === 'settings' && typeof window.getSettingsDirtyCount === 'function' && window.getSettingsDirtyCount() > 0) {
+      return `Server Settings (${window.getSettingsDirtyCount()} unsaved)`;
     }
     if (tab === 'mods' && typeof modsDirtyState !== 'undefined' && modsDirtyState) {
       return 'Mods Manager';
     }
     if (tab === 'backups' && typeof window.backupScheduleDirtyCount === 'number' && window.backupScheduleDirtyCount > 0) {
-      return 'Backup Schedule';
+      return `Backup Schedule (${window.backupScheduleDirtyCount} unsaved)`;
     }
     return '';
   };
 
+  window.getAnyUnsavedLabel = function getAnyUnsavedLabel() {
+    const parts = [];
+    if (typeof window.getSettingsDirtyCount === 'function' && window.getSettingsDirtyCount() > 0) {
+      parts.push(`Server Settings (${window.getSettingsDirtyCount()})`);
+    }
+    if (typeof modsDirtyState !== 'undefined' && modsDirtyState) {
+      parts.push('Mods Manager');
+    }
+    if (typeof window.backupScheduleDirtyCount === 'number' && window.backupScheduleDirtyCount > 0) {
+      parts.push(`Backup Schedule (${window.backupScheduleDirtyCount})`);
+    }
+    return parts.join(', ');
+  };
+
   window.initUnsavedAndShortcuts = function initUnsavedAndShortcuts() {
     window.addEventListener('beforeunload', (e) => {
-      const label = window.getCurrentTabDirtyLabel();
+      const label = window.getAnyUnsavedLabel();
       if (label) {
         e.preventDefault();
         e.returnValue = `You have unsaved changes in ${label}.`;

@@ -187,6 +187,10 @@ function Build-RemoteHostSnapshot {
                 maintEnabled          = [bool]$auto.maintEnabled
                 maintWindow           = "$($auto.maintWindowStart)-$($auto.maintWindowEnd)"
                 updates               = $updSum
+                autoStartWhenReady    = $script:PendingAutoStartAfterInstall.Contains($profId)
+                modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $profId)
+                modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $profId } else { $null })
+                lastCrash             = $meta.lastCrash
             })
         }
     } finally {
@@ -216,6 +220,12 @@ function Build-RemoteHostSnapshot {
     $mgrUpd = $null
     try { $mgrUpd = Read-ManagerUpdateCache } catch { }
 
+    $instAct = $null
+    try {
+        $srvExeOk = (Test-Path -LiteralPath (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))
+        $instAct = Get-ArkInstallUpdateActivity -ServerExeInstalled $srvExeOk
+    } catch { }
+
     return @{
         generatedAt     = (Get-Date).ToString("o")
         activeProfileId = [string]$script:CurrentProfileId
@@ -224,6 +234,7 @@ function Build-RemoteHostSnapshot {
             ramTotalGB = if ($os) { [math]::Round($os.TotalVisibleMemorySize / 1MB, 2) } else { 0 }
             diskFreeGB = $diskFreeGB
         }
+        installActivity = $instAct
         managerUpdate   = $mgrUpd
         modProfiles     = $modProfiles
         profiles        = @($profilesList)
@@ -254,6 +265,11 @@ function Invoke-RemoteRelayCommand {
 
         switch ($action) {
             "start" {
+                $srvExeOkStart = (Test-Path -LiteralPath (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))
+                $actStart = Get-ArkInstallUpdateActivity -ServerExeInstalled $srvExeOkStart
+                if ($actStart.running) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "Install/update in progress. Use 'Auto-Start When Ready' instead." } }
+                }
                 if (Get-CurrentServerProc -ProfileId $targetId) {
                     return @{ status = "error"; result = @{ ok = $false; error = "Server '$targetId' is already running." } }
                 }
@@ -261,11 +277,65 @@ function Invoke-RemoteRelayCommand {
                 if ($pc.hasConflict) {
                     return @{ status = "error"; result = @{ ok = $false; error = "Port conflict: $($pc.message)" } }
                 }
+                $checkUpd = [bool](_GetP "checkUpdates" $false)
                 [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $targetId)
+                if ($script:PendingAutoStartAfterInstall.Contains($targetId)) {
+                    [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+                    Save-PendingAutoStartState
+                }
                 $script:IntentionalStopByProfile[$targetId] = $false
                 [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
-                Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
-                return @{ status = "done"; result = @{ ok = $true; message = "Started launch for '$targetId'." } }
+                $lArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId)
+                if (-not $checkUpd) { $lArgs += "-SkipModUpdates" }
+                Start-Process -FilePath "powershell.exe" -ArgumentList $lArgs -WorkingDirectory $RootDir
+                return @{ status = "done"; result = @{ ok = $true; message = "Started launch for '$targetId'$(if ($checkUpd) { ' (with pre-start update check)' } else { '' })." } }
+            }
+            "auto_start_when_ready" {
+                $enableAuto = _GetP "enabled" $null
+                $isOn = $script:PendingAutoStartAfterInstall.Contains($targetId)
+                $nextOn = if ($null -ne $enableAuto) { [bool]$enableAuto } else { -not $isOn }
+                if ($nextOn) {
+                    [void]$script:PendingAutoStartAfterInstall.Add($targetId)
+                    $srvExeAuto = (Test-Path -LiteralPath (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))
+                    $actAuto = Get-ArkInstallUpdateActivity -ServerExeInstalled $srvExeAuto
+                    if ($actAuto.running) { $script:PendingAutoStartSawRunningByProfile[$targetId] = $true }
+                } else {
+                    [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+                    if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
+                        [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
+                    }
+                }
+                Save-PendingAutoStartState
+                return @{ status = "done"; result = @{ ok = $true; autoStartWhenReady = $nextOn; message = "Auto-Start When Ready $(if ($nextOn) { 'enabled' } else { 'cancelled' }) for '$targetId'." } }
+            }
+            "mods_sync_files" {
+                if (Test-ProfileModSyncRunning -ProfileId $targetId) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "Mod install/update is already running for '$targetId'." } }
+                }
+                $syncModsScript = Join-Path $ScriptsDir "sync-mods.ps1"
+                if (-not (Test-Path -LiteralPath $syncModsScript)) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "scripts/sync-mods.ps1 not found." } }
+                }
+                $sArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $syncModsScript + '"'), "-ProfileId", $targetId, "-PauseOnError")
+                $procMs = Start-Process -FilePath "powershell.exe" -ArgumentList $sArgs -WorkingDirectory $RootDir -PassThru
+                if ($procMs -and $procMs.Id) {
+                    $script:ActiveModSyncPidByProfile[$targetId] = [int]$procMs.Id
+                }
+                return @{ status = "done"; result = @{ ok = $true; message = "Started mod install/update for '$targetId' on host PC!" } }
+            }
+            "dismiss_crash" {
+                $curMetaCr = Read-ProfileMeta -RootDir $RootDir -ProfileId $targetId
+                if ($null -ne $curMetaCr.lastCrash) {
+                    $updCr = @{
+                        at              = [string]$curMetaCr.lastCrash.at
+                        reason          = [string]$curMetaCr.lastCrash.reason
+                        logFile         = [string]$curMetaCr.lastCrash.logFile
+                        crashStackFound = [bool]$curMetaCr.lastCrash.crashStackFound
+                        dismissed       = $true
+                    }
+                    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ lastCrash = $updCr })
+                }
+                return @{ status = "done"; result = @{ ok = $true; message = "Last crash alert dismissed." } }
             }
             "stop" {
                 $proc = Get-CurrentServerProc -ProfileId $targetId

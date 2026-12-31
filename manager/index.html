@@ -100,6 +100,15 @@
         <div class="muted" style="font-size:11.5px;" id="dashInstallHint">You can configure Server Settings, Mods, Network, and Backups while the download finishes.</div>
       </div>
 
+      <div id="dashModSyncBanner" class="card mb install-progress-card" style="display:none; padding:12px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <strong style="font-size:13px; color:#e0f2fe;" id="dashModSyncTitle">Syncing Workshop Mods...</strong>
+          <span class="badge warn" id="dashModSyncPctBadge"><span class="dot"></span>0%</span>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:4px;" id="dashModSyncDetail">Preparing mod sync...</div>
+        <div class="boot-track"><div class="boot-fill" id="dashModSyncBarFill" style="width:8%;"></div></div>
+      </div>
+
       <div id="dashPrereqBanner" class="alert err" style="display:none; flex-wrap:wrap;">
         <div style="flex:1; min-width:220px;">
           <strong>Host Setup Incomplete:</strong> <span id="dashPrereqText">—</span>
@@ -113,6 +122,17 @@
       <div id="defaultPwBanner" class="alert warn" style="display:none;">
         <span><strong>Security warning:</strong> You are still using the default <code>ADMIN_PASSWORD</code>.</span>
         <button class="btn btn-amber btn-sm" onclick="switchTab('settings')">Change Password</button>
+      </div>
+
+      <div id="dashLastCrashCard" class="alert err" style="display:none; flex-wrap:wrap; align-items:center; gap:10px;">
+        <div style="flex:1; min-width:220px;">
+          <strong>Last Unexpected Crash</strong> <span class="muted mono" style="font-size:11px; margin-left:6px;" id="dashLastCrashTime"></span>
+          <div style="font-size:12px; margin-top:3px; word-break:break-word;" id="dashLastCrashReason">Server exited unexpectedly before auto-restart.</div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-primary" onclick="openLastCrashModal()">View Crash Log</button>
+          <button type="button" class="btn btn-sm" onclick="dismissLastCrash()">Dismiss</button>
+        </div>
       </div>
 
       <div class="grid grid-4 mb">
@@ -1163,6 +1183,15 @@
         </div>
       </div>
 
+      <div id="modsLiveProgressBanner" class="card mb install-progress-card" style="display:none; padding:12px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <strong style="font-size:13px; color:#e0f2fe;" id="modsLiveProgressTitle">Syncing Workshop Mods...</strong>
+          <span class="badge warn" id="modsLiveProgressPctBadge"><span class="dot"></span>0%</span>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:4px;" id="modsLiveProgressDetail">Preparing mod sync...</div>
+        <div class="boot-track"><div class="boot-fill" id="modsLiveProgressBarFill" style="width:8%;"></div></div>
+      </div>
+
       <!-- TOP ROW: GLOBAL MOD PROFILES + STEAM COLLECTION SYNC -->
       <div class="mod-top-grid">
         <div class="card" id="modProfilesCard">
@@ -1272,6 +1301,36 @@
           </table>
         </div>
         <div class="muted" style="font-size:11px; margin-top:7px;">Tip: Drag the <span class="mono">&#8942;&#8942;</span> handle to reorder, toggle switches to disable mods temporarily without deleting them, or <kbd style="background:#1e2536; border:1px solid var(--border); border-radius:4px; padding:0 4px;">Shift</kbd>+click checkboxes for bulk actions. Click <strong>Save Config</strong> when done.</div>
+      </div>
+
+      <!-- MOD VAULT STORAGE MANAGER -->
+      <div class="card" id="modVaultStorageCard" style="margin-top:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;">Mod Vault Storage</h3>
+            <div class="muted" style="font-size:12px; margin-top:2px;" id="modVaultSummary">Scanning shared Mod Vault...</div>
+          </div>
+          <div class="btn-row">
+            <span class="badge warn" id="modVaultCachePill" style="display:none; font-size:10.5px;"></span>
+            <button type="button" class="btn btn-sm" onclick="loadModVault()">Refresh</button>
+            <button type="button" class="btn btn-sm btn-red" id="btnCleanUnusedVault" onclick="pruneUnusedVaultMods()" disabled>No Unused Mods</button>
+          </div>
+        </div>
+        <div style="max-height:280px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; background:#12151e;">
+          <table>
+            <thead>
+              <tr>
+                <th>Mod</th>
+                <th style="width:105px;">Size</th>
+                <th>Used By Profiles</th>
+                <th style="width:100px; text-align:right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="modVaultTableBody">
+              <tr><td colspan="4" class="muted">Loading Mod Vault storage...</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -2037,8 +2096,26 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="crashLogModal" onclick="if(event.target===this) closeLastCrashModal()">
+    <div class="modal" style="max-width:780px; width:94%;">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0;">Last Crash Log Snapshot</h3>
+          <div class="muted mono" style="font-size:11px; margin-top:2px;" id="crashLogMeta">—</div>
+        </div>
+        <button class="btn btn-sm" type="button" onclick="closeLastCrashModal()">Close</button>
+      </div>
+      <pre id="crashLogPre" class="mono" style="background:#0d1018; border:1px solid var(--border); border-radius:8px; padding:12px; max-height:420px; overflow:auto; font-size:11.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word; margin:0;"></pre>
+      <div class="btn-row" style="justify-content:flex-end; margin-top:12px;">
+        <button type="button" class="btn btn-sm" onclick="dismissLastCrash(); closeLastCrashModal();">Dismiss Alert</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="closeLastCrashModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
 <script src="/ark-ini-schema.js"></script>
 <script src="/js/ui-core.js"></script>
+<script src="/js/mods-vault.js"></script>
 <script>
 const SCHEMA = window.ARK_SCHEMA || { launchFlags: [], launchUrlParams: [], iniFiles: { gus: [], game: [], engine: [] } };
 const asArr = v => Array.isArray(v) ? v : (v == null ? [] : [v]);
@@ -3105,6 +3182,22 @@ async function onTopProfileChange(val) {
 
 async function switchLocalProfile(profileId) {
   if (!profileId || profileId === activeProfileIdState) return;
+  if (typeof window.getAnyUnsavedLabel === 'function') {
+    const dirty = window.getAnyUnsavedLabel();
+    if (dirty) {
+      const ok = await uiConfirm({
+        title: 'Unsaved Changes',
+        message: `You have unsaved changes in ${dirty}.\n\nSwitch profiles and discard unsaved changes?`,
+        confirmText: 'Switch Anyway',
+        variant: 'amber'
+      });
+      if (!ok) {
+        const sel = document.getElementById('topProfileSelect');
+        if (sel) sel.value = 'local:' + activeProfileIdState;
+        return;
+      }
+    }
+  }
   const { data } = await api('/api/profiles/select', 'POST', { profileId });
   if (!data.ok) return toast(data.error || 'Failed to switch profile.', 'err');
   activeProfileIdState = data.activeProfileId;
@@ -3605,6 +3698,12 @@ async function refreshStatus() {
     document.getElementById('connLan').textContent = h.localIp ? `${h.localIp}:${qPort}` : '—';
 
     renderManagerUpdateInfo(data.managerUpdate);
+    if (typeof window.renderModSyncProgressBanners === 'function') {
+      window.renderModSyncProgressBanners(data.modSyncProgress, !!data.modSyncRunning);
+    }
+    if (typeof window.renderLastCrashCard === 'function') {
+      window.renderLastCrashCard(data.lastCrash);
+    }
     if (data.lastSelfUpdate && data.lastSelfUpdate.updatedAt) {
       const lu = data.lastSelfUpdate;
       const seenKey = 'arkmgr_lastSelfUpd_' + lu.updatedAt;
@@ -4726,24 +4825,47 @@ function updatePendingSaveBadge() {
   const gameDirty = Object.keys(iniState.game.dirty).length > 0;
   const engineDirty = Object.keys(iniState.engine.dirty).length > 0;
 
-  const setDot = (tab, isDirty) => {
+  const setDot = (tab, isDirty, cnt) => {
     const btn = document.querySelector(`.ss-subtabs button[data-sstab="${tab}"]`);
-    if (btn) btn.classList.toggle('has-dirty', isDirty);
+    if (!btn) return;
+    btn.classList.toggle('has-dirty', isDirty);
+    let badge = btn.querySelector('.ss-cnt-pill');
+    if (cnt && cnt > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'ss-cnt-pill';
+        badge.style.cssText = 'margin-left:5px;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,0.22);color:#fcd34d;font-size:10px;font-weight:700;';
+        btn.appendChild(badge);
+      }
+      badge.textContent = String(cnt);
+    } else if (badge) {
+      badge.remove();
+    }
   };
-  setDot('general', generalDirty);
-  setDot('launch', launchDirty);
-  setDot('gus', gusDirty);
-  setDot('game', gameDirty);
-  setDot('engine', engineDirty);
+  const gusCnt = Object.keys(iniState.gus.dirty).length;
+  const gameCnt = Object.keys(iniState.game.dirty).length;
+  const engCnt = Object.keys(iniState.engine.dirty).length;
+  const genCnt = (ssDirtyFlags.profile ? 1 : 0) + (ssDirtyFlags.config ? 1 : 0);
+  const launchCnt = ssDirtyFlags.launch ? 1 : 0;
+  setDot('general', generalDirty, genCnt);
+  setDot('launch', launchDirty, launchCnt);
+  setDot('gus', gusDirty, gusCnt);
+  setDot('game', gameDirty, gameCnt);
+  setDot('engine', engineDirty, engCnt);
 
-  const count = (ssDirtyFlags.profile ? 1 : 0) + (ssDirtyFlags.config ? 1 : 0) + (ssDirtyFlags.launch ? 1 : 0)
-    + Object.keys(iniState.gus.dirty).length + Object.keys(iniState.game.dirty).length + Object.keys(iniState.engine.dirty).length;
+  const count = genCnt + launchCnt + gusCnt + gameCnt + engCnt;
+  window.getSettingsDirtyCount = () => count;
   const lbl = document.getElementById('ssPendingLabel');
   if (lbl) lbl.textContent = count > 0 ? `${count} pending change${count === 1 ? '' : 's'}` : 'All saved';
   const btn = document.getElementById('ssSaveAllBtn');
   if (btn) {
-    if (ssMode === 'raw') btn.textContent = 'Save Raw File';
-    else btn.textContent = count > 0 ? `Save All (${count})` : 'Save All Changes';
+    if (ssMode === 'raw') {
+      btn.textContent = 'Save Raw File';
+      btn.className = 'btn btn-primary';
+    } else {
+      btn.textContent = count > 0 ? `Save All Changes (${count})` : 'Save All Changes';
+      btn.className = count > 0 ? 'btn btn-amber' : 'btn btn-primary';
+    }
   }
 }
 
@@ -5776,11 +5898,17 @@ async function loadMods() {
     modSyncPollTimer = null;
   }
 
+  if (typeof window.renderModSyncProgressBanners === 'function') {
+    window.renderModSyncProgressBanners(data.modSyncProgress, syncRunning);
+  }
   modsInSyncState = !!data.inSync;
   modsDirtyState = false;
   modsSavedBaseline = getModsStateSnapshot();
   populateModProfilesSelect();
   renderModsTable();
+  if (!syncRunning && typeof window.loadModVault === 'function') {
+    window.loadModVault();
+  }
 }
 
 function renderQuickAddChips() {

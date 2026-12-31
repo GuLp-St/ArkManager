@@ -519,6 +519,7 @@ function Read-ProfileMeta {
         customHost           = ""
         disabledMods         = @()
         lastRestoredBackup   = $null
+        lastCrash            = $null
     }
     if (-not (Test-Path $p.ProfileJson)) { return $defaults }
     try {
@@ -586,6 +587,18 @@ function Read-ProfileMeta {
         }
         if ($null -ne $obj.vpnProvider -and @("auto","tailscale","zerotier","radmin","hamachi","custom") -contains ([string]$obj.vpnProvider).ToLowerInvariant()) {
             $defaults.vpnProvider = ([string]$obj.vpnProvider).ToLowerInvariant()
+        }
+        if ($null -ne $obj.PSObject.Properties["lastCrash"] -and $null -ne $obj.lastCrash) {
+            $lc = $obj.lastCrash
+            if ($null -ne $lc.PSObject.Properties["at"] -and $lc.at) {
+                $defaults.lastCrash = @{
+                    at              = [string]$lc.at
+                    reason          = if ($null -ne $lc.PSObject.Properties["reason"]) { [string]$lc.reason } else { "Server exited unexpectedly." }
+                    logFile         = if ($null -ne $lc.PSObject.Properties["logFile"]) { [string]$lc.logFile } else { "" }
+                    crashStackFound = if ($null -ne $lc.PSObject.Properties["crashStackFound"]) { [bool]$lc.crashStackFound } else { $false }
+                    dismissed       = if ($null -ne $lc.PSObject.Properties["dismissed"]) { [bool]$lc.dismissed } else { $false }
+                }
+            }
         }
         if ($null -ne $obj.customHost) { $defaults.customHost = ([string]$obj.customHost).Trim() }
         if ($null -ne $obj.PSObject.Properties["disabledMods"] -and $null -ne $obj.disabledMods) {
@@ -681,6 +694,9 @@ function Write-ProfileMeta {
     foreach ($k in @($Meta.Keys)) {
         if ($k -eq "disabledMods" -and $null -ne $Meta[$k]) {
             $cur[$k] = @($Meta[$k])
+        }
+        elseif ($k -eq "lastCrash") {
+            $cur[$k] = $Meta[$k]
         }
         elseif ($null -ne $Meta[$k]) {
             $cur[$k] = $Meta[$k]

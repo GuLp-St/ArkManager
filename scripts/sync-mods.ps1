@@ -63,7 +63,51 @@ foreach ($d in @($vault.VaultRoot, $vault.ExtractedDir, $vault.WorkshopCacheDir,
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $modLog = Join-Path $p.LogsDir "mod-download.log"
+$progressFilePath = Join-Path $p.ProfileDir "mod-sync-progress.json"
 $legacySharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
+
+function Write-ModSyncProgress {
+    param(
+        [string]$Stage,
+        [string]$ModId = "",
+        [int]$ModIndex = 0,
+        [int]$TotalMods = 0,
+        [int]$Percent = 0,
+        [string]$Detail = "",
+        [int]$FilesDone = 0,
+        [int]$TotalFiles = 0,
+        [double]$MbDone = 0.0,
+        [double]$SpeedMBs = 0.0,
+        [string]$ErrorText = ""
+    )
+    try {
+        $obj = @{
+            pid        = $PID
+            stage      = $Stage
+            modId      = $ModId
+            modIndex   = $ModIndex
+            totalMods  = $TotalMods
+            percent    = [math]::Max(0, [math]::Min(100, $Percent))
+            detail     = $Detail
+            filesDone  = $FilesDone
+            totalFiles = $TotalFiles
+            mbDone     = [math]::Round($MbDone, 1)
+            speedMBs   = [math]::Round($SpeedMBs, 1)
+            updatedAt  = (Get-Date).ToUniversalTime().ToString("o")
+            error      = $ErrorText
+        }
+        $json = $obj | ConvertTo-Json -Compress
+        $tmp = $progressFilePath + ".tmp." + [guid]::NewGuid().ToString("N").Substring(0, 6)
+        [System.IO.File]::WriteAllText($tmp, $json, $utf8NoBom)
+        if (Test-Path -LiteralPath $progressFilePath) {
+            try { [System.IO.File]::Replace($tmp, $progressFilePath, $null); return }
+            catch { Move-Item -LiteralPath $tmp -Destination $progressFilePath -Force; return }
+        }
+        Move-Item -LiteralPath $tmp -Destination $progressFilePath -Force
+    } catch { }
+}
+
+Write-ModSyncProgress -Stage "checking" -TotalMods $allModsList.Count -Percent 5 -Detail ("Checking " + $allModsList.Count + " configured mod(s) in Mod Vault...")
 
 # Step 0: Zero-redownload migration into shared mods-store\extracted
 foreach ($midMig in $allModsList) {
@@ -293,6 +337,8 @@ if ($modsToSync.Count -gt 0) {
                 $elapsedBeat = ((Get-Date) - $lastBeat).TotalSeconds
                 if ($mb -ne $lastMb -or $curId -ne $lastMod -or $elapsedBeat -ge 15) {
                     Write-Host ("[PROGRESS] [{0}] Mod {1} ({2}/{3} done) - {4} MB in cache..." -f $Label, $curId, $doneIds.Count, $ModIds.Count, $mb) -ForegroundColor DarkCyan
+                    $dlPct = if ($ModIds.Count -gt 0) { 10 + [int][math]::Round(45.0 * ([double]$doneIds.Count / [double]$ModIds.Count)) } else { 20 }
+                    Write-ModSyncProgress -Stage "downloading" -ModId $curId -ModIndex ($doneIds.Count + 1) -TotalMods $ModIds.Count -Percent $dlPct -Detail ("Downloading [$Label] mod $curId ($($doneIds.Count)/$($ModIds.Count) done) - $mb MB") -MbDone $mb
                     $lastMb = $mb
                     $lastMod = $curId
                     $lastBeat = Get-Date
@@ -415,7 +461,9 @@ if ($modsToSync.Count -gt 0) {
             }
             Write-Host ("[INFO] Extracting mod {0} ({1}/{2}) into Mod Vault with long-path support..." -f $mid, $idx, $modsToSync.Count) -ForegroundColor Cyan
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            $extRes = Invoke-ExtractArkMod -WorkshopModDir $wsModDir -ModsOutputDir $vault.ExtractedDir -ModId $mid
+            $perModSpan = if ($modsToSync.Count -gt 0) { 35.0 / [double]$modsToSync.Count } else { 35.0 }
+            $perModBase = 55.0 + (($idx - 1) * $perModSpan)
+            $extRes = Invoke-ExtractArkMod -WorkshopModDir $wsModDir -ModsOutputDir $vault.ExtractedDir -ModId $mid -ProgressFilePath $progressFilePath -CallerPid $PID -ModIndex $idx -TotalMods $modsToSync.Count -BasePct $perModBase -SpanPct $perModSpan
             $sw.Stop()
             if ($extRes -and $extRes.Ok -and (Test-ModFullyInstalled -ModsDir $vault.ExtractedDir -ModId $mid)) {
                 $totalFiles = $extRes.ExtractedFiles + $extRes.CopiedFiles + $extRes.SkippedFiles
@@ -433,6 +481,7 @@ if ($modsToSync.Count -gt 0) {
 
     # Step 3: Mandatory Post-Install Re-Check (+ 2x validate recovery pass)
     Write-Host "[MOD RE-CHECK] Step 3/4: Re-verifying all $($allModsList.Count) configured mod(s)..." -ForegroundColor Cyan
+    Write-ModSyncProgress -Stage "verifying" -TotalMods $allModsList.Count -Percent 92 -Detail ("Re-verifying " + $allModsList.Count + " configured mod(s)...")
     $failedAfterPass1 = @($allModsList | Where-Object { -not (Test-ModFullyInstalled -ModsDir $vault.ExtractedDir -ModId $_) })
     if ($failedAfterPass1.Count -gt 0) {
         Write-Host "[MOD RE-CHECK] $($failedAfterPass1.Count) mod(s) incomplete ($($failedAfterPass1 -join ', ')) - running clean validate & re-extract recovery..." -ForegroundColor Yellow
@@ -451,7 +500,7 @@ if ($modsToSync.Count -gt 0) {
                 $wsRec = Find-WorkshopModSourceDir -ModId $fmid
                 if ($wsRec) {
                     Write-Host "[RECOVERY] Re-extracting mod $fmid into Mod Vault..." -ForegroundColor Cyan
-                    $null = Invoke-ExtractArkMod -WorkshopModDir $wsRec -ModsOutputDir $vault.ExtractedDir -ModId $fmid
+                    $null = Invoke-ExtractArkMod -WorkshopModDir $wsRec -ModsOutputDir $vault.ExtractedDir -ModId $fmid -ProgressFilePath $progressFilePath -CallerPid $PID -ModIndex 1 -TotalMods 1 -BasePct 80.0 -SpanPct 12.0
                     if (Test-ModFullyInstalled -ModsDir $vault.ExtractedDir -ModId $fmid) {
                         Remove-RawWorkshopCacheForMod -ModId $fmid
                     }
@@ -489,9 +538,12 @@ if ($stillNotReady.Count -gt 0) {
     try {
         Write-ManagerActivityLog -RootDir $RootDir -Category "server" -Level "error" -ProfileId $p.ProfileId -Action "Mod Sync Failed" -Detail ("Incomplete mod(s): " + ($stillNotReady -join ", ") + ". See mod-download.log.")
     } catch { }
+    Write-ModSyncProgress -Stage "error" -TotalMods $allModsList.Count -Percent 100 -Detail ("Failed verifying: " + ($stillNotReady -join ", ")) -ErrorText ("Incomplete mod(s): " + ($stillNotReady -join ", "))
     if ($PauseOnError) { Start-Sleep -Seconds 5 }
     exit 1
 }
 
+Write-ModSyncProgress -Stage "done" -TotalMods $allModsList.Count -Percent 100 -Detail ("All " + $allModsList.Count + "/" + $allModsList.Count + " mod(s) verified & linked.")
 Write-Host ("[OK] Step 4/4: All {0}/{0} mod(s) verified in vault & linked to profile '$($p.ProfileId)'!" -f $allModsList.Count) -ForegroundColor Green
 exit 0
+

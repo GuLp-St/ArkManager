@@ -181,6 +181,10 @@ $RemoteRelayLib = Join-Path $ScriptDir "lib\remote-relay.ps1"
 if (Test-Path -LiteralPath $RemoteRelayLib) {
     . $RemoteRelayLib
 }
+$DiagVaultLib = Join-Path $ScriptDir "lib\diagnostics-and-vault.ps1"
+if (Test-Path -LiteralPath $DiagVaultLib) {
+    . $DiagVaultLib
+}
 $UpdateBat = Join-Path $ScriptsDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
 $ArkDataJs = Join-Path $ScriptDir "ark-data.js"
@@ -3688,6 +3692,7 @@ function Invoke-PendingAutoStartCheck {
 function Invoke-Watchdog {
     $now = Get-Date
     $script:LastWatchdogHeartbeatAt = $now
+    try { Poll-BackgroundWatchdogUpdateChecks } catch { }
     try { Invoke-PendingAutoStartCheck } catch { }
     $savedCtx = $script:CurrentProfileId
     $doFast = (($now - $script:LastFastWatchdogCheck).TotalSeconds -ge 15)
@@ -3736,8 +3741,17 @@ function Invoke-Watchdog {
                     }
                     $shouldRecover = ($script:WasRunningByProfile[$profId] -or ($isStartupRun -and [bool]$metaFast.expectedRunning))
                     if ($autoFast.crashAutoRestart -and $shouldRecover -and -not $script:IntentionalStopByProfile[$profId]) {
+                        $crashDetail = "Server exited unexpectedly; auto-restarting (24/7 watchdog)."
+                        try {
+                            if (Get-Command -Name "Save-LastCrashSnapshot" -ErrorAction SilentlyContinue) {
+                                $cSnap = Save-LastCrashSnapshot -RootDir $RootDir -ProfileId $profId -LogsDir $LogsDir
+                                if ($cSnap -and $cSnap.reason) {
+                                    $crashDetail = "Crash reason: $($cSnap.reason) (auto-restarting)."
+                                }
+                            }
+                        } catch { }
                         Write-Host ("[WATCHDOG {0}] Profile '$profId' exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
-                        Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Crash Auto-Restart" -Detail "Server exited unexpectedly; auto-restarting (24/7 watchdog)."
+                        Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Crash Auto-Restart" -Detail $crashDetail
                         $script:IntentionalStopByProfile[$profId] = $false
                         if (Test-Path $LaunchScript) {
                             Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $profId) -WorkingDirectory $RootDir
@@ -3773,7 +3787,24 @@ function Invoke-Watchdog {
                         }
                     }
                     if ($needCheck) {
-                        try { [void](Invoke-UpdateCheck) } catch { }
+                        try {
+                            if (Get-Command -Name "Start-BackgroundArkUpdateCheck" -ErrorAction SilentlyContinue) {
+                                $cfgBg = Read-ConfigBat
+                                $bgBranch = if ([string]::IsNullOrWhiteSpace($cfgBg["STEAM_BRANCH"])) { "public" } else { $cfgBg["STEAM_BRANCH"].Trim() }
+                                $bgModIds = @(Get-AllConfiguredModIds -Cfg $cfgBg)
+                                $bgLocalMods = @{}
+                                foreach ($bmid in $bgModIds) {
+                                    $bgLocalMods[$bmid] = Get-LocalModMarkerInfo -ModsDir $ModsDir -ModId $bmid
+                                }
+                                $bgKnown = @{}
+                                if ($KnownMods) {
+                                    foreach ($kk in @($KnownMods.Keys)) { $bgKnown[$kk] = [string]$KnownMods[$kk] }
+                                }
+                                [void](Start-BackgroundArkUpdateCheck -Branch $bgBranch -ManifestPath $ManifestPath -ModIds $bgModIds -LocalModMap $bgLocalMods -KnownModsMap $bgKnown -CachePath $UpdateCachePath)
+                            } else {
+                                [void](Invoke-UpdateCheck)
+                            }
+                        } catch { }
                     }
                 }
 
@@ -3889,7 +3920,14 @@ function Invoke-Watchdog {
                 }
             }
             if ($needMgrCheck) {
-                try { [void](Invoke-ManagerUpdateCheck) } catch { }
+                try {
+                    if (Get-Command -Name "Start-BackgroundManagerUpdateCheck" -ErrorAction SilentlyContinue) {
+                        $bgRepoInfo = Get-ManagerRepoInfo
+                        [void](Start-BackgroundManagerUpdateCheck -RepoInfo $bgRepoInfo -CachePath $ManagerUpdateCachePath)
+                    } else {
+                        [void](Invoke-ManagerUpdateCheck)
+                    }
+                } catch { }
             }
         }
         $script:StartupUpdateCheckDone = $true
@@ -3906,6 +3944,14 @@ $Listener.Prefixes.Add($Prefix)
 $Listener.Start()
 if (Get-Command -Name "Invoke-PruneManagerActivityLog" -ErrorAction SilentlyContinue) {
     [void](Invoke-PruneManagerActivityLog -RootDir $RootDir)
+}
+if (Get-Command -Name "Invoke-BackupTempSweep" -ErrorAction SilentlyContinue) {
+    try {
+        $swRes = Invoke-BackupTempSweep -RootDir $RootDir -OlderThanMinutes 60
+        if ($swRes -and $swRes.removedCount -gt 0) {
+            Write-MgrLog -Category "backups" -Level "info" -Action "Temp Folder Sweep" -Detail "Cleaned $($swRes.removedCount) orphaned temp folder(s), freeing $($swRes.freedMB) MB."
+        }
+    } catch { }
 }
 try {
     $stHydrate = Read-ManagerState -RootDir $RootDir
@@ -4739,6 +4785,9 @@ function Get-OnboardingStatus {
                 updates               = (Read-UpdateCacheSummary)
                 managerUpdate         = (Read-ManagerUpdateCache)
                 lastSelfUpdate        = (Read-LastSelfUpdate)
+                modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $activeId)
+                modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $activeId } else { $null })
+                lastCrash             = $activeMeta.lastCrash
                 backupStorageWarnings = @(try {
                     $bsStat = Read-BackupSettings
                     if ($bsStat.localAllocEnabled) {
@@ -6641,6 +6690,7 @@ if (Test-Path -LiteralPath '$escSc') {
                 knownCatalog       = @(Get-PopularModCatalog)
                 installedLibrary   = @($installedLibrary)
                 modSyncRunning     = (Test-ProfileModSyncRunning -ProfileId $script:CurrentProfileId)
+                modSyncProgress    = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $script:CurrentProfileId } else { $null })
             }
             continue
         }
@@ -6708,6 +6758,47 @@ if (Test-Path -LiteralPath '$escSc') {
                 running = $true
                 message = "Launched mod installer/updater window for '$targetId'!"
             }
+            continue
+        }
+        if ($method -eq "GET" -and $path -eq "/api/mods/vault") {
+            if (-not (Get-Command -Name "Get-ModVaultStorageReport" -ErrorAction SilentlyContinue)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Mod vault diagnostics module not loaded." } -StatusCode 500
+                continue
+            }
+            Send-Json -Response $res -Data (Get-ModVaultStorageReport -RootDir $RootDir)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/mods/vault/prune") {
+            $body = @{}
+            try { $body = Read-RequestJson -Request $req } catch { $body = @{} }
+            $reqIds = @()
+            if ($body -and $body.ContainsKey("modIds") -and $body["modIds"]) {
+                $reqIds = @($body["modIds"] | ForEach-Object { [string]$_ })
+            }
+            $pRes = Remove-UnusedVaultMods -RootDir $RootDir -ModIds $reqIds
+            if ($pRes.removedIds -and $pRes.removedIds.Count -gt 0) {
+                Write-MgrLog -Category "config" -Level "ok" -Action "Mod Vault Cleaned" -Detail ("Removed $($pRes.removedIds.Count) unused mod(s) (" + ($pRes.removedIds -join ", ") + "), freeing $($pRes.freedMB) MB.")
+            }
+            Send-Json -Response $res -Data $pRes -StatusCode $(if ($pRes.ok) { 200 } else { 409 })
+            continue
+        }
+        if ($method -eq "GET" -and $path -eq "/api/crash-log") {
+            Send-Json -Response $res -Data (Read-LastCrashLogText -RootDir $RootDir -ProfileId $script:CurrentProfileId)
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/crash-log/dismiss") {
+            $curMetaCrash = Read-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId
+            if ($null -ne $curMetaCrash.lastCrash) {
+                $updatedCrash = @{
+                    at              = [string]$curMetaCrash.lastCrash.at
+                    reason          = [string]$curMetaCrash.lastCrash.reason
+                    logFile         = [string]$curMetaCrash.lastCrash.logFile
+                    crashStackFound = [bool]$curMetaCrash.lastCrash.crashStackFound
+                    dismissed       = $true
+                }
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta @{ lastCrash = $updatedCrash })
+            }
+            Send-Json -Response $res -Data @{ ok = $true }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/mods/lookup") {
@@ -7071,6 +7162,15 @@ if (Test-Path -LiteralPath '$escSc') {
                 $null = Copy-ProfileBackupStage -RootDir $RootDir -ProfileId $curId -StageDir $stageDir -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave
                 if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
                 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+                if (Get-Command -Name "Test-BackupZipIntegrity" -ErrorAction SilentlyContinue) {
+                    $zipChk = Test-BackupZipIntegrity -ZipPath $zipPath
+                    if (-not $zipChk.ok) {
+                        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+                        Write-MgrLog -Category "backups" -Level "error" -ProfileId $curId -Action "Backup Integrity Failed" -Detail "Corrupt archive $zipName removed: $($zipChk.error)"
+                        Send-Json -Response $res -Data @{ ok = $false; error = "Backup integrity check failed: $($zipChk.error)" } -StatusCode 500
+                        continue
+                    }
+                }
                 $info = Get-Item $zipPath
                 $sizeMB = [math]::Round($info.Length / 1MB, 2)
                 $cloudUpload = $null

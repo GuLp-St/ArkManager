@@ -284,6 +284,24 @@ try {
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
+    # Verify zip archive central directory and entry count immediately after creation
+    $vZip = $null
+    try {
+        $vZip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+        if ($vZip.Entries.Count -le 0) {
+            throw "Created backup archive contains 0 entries."
+        }
+        $null = $vZip.Entries[0].FullName
+    } catch {
+        if ($null -ne $vZip) { try { $vZip.Dispose() } catch { } }
+        $vZip = $null
+        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+        Write-BackupLog "ERROR: Backup integrity verification failed for $zipName ($($_.Exception.Message)) - corrupt archive removed."
+        throw "Backup integrity check failed: $($_.Exception.Message)"
+    } finally {
+        if ($null -ne $vZip) { try { $vZip.Dispose() } catch { } }
+    }
+
     $info = Get-Item -LiteralPath $zipPath
     $sizeMB = [math]::Round($info.Length / 1MB, 2)
 

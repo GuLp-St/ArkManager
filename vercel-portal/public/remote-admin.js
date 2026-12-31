@@ -409,6 +409,25 @@
     sendRemoteCmd('load_mod_profile', { modProfileId: id }, 'Apply this Mod Profile to the selected server?\n\nRestart the server afterward to load the new mods.');
   };
 
+  window.raGetCheckUpdatesOnStart = function raGetCheckUpdatesOnStart() {
+    try {
+      const v = localStorage.getItem('ra_checkUpdatesOnStart');
+      return v === null ? true : (v === '1');
+    } catch (e) {
+      return true;
+    }
+  };
+
+  window.raSetCheckUpdatesOnStart = function raSetCheckUpdatesOnStart(checked) {
+    try { localStorage.setItem('ra_checkUpdatesOnStart', checked ? '1' : '0'); } catch (e) { }
+  };
+
+  window.raStartServer = function raStartServer() {
+    const chk = document.getElementById('raCheckUpdOnStart');
+    const checkUpdates = chk ? !!chk.checked : window.raGetCheckUpdatesOnStart();
+    sendRemoteCmd('start', { checkUpdates });
+  };
+
   function renderRemoteAdmin(force = false) {
     const headerHost = document.getElementById('raHostLabel');
     const hostBadge = document.getElementById('raHostBadge');
@@ -479,7 +498,51 @@
       const pls = metrics.map(m => Number(m.players || 0));
       const lastM = metrics.length ? metrics[metrics.length - 1] : { ramMB: p.ramMB || 0, cpuPct: 0, players: p.playersOnline || 0 };
 
-      body.innerHTML = cmdBanner + `
+      const inst = snap.installActivity || null;
+      const instHtml = (inst && inst.running)
+        ? `<div class="card mb" style="border-color:rgba(56,189,248,0.45);background:rgba(14,165,233,0.08);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <strong style="color:#e0f2fe;">${_esc(inst.mode === 'install' ? 'Installing SteamCMD & ARK Server...' : 'Updating ARK Server...')}</strong>
+                <div class="muted" style="font-size:12px;margin-top:2px;">${_esc(inst.stage || 'SteamCMD active...')}</div>
+              </div>
+              <button class="btn btn-sm ${p.autoStartWhenReady ? 'btn-amber' : 'btn-green'}" onclick="sendRemoteCmd('auto_start_when_ready',{enabled:${!p.autoStartWhenReady}})">${p.autoStartWhenReady ? 'Auto-Start: ON (Cancel)' : 'Auto-Start When Ready'}</button>
+            </div>
+            ${typeof inst.percent === 'number' ? `<div style="height:8px;border-radius:999px;background:#10141d;margin-top:8px;overflow:hidden;"><div style="height:100%;width:${Math.max(4, Math.min(100, Math.round(inst.percent)))}%;background:linear-gradient(90deg,#38bdf8,#22c55e);"></div></div>` : ''}
+          </div>`
+        : '';
+
+      const msp = p.modSyncProgress || null;
+      const modSyncActive = !!(p.modSyncRunning || (msp && msp.active));
+      const modSyncHtml = modSyncActive
+        ? `<div class="card mb" style="border-color:rgba(56,189,248,0.42);">
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;">
+              <strong>Mod Sync: ${_esc((msp && msp.modId) ? ('Mod ' + msp.modId) : 'Running...')}</strong>
+              <span class="pill info">${msp && typeof msp.percent === 'number' ? (Math.round(msp.percent) + '%') : 'ACTIVE'}</span>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:3px;">${_esc((msp && msp.detail) || 'Downloading / extracting mods on host PC...')}</div>
+            <div style="height:8px;border-radius:999px;background:#10141d;margin-top:8px;overflow:hidden;">
+              <div style="height:100%;width:${msp && typeof msp.percent === 'number' ? Math.max(5, Math.min(100, Math.round(msp.percent))) : 25}%;background:linear-gradient(90deg,#38bdf8,#22c55e);"></div>
+            </div>
+          </div>`
+        : '';
+
+      const lc = p.lastCrash || null;
+      const crashHtml = (lc && !lc.dismissed && lc.at)
+        ? `<div class="card mb" style="border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.08);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:180px;">
+                <strong style="color:#fca5a5;">Last Unexpected Crash</strong>
+                <span class="muted" style="font-size:11px;margin-left:6px;">${_esc(new Date(lc.at).toLocaleString())}</span>
+                <div style="font-size:12px;margin-top:3px;word-break:break-word;">${_esc(lc.reason || 'Server exited unexpectedly.')}</div>
+              </div>
+              <button class="btn btn-sm" onclick="sendRemoteCmd('dismiss_crash')">Dismiss</button>
+            </div>
+          </div>`
+        : '';
+
+      const chkUpdOn = window.raGetCheckUpdatesOnStart();
+      body.innerHTML = cmdBanner + instHtml + modSyncHtml + crashHtml + `
         <div class="card mb">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <div>
@@ -499,7 +562,7 @@
         <div class="card mb">
           <h3 style="margin:0 0 10px;">Quick Controls</h3>
           <div class="ra-btn-grid">
-            <button class="btn btn-green" ${p.running ? 'disabled' : ''} onclick="sendRemoteCmd('start')">Start Server</button>
+            <button class="btn btn-green" ${(p.running || (inst && inst.running)) ? 'disabled' : ''} onclick="raStartServer()">Start Server</button>
             <button class="btn btn-primary" ${st !== 'online' ? 'disabled' : ''} onclick="sendRemoteCmd('save_world')">Save World</button>
             <button class="btn btn-amber" ${!p.running ? 'disabled' : ''} onclick="sendRemoteCmd('restart', { backupFirst: true }, 'Gracefully restart (with backup first)?')">Restart + Backup</button>
             <button class="btn btn-amber" ${!p.running ? 'disabled' : ''} onclick="sendRemoteCmd('restart', { backupFirst: false }, 'Gracefully restart server?')">Quick Restart</button>
@@ -510,6 +573,10 @@
             <button class="btn" ${p.running ? 'disabled' : ''} onclick="sendRemoteCmd('update_server', {}, 'Run ARK Server update?')">Update Server</button>
             <button class="btn" onclick="sendRemoteCmd('run_maintenance', {}, 'Run full Maintenance cycle now?')">Run Maintenance</button>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;cursor:pointer;">
+            <input type="checkbox" id="raCheckUpdOnStart" ${chkUpdOn ? 'checked' : ''} onchange="raSetCheckUpdatesOnStart(this.checked)" style="width:15px;height:15px;">
+            <span>Update before Start (ARK, Mods &amp; Manager)</span>
+          </label>
         </div>
         <div class="card">
           <h3 style="margin:0 0 10px;">Live Telemetry</h3>
@@ -647,6 +714,7 @@
             <div class="ra-stat"><div class="stat-label">ArkManager UI</div><div style="font-weight:700;">${mgrUpd.updateAvailable ? 'Update Available' : 'Up to date'}</div></div>
           </div>
           <div class="btn-row">
+            <button class="btn btn-sm btn-green" ${p.modSyncRunning ? 'disabled' : ''} onclick="sendRemoteCmd('mods_sync_files',{},'Install missing mods and update outdated mods on host PC now?')">${p.modSyncRunning ? 'Syncing Mods...' : 'Install / Update Mods'}</button>
             <button class="btn btn-sm btn-amber" onclick="sendRemoteCmd('run_maintenance',{},'Run full maintenance restart now?')">Run Maintenance Now</button>
             <button class="btn btn-sm btn-primary" onclick="sendRemoteCmd('update_manager',{},'Update & restart ArkManager UI on host PC? Running game servers stay untouched.')">Update ArkManager UI</button>
           </div>
