@@ -26,6 +26,7 @@ if exist "%ROOT%\manager\server.ps1" set "IS_ARK_DIR=1"
 if exist "%ROOT%\server" set "IS_ARK_DIR=1"
 if exist "%ROOT%\profiles" set "IS_ARK_DIR=1"
 if exist "%ROOT%\steamcmd" set "IS_ARK_DIR=1"
+if exist "%ROOT%\mods-store" set "IS_ARK_DIR=1"
 if "%IS_ARK_DIR%"=="0" (
     echo [ERROR] Could not find any ARK Server Manager files or folders in:
     echo         %ROOT%
@@ -52,8 +53,8 @@ echo     3. Delete all Windows Firewall rules matching "ARK Server*"
 echo        (ports 7777-7778 UDP, 27015 UDP, 27020 TCP, 41641 UDP, etc.)
 echo     4. Remove Desktop and Start Menu shortcuts ("ARK Server Manager.lnk")
 echo     5. Permanently delete ALL server profiles, world saves, local backups,
-echo        configs, ARK dedicated server binaries (server\), SteamCMD, and
-echo        the entire manager folder.
+echo        configs, Shared Mod Vault (mods-store\), ARK dedicated server binaries
+echo        (server\), SteamCMD, and the entire manager folder.
 echo.
 echo   NOTE: External Cloud Storage backups (S3 / R2 / WebDAV) are NOT deleted.
 echo         This action CANNOT be undone!
@@ -309,7 +310,7 @@ if (-not $FilesOnly) {
             }
             elseif ($name -in @('powershell.exe', 'pwsh.exe')) {
                 if ($cmd -and $cmd.IndexOf($normRoot, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                    if ($cmd -match '(?i)(server\.ps1|launch-server\.ps1|backup-now\.ps1|update-manager\.ps1|extract-ark-mod\.ps1)') {
+                    if ($cmd -match '(?i)(server\.ps1|launch-server\.ps1|backup-now\.ps1|update-manager\.ps1|extract-ark-mod\.ps1|sync-mods\.ps1|stop-all-servers\.ps1)') {
                         $shouldStop = $true
                     }
                 }

@@ -383,3 +383,43 @@ export async function pruneOldRemoteCommands() {
   const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   await sb.from('remote_commands').delete().lt('created_at', cutoffIso);
 }
+
+// --- Lightweight in-memory rate limiting for auth endpoints ---
+const _rlBuckets = new Map();
+
+export function getClientIp(req) {
+  const xff = String((req && req.headers && req.headers['x-forwarded-for']) || '');
+  if (xff) return xff.split(',')[0].trim().slice(0, 64);
+  return String((req && req.socket && req.socket.remoteAddress) || 'unknown').slice(0, 64);
+}
+
+export function checkRateLimit(key, maxHits, windowMs) {
+  const now = Date.now();
+  if (_rlBuckets.size > 500) {
+    for (const [k, v] of _rlBuckets.entries()) {
+      if (!v || v.resetAt <= now) _rlBuckets.delete(k);
+    }
+  }
+  const entry = _rlBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxHits) {
+    return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+export function recordRateLimitHit(key, windowMs) {
+  const now = Date.now();
+  const entry = _rlBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    _rlBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return;
+  }
+  entry.count += 1;
+}
+
+export function resetRateLimit(key) {
+  _rlBuckets.delete(key);
+}

@@ -187,10 +187,7 @@ if (Test-Path -LiteralPath $DiagVaultLib) {
 }
 $UpdateBat = Join-Path $ScriptsDir "install-or-update.bat"
 $IndexHtml = Join-Path $ScriptDir "index.html"
-$ArkDataJs = Join-Path $ScriptDir "ark-data.js"
 $ArkIniSchemaJs = Join-Path $ScriptDir "ark-ini-schema.js"
-$CaballusMapImg = Join-Path $ScriptDir "caballus-map.jpg"
-$CaballusMapDataJs = Join-Path $ScriptDir "caballus-map-data.js"
 $IconPng = Join-Path $ScriptDir "icon.png"
 $FaviconIco = Join-Path $ScriptDir "favicon.ico"
 $MapsDir = Join-Path $ScriptDir "maps"
@@ -3741,15 +3738,34 @@ function Invoke-Watchdog {
                     }
                     $shouldRecover = ($script:WasRunningByProfile[$profId] -or ($isStartupRun -and [bool]$metaFast.expectedRunning))
                     if ($autoFast.crashAutoRestart -and $shouldRecover -and -not $script:IntentionalStopByProfile[$profId]) {
+                        $existingLoop = if (Get-Command -Name "Get-ProfileCrashLoopState" -ErrorAction SilentlyContinue) { Get-ProfileCrashLoopState -ProfileId $profId } else { $null }
+                        if ($existingLoop -and $existingLoop.paused) {
+                            $script:WasRunningByProfile[$profId] = $false
+                            continue
+                        }
+                        $crashReasonOnly = "Server exited unexpectedly."
                         $crashDetail = "Server exited unexpectedly; auto-restarting (24/7 watchdog)."
                         try {
                             if (Get-Command -Name "Save-LastCrashSnapshot" -ErrorAction SilentlyContinue) {
                                 $cSnap = Save-LastCrashSnapshot -RootDir $RootDir -ProfileId $profId -LogsDir $LogsDir
                                 if ($cSnap -and $cSnap.reason) {
+                                    $crashReasonOnly = [string]$cSnap.reason
                                     $crashDetail = "Crash reason: $($cSnap.reason) (auto-restarting)."
                                 }
                             }
                         } catch { }
+                        $loopRes = $null
+                        if (Get-Command -Name "Register-ProfileCrashEvent" -ErrorAction SilentlyContinue) {
+                            $loopRes = Register-ProfileCrashEvent -ProfileId $profId -Reason $crashReasonOnly -MaxCrashes 3 -WindowMinutes 10
+                        }
+                        if ($loopRes -and $loopRes.loopPaused) {
+                            $pauseMsg = "Server crashed $($loopRes.count) times within 10 minutes; auto-restart paused until manually resumed. Last reason: $crashReasonOnly"
+                            Write-Host ("[WATCHDOG {0}] CRASH-LOOP GUARD PAUSED profile '$profId'!" -f $now.ToString("HH:mm:ss")) -ForegroundColor Red
+                            Write-MgrLog -Category "server" -Level "error" -ProfileId $profId -Action "Crash-Loop Guard Paused" -Detail $pauseMsg
+                            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{ expectedRunning = $false })
+                            $script:WasRunningByProfile[$profId] = $false
+                            continue
+                        }
                         Write-Host ("[WATCHDOG {0}] Profile '$profId' exited unexpectedly - auto-restarting..." -f $now.ToString("HH:mm:ss")) -ForegroundColor Yellow
                         Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Crash Auto-Restart" -Detail $crashDetail
                         $script:IntentionalStopByProfile[$profId] = $false
@@ -4046,6 +4062,33 @@ while ($Running -and $Listener.IsListening) {
     if ($path -eq "") { $path = "/" }
     $method = $req.HttpMethod.ToUpperInvariant()
 
+    # Cross-origin (CSRF) protection for state-changing localhost requests
+    if ($method -notin @("GET", "HEAD", "OPTIONS")) {
+        $csrfBlocked = $false
+        foreach ($hdrName in @("Origin", "Referer")) {
+            $hdrVal = [string]$req.Headers[$hdrName]
+            if ([string]::IsNullOrWhiteSpace($hdrVal)) { continue }
+            try {
+                $u = [uri]$hdrVal
+                if (($u.Host -notin @("localhost", "127.0.0.1", "[::1]")) -or ($u.Port -ne $Port)) {
+                    $csrfBlocked = $true
+                    break
+                }
+            } catch {
+                $csrfBlocked = $true
+                break
+            }
+        }
+        if ($csrfBlocked) {
+            try {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Blocked cross-origin request." } -StatusCode 403
+            } catch {
+                try { $res.Close() } catch { }
+            }
+            continue
+        }
+    }
+
     # Bind request context to ?profile=<id> or activeProfileId
     $reqProfId = if ($req.QueryString["profile"]) { [string]$req.QueryString["profile"] } else { Get-ActiveProfileId -RootDir $RootDir }
     [void](Set-ActiveProfileContext -ProfileId $reqProfId)
@@ -4092,17 +4135,6 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
 
-        if ($method -eq "GET" -and $path -eq "/ark-data.js") {
-            if (Test-Path $ArkDataJs) {
-                $js = [System.IO.File]::ReadAllText($ArkDataJs, [System.Text.Encoding]::UTF8)
-                Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
-            }
-            else {
-                Send-Text -Response $res -Text "manager/ark-data.js not found" -StatusCode 404
-            }
-            continue
-        }
-
         if ($method -eq "GET" -and $path -eq "/ark-ini-schema.js") {
             if (Test-Path $ArkIniSchemaJs) {
                 $js = [System.IO.File]::ReadAllText($ArkIniSchemaJs, [System.Text.Encoding]::UTF8)
@@ -4110,17 +4142,6 @@ while ($Running -and $Listener.IsListening) {
             }
             else {
                 Send-Text -Response $res -Text "manager/ark-ini-schema.js not found" -StatusCode 404
-            }
-            continue
-        }
-
-        if ($method -eq "GET" -and $path -eq "/caballus-map-data.js") {
-            if (Test-Path $CaballusMapDataJs) {
-                $js = [System.IO.File]::ReadAllText($CaballusMapDataJs, [System.Text.Encoding]::UTF8)
-                Send-Text -Response $res -Text $js -ContentType "application/javascript; charset=utf-8"
-            }
-            else {
-                Send-Text -Response $res -Text "manager/caballus-map-data.js not found" -StatusCode 404
             }
             continue
         }
@@ -4153,22 +4174,6 @@ while ($Running -and $Listener.IsListening) {
             }
             else {
                 Send-Text -Response $res -Text "manager/favicon.ico not found" -StatusCode 404
-            }
-            continue
-        }
-
-        if ($method -eq "GET" -and $path -eq "/caballus-map.jpg") {
-            if (Test-Path $CaballusMapImg) {
-                $imgBytes = [System.IO.File]::ReadAllBytes($CaballusMapImg)
-                $res.StatusCode = 200
-                $res.ContentType = "image/jpeg"
-                $res.ContentLength64 = $imgBytes.Length
-                $res.Headers.Add("Cache-Control", "public, max-age=86400")
-                $res.OutputStream.Write($imgBytes, 0, $imgBytes.Length)
-                $res.Close()
-            }
-            else {
-                Send-Text -Response $res -Text "manager/caballus-map.jpg not found" -StatusCode 404
             }
             continue
         }
@@ -4788,6 +4793,7 @@ function Get-OnboardingStatus {
                 modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $activeId)
                 modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $activeId } else { $null })
                 lastCrash             = $activeMeta.lastCrash
+                crashLoopPaused       = $(if (Get-Command -Name "Get-ProfileCrashLoopState" -ErrorAction SilentlyContinue) { Get-ProfileCrashLoopState -ProfileId $activeId } else { $null })
                 backupStorageWarnings = @(try {
                     $bsStat = Read-BackupSettings
                     if ($bsStat.localAllocEnabled) {
@@ -5543,6 +5549,9 @@ if (Test-Path -LiteralPath '$escScQs') {
             }
             if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
                 [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
+            }
+            if (Get-Command -Name "Clear-ProfileCrashLoopState" -ErrorAction SilentlyContinue) {
+                Clear-ProfileCrashLoopState -ProfileId $targetId
             }
 
             $outdatedMods = 0
@@ -6799,6 +6808,63 @@ if (Test-Path -LiteralPath '$escSc') {
                 [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta @{ lastCrash = $updatedCrash })
             }
             Send-Json -Response $res -Data @{ ok = $true }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/crash-loop/resume") {
+            $body = @{}
+            try { $body = Read-RequestJson -Request $req } catch { $body = @{} }
+            $targetId = if ($body -and $body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            if (Get-Command -Name "Clear-ProfileCrashLoopState" -ErrorAction SilentlyContinue) {
+                Clear-ProfileCrashLoopState -ProfileId $targetId
+            }
+            $startNow = ($body -and $body.ContainsKey("startServer") -and [bool]$body["startServer"])
+            Write-MgrLog -Category "server" -Level "info" -ProfileId $targetId -Action "Crash-Loop Guard Resumed" -Detail "Watchdog auto-restart resumed manually$(if ($startNow) { ' and server launch initiated.' } else { '.' })"
+            if ($startNow -and -not (Get-CurrentServerProc -ProfileId $targetId) -and (Test-Path -LiteralPath $LaunchScript)) {
+                $script:IntentionalStopByProfile[$targetId] = $false
+                [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
+                Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
+            }
+            Send-Json -Response $res -Data @{ ok = $true; message = "Crash-loop guard resumed for '$targetId'$(if ($startNow) { ' and starting server.' } else { '.' })" }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/server/stop-all") {
+            $savedStopCtx = $script:CurrentProfileId
+            $stoppedList = [System.Collections.Generic.List[string]]::new()
+            $skippedNoRcon = [System.Collections.Generic.List[string]]::new()
+            try {
+                foreach ($pidAll in @(Get-LocalProfileIds -RootDir $RootDir)) {
+                    $prAll = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $pidAll
+                    if (-not $prAll) { continue }
+                    [void](Set-ActiveProfileContext -ProfileId $pidAll)
+                    $script:IntentionalStopByProfile[$pidAll] = $true
+                    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $pidAll -Meta @{ expectedRunning = $false })
+                    $cfgAll = Read-ConfigBat
+                    if ($cfgAll["ENABLE_RCON"] -ieq "true" -and $cfgAll["RCON_PORT"] -match '^\d+$') {
+                        try {
+                            [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgAll["RCON_PORT"], $cfgAll["ADMIN_PASSWORD"], "Broadcast Server shutting down - saving world!")
+                            [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgAll["RCON_PORT"], $cfgAll["ADMIN_PASSWORD"], "SaveWorld")
+                            Start-Sleep -Seconds 2
+                            [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgAll["RCON_PORT"], $cfgAll["ADMIN_PASSWORD"], "DoExit")
+                            $stoppedList.Add($pidAll)
+                        } catch {
+                            $skippedNoRcon.Add($pidAll)
+                        }
+                    } else {
+                        $skippedNoRcon.Add($pidAll)
+                    }
+                }
+            } finally {
+                if ($savedStopCtx) { [void](Set-ActiveProfileContext -ProfileId $savedStopCtx) }
+            }
+            $sumAll = "Save & DoExit sent to $($stoppedList.Count) server(s)" + $(if ($skippedNoRcon.Count -gt 0) { "; $($skippedNoRcon.Count) skipped (no RCON): " + ($skippedNoRcon -join ", ") } else { "." })
+            Write-MgrLog -Category "server" -Level "ok" -Action "Save & Stop All" -Detail $sumAll
+            Send-Json -Response $res -Data @{
+                ok            = $true
+                stoppedCount  = $stoppedList.Count
+                profiles      = @($stoppedList)
+                skippedNoRcon = @($skippedNoRcon)
+                message       = $sumAll
+            }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/mods/lookup") {

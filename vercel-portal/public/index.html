@@ -9,6 +9,9 @@
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0c0f15">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ArkManager">
 <style>
   :root {
     --bg: #0c0f15;
@@ -2601,6 +2604,13 @@ function renderCodex() {
 setInterval(() => { if (activeServer && !document.hidden) refreshActiveServer(); }, 30000);
 </script>
 <script src="/remote-admin.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+</script>
 </body>
 </html>
 

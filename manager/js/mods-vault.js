@@ -224,28 +224,155 @@
     if (typeof loadMods === 'function') loadMods();
   };
 
-  window.renderLastCrashCard = function renderLastCrashCard(lastCrash) {
+  window.renderLastCrashCard = function renderLastCrashCard(lastCrash, crashLoopPaused) {
     const card = document.getElementById('dashLastCrashCard');
     if (!card) return;
-    if (!lastCrash || lastCrash.dismissed || !lastCrash.at) {
+    const isPaused = !!(crashLoopPaused && crashLoopPaused.paused);
+    const hasCrash = !!(lastCrash && !lastCrash.dismissed && lastCrash.at);
+    if (!hasCrash && !isPaused) {
       card.style.display = 'none';
       return;
     }
     card.style.display = 'flex';
+    const titleEl = document.getElementById('dashLastCrashTitle');
     const timeEl = document.getElementById('dashLastCrashTime');
     const reasonEl = document.getElementById('dashLastCrashReason');
+    const loopEl = document.getElementById('dashCrashLoopBanner');
+    const resumeBtn = document.getElementById('btnDashResumeCrashLoop');
+
+    if (titleEl) titleEl.textContent = isPaused ? 'Crash-Loop Guard Paused' : 'Last Unexpected Crash';
+    if (loopEl) {
+      loopEl.style.display = isPaused ? 'block' : 'none';
+      if (isPaused) {
+        loopEl.textContent = `Auto-restart paused after ${crashLoopPaused.count || 3} crashes within ${crashLoopPaused.windowMinutes || 10} minutes.`;
+      }
+    }
+    if (resumeBtn) resumeBtn.style.display = isPaused ? 'inline-flex' : 'none';
     if (timeEl) {
+      const ts = (isPaused && crashLoopPaused.pausedAt) || (lastCrash && lastCrash.at) || '';
       try {
-        const dt = new Date(lastCrash.at);
-        timeEl.textContent = Number.isNaN(dt.getTime()) ? String(lastCrash.at) : dt.toLocaleString();
+        const dt = new Date(ts);
+        timeEl.textContent = Number.isNaN(dt.getTime()) ? String(ts) : dt.toLocaleString();
       } catch (e) {
-        timeEl.textContent = String(lastCrash.at);
+        timeEl.textContent = String(ts);
       }
     }
     if (reasonEl) {
-      reasonEl.textContent = lastCrash.reason || 'Server exited unexpectedly before auto-restart.';
+      reasonEl.textContent = (isPaused && crashLoopPaused.reason) || (lastCrash && lastCrash.reason) || 'Server exited unexpectedly before auto-restart.';
     }
   };
+
+  window.resumeCrashWatchdog = async function resumeCrashWatchdog(startNow) {
+    const { data } = await api('/api/crash-loop/resume', 'POST', { startServer: !!startNow });
+    if (data && data.ok) {
+      toast(data.message || 'Crash-loop guard resumed!', 'ok');
+      if (typeof refreshStatus === 'function') refreshStatus();
+    } else {
+      toast((data && data.error) || 'Failed to resume watchdog.', 'err');
+    }
+  };
+
+  window.stopAllRunningServers = async function stopAllRunningServers() {
+    if (typeof uiConfirm === 'function') {
+      const ok = await uiConfirm({
+        title: 'Save & Stop All Servers',
+        message: 'Broadcast shutdown, save world, and gracefully stop ALL currently running ARK server profiles?',
+        confirmText: 'Save & Stop All',
+        variant: 'amber'
+      });
+      if (!ok) return;
+    }
+    const btn = document.getElementById('btnStopAllServers');
+    if (btn) { btn.disabled = true; btn.textContent = 'Stopping All...'; }
+    try {
+      const { data } = await api('/api/server/stop-all', 'POST', {});
+      if (data && data.ok) {
+        toast(data.message || 'Save & Stop All sent!', 'ok');
+      } else {
+        toast((data && data.error) || 'Failed to stop all servers.', 'err');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      if (typeof refreshStatus === 'function') refreshStatus();
+    }
+  };
+
+  const _NOTIF_LS_KEY = 'arkmgr_browserNotifs';
+  let _prevSrvStateByProf = {};
+  let _seenCrashAtByProf = {};
+
+  function _syncNotifBtn() {
+    const btn = document.getElementById('btnBrowserNotifToggle');
+    if (!btn) return;
+    let on = false;
+    try { on = localStorage.getItem(_NOTIF_LS_KEY) === '1'; } catch (e) { }
+    if (typeof Notification !== 'undefined' && Notification.permission === 'denied') on = false;
+    btn.textContent = on ? 'Alerts: ON' : 'Alerts: OFF';
+    btn.className = on ? 'btn btn-sm btn-green' : 'btn btn-sm';
+  }
+
+  window.toggleBrowserNotifs = async function toggleBrowserNotifs() {
+    if (typeof Notification === 'undefined') {
+      toast('Browser notifications are not supported here.', 'warn');
+      return;
+    }
+    let cur = false;
+    try { cur = localStorage.getItem(_NOTIF_LS_KEY) === '1'; } catch (e) { }
+    if (cur) {
+      try { localStorage.setItem(_NOTIF_LS_KEY, '0'); } catch (e) { }
+      _syncNotifBtn();
+      toast('Browser alerts turned off.', 'ok');
+      return;
+    }
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (perm !== 'granted') {
+      toast('Notification permission denied by browser.', 'warn');
+      _syncNotifBtn();
+      return;
+    }
+    try { localStorage.setItem(_NOTIF_LS_KEY, '1'); } catch (e) { }
+    _syncNotifBtn();
+    toast('Browser alerts enabled! You will be notified on server online & crashes.', 'ok');
+  };
+
+  window.checkServerBrowserNotifications = function checkServerBrowserNotifications(statusData) {
+    _syncNotifBtn();
+    if (!statusData || !statusData.activeProfileId) return;
+    let on = false;
+    try { on = localStorage.getItem(_NOTIF_LS_KEY) === '1'; } catch (e) { }
+    if (!on || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+
+    const pid = statusData.activeProfileId;
+    const srvState = (statusData.server && statusData.server.state) || 'offline';
+    const prevState = _prevSrvStateByProf[pid];
+    if (prevState === 'starting' && srvState === 'online') {
+      try {
+        new Notification('ARK Server Online', {
+          body: `${(statusData.config && statusData.config.sessionName) || pid} is ready to join!`,
+          icon: '/icon.png'
+        });
+      } catch (e) { }
+    }
+    _prevSrvStateByProf[pid] = srvState;
+
+    const lc = statusData.lastCrash;
+    const crashAt = lc && !lc.dismissed && lc.at ? String(lc.at) : '';
+    if (crashAt && _seenCrashAtByProf[pid] && _seenCrashAtByProf[pid] !== crashAt) {
+      try {
+        new Notification('ARK Server Crash Detected', {
+          body: `${pid}: ${(lc.reason || 'Unexpected exit').slice(0, 120)}`,
+          icon: '/icon.png'
+        });
+      } catch (e) { }
+    }
+    if (crashAt) _seenCrashAtByProf[pid] = crashAt;
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', _syncNotifBtn);
+  } else {
+    _syncNotifBtn();
+  }
 
   window.openLastCrashModal = async function openLastCrashModal() {
     const modal = document.getElementById('crashLogModal');
@@ -289,3 +416,4 @@
     }
   };
 })();
+

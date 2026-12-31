@@ -3,6 +3,8 @@
 
 $script:BgMgrUpdateJob = $null
 $script:BgArkUpdateJob = $null
+$script:CrashHistoryByProfile = @{}
+$script:CrashLoopPausedByProfile = @{}
 $script:ArkDiagUtf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Write-DiagTextNoBom {
@@ -876,3 +878,59 @@ function Start-BackgroundArkUpdateCheck {
         return $false
     }
 }
+
+function Register-ProfileCrashEvent {
+    param(
+        [string]$ProfileId,
+        [string]$Reason = "",
+        [int]$MaxCrashes = 3,
+        [int]$WindowMinutes = 10
+    )
+    if ([string]::IsNullOrWhiteSpace($ProfileId)) {
+        return @{ count = 0; loopPaused = $false; state = $null }
+    }
+    $now = Get-Date
+    $cutoff = $now.AddMinutes(-[math]::Max(1, $WindowMinutes))
+    $list = [System.Collections.Generic.List[datetime]]::new()
+    if ($script:CrashHistoryByProfile.ContainsKey($ProfileId)) {
+        foreach ($dt in @($script:CrashHistoryByProfile[$ProfileId])) {
+            if ($dt -ge $cutoff) { $list.Add($dt) }
+        }
+    }
+    $list.Add($now)
+    $script:CrashHistoryByProfile[$ProfileId] = $list
+    $cnt = $list.Count
+    if ($cnt -ge $MaxCrashes) {
+        $state = @{
+            paused        = $true
+            count         = $cnt
+            windowMinutes = $WindowMinutes
+            pausedAt      = $now.ToUniversalTime().ToString("o")
+            reason        = if ($Reason) { $Reason } else { "Server crashed $cnt times within $WindowMinutes minutes." }
+        }
+        $script:CrashLoopPausedByProfile[$ProfileId] = $state
+        return @{ count = $cnt; loopPaused = $true; state = $state }
+    }
+    return @{ count = $cnt; loopPaused = $false; state = $null }
+}
+
+function Get-ProfileCrashLoopState {
+    param([string]$ProfileId)
+    if ([string]::IsNullOrWhiteSpace($ProfileId)) { return $null }
+    if ($script:CrashLoopPausedByProfile.ContainsKey($ProfileId)) {
+        return $script:CrashLoopPausedByProfile[$ProfileId]
+    }
+    return $null
+}
+
+function Clear-ProfileCrashLoopState {
+    param([string]$ProfileId)
+    if ([string]::IsNullOrWhiteSpace($ProfileId)) { return }
+    if ($script:CrashHistoryByProfile.ContainsKey($ProfileId)) {
+        [void]$script:CrashHistoryByProfile.Remove($ProfileId)
+    }
+    if ($script:CrashLoopPausedByProfile.ContainsKey($ProfileId)) {
+        [void]$script:CrashLoopPausedByProfile.Remove($ProfileId)
+    }
+}
+

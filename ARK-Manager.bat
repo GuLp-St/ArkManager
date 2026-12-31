@@ -11,6 +11,7 @@ if /I "%ACTION%"=="install" goto :do_install
 if /I "%ACTION%"=="update" goto :do_install
 if /I "%ACTION%"=="backup" goto :do_backup
 if /I "%ACTION%"=="firewall" goto :do_firewall
+if /I "%ACTION%"=="stop-all" goto :do_stop_all
 if /I "%ACTION%"=="start" goto :do_start
 
 REM Default: open ARK Server Manager Web UI immediately (handles first-time setup checklist & install)
@@ -26,6 +27,10 @@ exit /b %ERRORLEVEL%
 
 :do_firewall
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPTS%\setup-firewall.ps1"
+exit /b %ERRORLEVEL%
+
+:do_stop_all
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPTS%\stop-all-servers.ps1"
 exit /b %ERRORLEVEL%
 
 :do_start

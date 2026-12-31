@@ -362,6 +362,7 @@ function Build-RemoteHostSnapshot {
                 modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $profId)
                 modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $profId } else { $null })
                 lastCrash             = $meta.lastCrash
+                crashLoopPaused       = $(if (Get-Command -Name "Get-ProfileCrashLoopState" -ErrorAction SilentlyContinue) { Get-ProfileCrashLoopState -ProfileId $profId } else { $null })
                 lastCrashLog          = $lastCrashLog
                 liveServerLog         = $liveServerLog
             })
@@ -587,6 +588,47 @@ function Invoke-RemoteRelayCommand {
                     [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ lastCrash = $updCr })
                 }
                 return @{ status = "done"; result = @{ ok = $true; message = "Last crash alert dismissed." } }
+            }
+            "resume_crash_watchdog" {
+                if (Get-Command -Name "Clear-ProfileCrashLoopState" -ErrorAction SilentlyContinue) {
+                    Clear-ProfileCrashLoopState -ProfileId $targetId
+                }
+                $startNow = [bool](_GetP "startServer" $false)
+                if ($startNow -and -not (Get-CurrentServerProc -ProfileId $targetId) -and (Test-Path -LiteralPath $LaunchScript)) {
+                    $script:IntentionalStopByProfile[$targetId] = $false
+                    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
+                    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $targetId) -WorkingDirectory $RootDir
+                }
+                Write-MgrLog -Category "server" -Level "info" -ProfileId $targetId -Action "Remote Crash-Loop Resumed" -Detail "Crash-loop guard resumed from Remote Admin$(if ($startNow) { ' and server started.' } else { '.' })"
+                return @{ status = "done"; result = @{ ok = $true; message = "Crash-loop guard resumed for '$targetId'$(if ($startNow) { ' and starting server.' } else { '.' })" } }
+            }
+            "stop_all_servers" {
+                $stoppedAll = [System.Collections.Generic.List[string]]::new()
+                $skippedAll = [System.Collections.Generic.List[string]]::new()
+                foreach ($pidAll in @(Get-LocalProfileIds -RootDir $RootDir)) {
+                    $prAll = Get-ProfileServerProcess -RootDir $RootDir -ProfileId $pidAll
+                    if (-not $prAll) { continue }
+                    [void](Set-ActiveProfileContext -ProfileId $pidAll)
+                    $script:IntentionalStopByProfile[$pidAll] = $true
+                    [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $pidAll -Meta @{ expectedRunning = $false })
+                    $cfgAll = Read-ConfigBat
+                    if ($cfgAll["ENABLE_RCON"] -ieq "true" -and $cfgAll["RCON_PORT"] -match '^\d+$') {
+                        try {
+                            [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgAll["RCON_PORT"], $cfgAll["ADMIN_PASSWORD"], "Broadcast Server shutting down - saving world!")
+                            [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgAll["RCON_PORT"], $cfgAll["ADMIN_PASSWORD"], "SaveWorld")
+                            Start-Sleep -Seconds 2
+                            [void][ArkRconClient]::Send("127.0.0.1", [int]$cfgAll["RCON_PORT"], $cfgAll["ADMIN_PASSWORD"], "DoExit")
+                            $stoppedAll.Add($pidAll)
+                        } catch {
+                            $skippedAll.Add($pidAll)
+                        }
+                    } else {
+                        $skippedAll.Add($pidAll)
+                    }
+                }
+                $msgAll = "Save & DoExit sent to $($stoppedAll.Count) server(s)" + $(if ($skippedAll.Count -gt 0) { "; $($skippedAll.Count) skipped (no RCON)." } else { "." })
+                Write-MgrLog -Category "server" -Level "ok" -Action "Remote Save & Stop All" -Detail $msgAll
+                return @{ status = "done"; result = @{ ok = $true; message = $msgAll } }
             }
             "stop" {
                 $proc = Get-CurrentServerProc -ProfileId $targetId

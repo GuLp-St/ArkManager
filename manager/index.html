@@ -33,6 +33,8 @@
         <span id="sideStatus" class="badge offline"><span class="dot"></span>OFFLINE</span>
         <span class="localhost-pill" title="ArkManager HTTP API is restricted to 127.0.0.1 (localhost) only">&#128274; Localhost</span>
       </div>
+      <button type="button" class="btn btn-sm" id="btnBrowserNotifToggle" onclick="toggleBrowserNotifs()" title="Browser notifications when server comes online or crashes">Alerts: OFF</button>
+      <button type="button" class="btn btn-sm btn-amber" id="btnStopAllServers" onclick="stopAllRunningServers()" style="display:none;">Save &amp; Stop All (0)</button>
       <button class="btn btn-sm" id="btnShutdownUi">Stop Manager UI</button>
     </div>
   </aside>
@@ -126,10 +128,12 @@
 
       <div id="dashLastCrashCard" class="alert err" style="display:none; flex-wrap:wrap; align-items:center; gap:10px;">
         <div style="flex:1; min-width:220px;">
-          <strong>Last Unexpected Crash</strong> <span class="muted mono" style="font-size:11px; margin-left:6px;" id="dashLastCrashTime"></span>
+          <strong id="dashLastCrashTitle">Last Unexpected Crash</strong> <span class="muted mono" style="font-size:11px; margin-left:6px;" id="dashLastCrashTime"></span>
+          <div id="dashCrashLoopBanner" style="display:none; color:#fde68a; font-size:12px; font-weight:600; margin-top:3px;">Crash-Loop Guard paused auto-restart after repeated crashes.</div>
           <div style="font-size:12px; margin-top:3px; word-break:break-word;" id="dashLastCrashReason">Server exited unexpectedly before auto-restart.</div>
         </div>
         <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-green" id="btnDashResumeCrashLoop" style="display:none;" onclick="resumeCrashWatchdog(true)">Resume Watchdog &amp; Start</button>
           <button type="button" class="btn btn-sm btn-primary" onclick="openLastCrashModal()">View Crash Log</button>
           <button type="button" class="btn btn-sm" onclick="dismissLastCrash()">Dismiss</button>
         </div>
@@ -3702,7 +3706,16 @@ async function refreshStatus() {
       window.renderModSyncProgressBanners(data.modSyncProgress, !!data.modSyncRunning);
     }
     if (typeof window.renderLastCrashCard === 'function') {
-      window.renderLastCrashCard(data.lastCrash);
+      window.renderLastCrashCard(data.lastCrash, data.crashLoopPaused);
+    }
+    const stopAllBtn = document.getElementById('btnStopAllServers');
+    if (stopAllBtn) {
+      const rCnt = Number(data.totalRunningCount || 0);
+      stopAllBtn.style.display = rCnt > 0 ? 'inline-flex' : 'none';
+      stopAllBtn.textContent = `Save & Stop All (${rCnt})`;
+    }
+    if (typeof window.checkServerBrowserNotifications === 'function') {
+      window.checkServerBrowserNotifications(data);
     }
     if (data.lastSelfUpdate && data.lastSelfUpdate.updatedAt) {
       const lu = data.lastSelfUpdate;

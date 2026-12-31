@@ -20,6 +20,33 @@
   let activeLogSubTab = 'manager'; // 'manager' | 'server'
   let serverLogSearch = '';
   let crashLogOpen = false;
+  const RA_NOTIF_LS = 'ra_browserNotifs';
+  let _raPrevState = {};
+  let _raSeenCrash = {};
+
+  function _raNotifOn() {
+    try { return localStorage.getItem(RA_NOTIF_LS) === '1'; } catch (e) { return false; }
+  }
+
+  window.raToggleNotifs = async function raToggleNotifs() {
+    if (typeof Notification === 'undefined') return _toast('Browser notifications not supported.', 'err');
+    if (_raNotifOn()) {
+      try { localStorage.setItem(RA_NOTIF_LS, '0'); } catch (e) { }
+      renderRemoteAdmin(true);
+      return _toast('Alerts turned off.', 'ok');
+    }
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (perm !== 'granted') return _toast('Notification permission denied.', 'err');
+    try { localStorage.setItem(RA_NOTIF_LS, '1'); } catch (e) { }
+    renderRemoteAdmin(true);
+    _toast('Alerts enabled for server online & crashes!', 'ok');
+  };
+
+  window.raQuickRcon = function raQuickRcon(cmd, confirmMsg) {
+    const inp = document.getElementById('raRconInput');
+    if (inp) inp.value = cmd;
+    sendRemoteCmd('rcon', { command: cmd }, confirmMsg || '');
+  };
 
   function _fmtSizeMB(mb) {
     const n = Number(mb || 0);
@@ -362,6 +389,23 @@
           }
         }
       });
+
+      // Optional browser notifications (online / new crash)
+      if (_raNotifOn() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const snapP = (data.snapshot && Array.isArray(data.snapshot.profiles)) ? data.snapshot.profiles : [];
+        snapP.forEach(pr => {
+          const stNow = pr.state || (pr.running ? 'online' : 'offline');
+          if (_raPrevState[pr.profileId] === 'starting' && stNow === 'online') {
+            try { new Notification('ARK Server Online', { body: `${pr.sessionName || pr.profileId} is ready!`, icon: '/icon.png' }); } catch (e) { }
+          }
+          _raPrevState[pr.profileId] = stNow;
+          const lcAt = pr.lastCrash && !pr.lastCrash.dismissed && pr.lastCrash.at ? String(pr.lastCrash.at) : '';
+          if (lcAt && _raSeenCrash[pr.profileId] && _raSeenCrash[pr.profileId] !== lcAt) {
+            try { new Notification('ARK Server Crash', { body: `${pr.profileId}: ${(pr.lastCrash.reason || 'Unexpected exit').slice(0, 120)}`, icon: '/icon.png' }); } catch (e) { }
+          }
+          if (lcAt) _raSeenCrash[pr.profileId] = lcAt;
+        });
+      }
 
       adminData = data;
       renderRemoteAdmin();
@@ -726,19 +770,23 @@
         : '';
 
       const lc = p.lastCrash || null;
+      const clp = p.crashLoopPaused || null;
+      const isLoopPaused = !!(clp && clp.paused);
       const lcl = p.lastCrashLog || null;
       const hasCrashText = !!(lcl && lcl.text);
-      const crashHtml = (lc && !lc.dismissed && lc.at)
-        ? `<div class="card mb" style="border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.08);">
+      const crashHtml = ((lc && !lc.dismissed && lc.at) || isLoopPaused)
+        ? `<div class="card mb" style="border-color:rgba(239,68,68,0.55);background:rgba(239,68,68,0.09);">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <div style="flex:1;min-width:180px;">
-                <strong style="color:#fca5a5;">Last Unexpected Crash</strong>
-                <span class="muted" style="font-size:11px;margin-left:6px;">${_esc(new Date(lc.at).toLocaleString())}</span>
-                <div style="font-size:12px;margin-top:3px;word-break:break-word;">${_esc(lc.reason || 'Server exited unexpectedly.')}</div>
+                <strong style="color:#fca5a5;">${isLoopPaused ? 'Crash-Loop Guard Paused' : 'Last Unexpected Crash'}</strong>
+                <span class="muted" style="font-size:11px;margin-left:6px;">${_esc(new Date((isLoopPaused && clp.pausedAt) || lc.at).toLocaleString())}</span>
+                ${isLoopPaused ? `<div style="color:#fde68a;font-size:12px;font-weight:600;margin-top:3px;">Auto-restart paused after ${clp.count || 3} crashes within ${clp.windowMinutes || 10} min.</div>` : ''}
+                <div style="font-size:12px;margin-top:3px;word-break:break-word;">${_esc((isLoopPaused && clp.reason) || (lc && lc.reason) || 'Server exited unexpectedly.')}</div>
               </div>
               <div class="btn-row">
+                ${isLoopPaused ? `<button class="btn btn-sm btn-green" onclick="sendRemoteCmd('resume_crash_watchdog',{startServer:true},'Resume watchdog auto-restart and start this server?')">Resume &amp; Start</button>` : ''}
                 ${hasCrashText ? `<button class="btn btn-sm btn-primary" onclick="raToggleCrashLog()">${crashLogOpen ? 'Hide Log' : 'View Crash Log'}</button>` : ''}
-                <button class="btn btn-sm" onclick="sendRemoteCmd('dismiss_crash')">Dismiss</button>
+                ${(lc && !lc.dismissed) ? `<button class="btn btn-sm" onclick="sendRemoteCmd('dismiss_crash')">Dismiss</button>` : ''}
               </div>
             </div>
             ${(hasCrashText && crashLogOpen) ? `<div style="margin-top:10px;border-top:1px solid rgba(239,68,68,0.3);padding-top:10px;">
@@ -783,10 +831,16 @@
             <button class="btn" ${p.running ? 'disabled' : ''} onclick="sendRemoteCmd('update_server', {}, 'Run ARK Server update?')">Update Server</button>
             <button class="btn" onclick="sendRemoteCmd('run_maintenance', {}, 'Run full Maintenance cycle now?')">Run Maintenance</button>
           </div>
-          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;cursor:pointer;">
-            <input type="checkbox" id="raCheckUpdOnStart" ${chkUpdOn ? 'checked' : ''} onchange="raSetCheckUpdatesOnStart(this.checked)" style="width:15px;height:15px;">
-            <span>Update before Start (ARK, Mods &amp; Manager)</span>
-          </label>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" id="raCheckUpdOnStart" ${chkUpdOn ? 'checked' : ''} onchange="raSetCheckUpdatesOnStart(this.checked)" style="width:15px;height:15px;">
+              <span>Update before Start (ARK, Mods &amp; Manager)</span>
+            </label>
+            <div class="btn-row">
+              <button class="btn btn-sm ${_raNotifOn() ? 'btn-green' : ''}" onclick="raToggleNotifs()">Alerts: ${_raNotifOn() ? 'ON' : 'OFF'}</button>
+              ${profs.filter(x => x.running).length > 1 ? `<button class="btn btn-sm btn-amber" onclick="sendRemoteCmd('stop_all_servers',{},'Save & gracefully stop ALL running server profiles?')">Stop All (${profs.filter(x => x.running).length})</button>` : ''}
+            </div>
+          </div>
         </div>
         <div class="card">
           <h3 style="margin:0 0 10px;">Live Telemetry</h3>
@@ -835,6 +889,14 @@
         </div>
         <div class="card mb">
           <h3 style="margin:0 0 8px;">RCON Command Runner</h3>
+          <div class="chip-list" style="margin-top:0;margin-bottom:8px;">
+            <span class="chip" onclick="raQuickRcon('ListPlayers')">ListPlayers</span>
+            <span class="chip" onclick="raQuickRcon('SaveWorld')">SaveWorld</span>
+            <span class="chip" onclick="raQuickRcon('SetTimeOfDay 07:00')">Daytime 07:00</span>
+            <span class="chip" onclick="raQuickRcon('GetChat')">GetChat</span>
+            <span class="chip" onclick="raQuickRcon('Broadcast Maintenance in 5 minutes!','Broadcast 5m maintenance warning?')">Warn 5m</span>
+            <span class="chip" onclick="raQuickRcon('DestroyWildDinos','Run DestroyWildDinos?')">Dino Wipe</span>
+          </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
             <input id="raRconInput" class="input mono" placeholder="e.g. ListPlayers or SaveWorld" style="flex:1;min-width:160px;">
             <button class="btn btn-sm btn-primary" onclick="raSendRcon()">Run</button>
