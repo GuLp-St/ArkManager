@@ -1534,7 +1534,7 @@
               <div class="bkp-cat-grid">
                 <label class="bkp-cat-box">
                   <input type="checkbox" id="schedIncMgr" checked onchange="enforceAtLeastOneBackupCategory(this, ['schedIncMgr','schedIncGame','schedIncSave'])">
-                  <span><strong>Manager Config</strong><span class="cat-sub">Profile settings, launch options, schedules, portal sync &amp; global Mod Profiles</span></span>
+                  <span><strong>Manager Config</strong><span class="cat-sub">Profile settings, launch options, schedules, portal sync, remote phone manager, preferences &amp; global Mod Profiles</span></span>
                 </label>
                 <label class="bkp-cat-box">
                   <input type="checkbox" id="schedIncGame" checked onchange="enforceAtLeastOneBackupCategory(this, ['schedIncMgr','schedIncGame','schedIncSave'])">
@@ -1735,7 +1735,7 @@
             <span class="opt-title">Manager Config</span>
             <span class="opt-tag found" id="rmTagMgr">Detected</span>
           </div>
-          <div class="opt-desc">Profile metadata, launch options, schedules, portal sync. <span id="rmModProfNote" style="color:#d8b4fe;">Includes global Mod Profiles (merged with your existing profiles).</span></div>
+          <div class="opt-desc">Profile metadata, launch options, schedules, portal sync, remote phone manager &amp; manager preferences. <span id="rmModProfNote" style="color:#d8b4fe;">Includes global Mod Profiles (merged with your existing profiles).</span></div>
         </div>
       </label>
 
@@ -2682,9 +2682,8 @@ async function submitWelcomeCloudImport() {
     if (data.ok) {
       activeProfileIdState = data.profileId;
       toast(data.message, 'ok');
-      await refreshStatus();
+      await reloadAllSettingsAfterRestore();
       switchTab('dashboard');
-      loadSaveHistory();
     } else toast(data.error || 'Cloud import failed.', 'err');
   } finally { hideTransferLoading(); }
 }
@@ -2726,9 +2725,8 @@ async function submitWelcomeLocalImport() {
     if (data.ok) {
       activeProfileIdState = data.profileId;
       toast(data.message, 'ok');
-      await refreshStatus();
+      await reloadAllSettingsAfterRestore();
       switchTab('dashboard');
-      loadSaveHistory();
     } else toast(data.error || 'Local import failed.', 'err');
   } finally { hideTransferLoading(); }
 }
@@ -3035,9 +3033,8 @@ async function submitNewModalCloudImport() {
     if (data.ok) {
       activeProfileIdState = data.profileId;
       toast(data.message, 'ok');
-      await refreshStatus();
+      await reloadAllSettingsAfterRestore();
       switchTab('dashboard');
-      loadSaveHistory();
     } else toast(data.error || 'Cloud import failed.', 'err');
   } finally { hideTransferLoading(); }
 }
@@ -3054,9 +3051,8 @@ async function submitNewModalLocalImport() {
     if (data.ok) {
       activeProfileIdState = data.profileId;
       toast(data.message, 'ok');
-      await refreshStatus();
+      await reloadAllSettingsAfterRestore();
       switchTab('dashboard');
-      loadSaveHistory();
     } else toast(data.error || 'Local import failed.', 'err');
   } finally { hideTransferLoading(); }
 }
@@ -7305,6 +7301,25 @@ async function confirmBackupRestoreModal() {
   if (typeof cb === 'function') await cb(sel);
 }
 
+async function reloadAllSettingsAfterRestore() {
+  if (typeof refreshStatus === 'function') await refreshStatus();
+  const fns = [
+    typeof loadUnifiedBackups === 'function' ? () => loadUnifiedBackups() : null,
+    typeof loadSaveHistory === 'function' ? () => loadSaveHistory() : null,
+    typeof loadBackupSchedule === 'function' ? () => loadBackupSchedule() : null,
+    typeof loadCloudConfig === 'function' ? () => loadCloudConfig() : null,
+    typeof loadConfig === 'function' ? () => loadConfig() : null,
+    typeof loadLaunchOptions === 'function' ? () => loadLaunchOptions() : null,
+    typeof loadMods === 'function' ? () => loadMods() : null,
+    typeof loadNetwork === 'function' ? () => loadNetwork() : null,
+    typeof loadPortalSync === 'function' ? () => loadPortalSync() : null,
+    typeof loadRemoteControl === 'function' ? () => loadRemoteControl() : null,
+    typeof loadAutomation === 'function' ? () => loadAutomation() : null,
+    typeof scanBackupStorage === 'function' ? () => scanBackupStorage(false) : null
+  ].filter(Boolean);
+  await Promise.allSettled(fns.map(fn => fn()));
+}
+
 async function restoreCloudBackup(name) {
   showTransferLoading('Inspecting Cloud Backup...', `Downloading & scanning ${name}...`);
   let inspectData = null;
@@ -7332,9 +7347,7 @@ async function restoreCloudBackup(name) {
         });
         toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
         if (data.ok) {
-          await refreshStatus();
-          loadUnifiedBackups(); loadSaveHistory();
-          if (typeof loadMods === 'function') loadMods();
+          await reloadAllSettingsAfterRestore();
         }
       } finally { hideTransferLoading(); }
     }
@@ -7457,9 +7470,7 @@ async function restoreBackup(kind, name) {
         });
         toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
         if (data.ok) {
-          await refreshStatus();
-          loadUnifiedBackups(); loadSaveHistory();
-          if (typeof loadMods === 'function') loadMods();
+          await reloadAllSettingsAfterRestore();
         }
       } finally { hideTransferLoading(); }
     }

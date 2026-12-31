@@ -950,6 +950,33 @@ function Get-LocalModMarkerInfo {
     return @{ installed = $false; hasModFile = $false; markerPath = $null; lastWriteUtc = $null }
 }
 
+function Test-ModFullyInstalled {
+    param(
+        [string]$ModsDir,
+        [string]$ModId
+    )
+    if ([string]::IsNullOrWhiteSpace($ModsDir) -or [string]::IsNullOrWhiteSpace($ModId)) {
+        return $false
+    }
+    $cleanId = ([string]$ModId).Trim()
+    $modFile = Join-Path $ModsDir ($cleanId + ".mod")
+    $modDir = Join-Path $ModsDir $cleanId
+
+    if (-not (Test-Path -LiteralPath $modFile)) { return $false }
+    try {
+        $mf = Get-Item -LiteralPath $modFile -Force -ErrorAction Stop
+        if ($mf.Length -le 0) { return $false }
+    } catch { return $false }
+
+    if (-not (Test-Path -LiteralPath $modDir)) { return $false }
+    try {
+        $children = @(Get-ChildItem -LiteralPath $modDir -Force -ErrorAction Stop)
+        if ($children.Count -le 0) { return $false }
+    } catch { return $false }
+
+    return $true
+}
+
 function Get-LocalProfileIds {
     param([string]$RootDir)
     $proot = Get-ProfilesRoot -RootDir $RootDir
@@ -1489,6 +1516,35 @@ function Copy-ProfileBackupStage {
             $modProfileCount = Get-CustomModProfileCountFromFile -Path $modProfilesSrc
             $hasMgr = $true
         }
+        $remoteCtrlSrc = Join-Path $RootDir "manager\remote-control.json"
+        if (Test-Path -LiteralPath $remoteCtrlSrc) {
+            Copy-Item -LiteralPath $remoteCtrlSrc -Destination (Join-Path $StageDir "remote-control.json") -Force
+            $hasMgr = $true
+        }
+        $mgrState = Read-ManagerState -RootDir $RootDir
+        $bootList = @($mgrState.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        $cloudQuotaVal = 0.0
+        $cloudCfgPath = Join-Path $RootDir "manager\cloud-storage.json"
+        if (Test-Path -LiteralPath $cloudCfgPath) {
+            try {
+                $ccRaw = ([System.IO.File]::ReadAllText($cloudCfgPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                if (-not [string]::IsNullOrWhiteSpace($ccRaw)) {
+                    $ccObj = $ccRaw | ConvertFrom-Json
+                    if ($null -ne $ccObj.PSObject.Properties["quotaGB"] -and $null -ne $ccObj.quotaGB) {
+                        $cloudQuotaVal = [double]$ccObj.quotaGB
+                    }
+                }
+            } catch { }
+        }
+        $mgrPrefs = [ordered]@{
+            logRetentionDays        = [int]$mgrState.logRetentionDays
+            logMaxEntries           = [int]$mgrState.logMaxEntries
+            defaultClusterId        = [string]$mgrState.defaultClusterId
+            bootAutoStartForProfile = ($bootList -contains $p.ProfileId)
+            cloudQuotaGB            = $cloudQuotaVal
+        }
+        [System.IO.File]::WriteAllText((Join-Path $StageDir "manager-prefs.json"), (($mgrPrefs | ConvertTo-Json -Depth 4) + "`r`n"), $script:ArkProfilesUtf8NoBom)
+        $hasMgr = $true
     }
 
     if ($IncludeGameConfig) {
@@ -1606,7 +1662,7 @@ function Get-BackupZipManifest {
             if ($norm -ieq "mod-profiles.json") {
                 $modProfilesEntry = $entry
             }
-            if ($norm -imatch '^(profile\.json|launch-options\.json|backup-settings\.json|automation-settings\.json|portal-sync\.json|mod-profiles\.json)$') {
+            if ($norm -imatch '^(profile\.json|launch-options\.json|backup-settings\.json|automation-settings\.json|portal-sync\.json|mod-profiles\.json|remote-control\.json|manager-prefs\.json)$') {
                 $incMgr = $true
             }
             if ($norm -imatch '^(config\.bat|WindowsServerConfig/.+|PlayerLists/.+)$') {
@@ -1822,6 +1878,8 @@ function Restore-BackupStageToProfile {
     $restoredMgr = $false
     $restoredGame = $false
     $restoredSave = $false
+    $restoredBootAutoStart = $false
+    $restoredBackupSettings = $false
     $mergedModProfiles = 0
     $portNote = ""
 
@@ -1839,15 +1897,76 @@ function Restore-BackupStageToProfile {
                 Copy-Item -LiteralPath $sp -Destination $pair.Dst -Force
                 $restoredMgr = $true
                 if ($pair.Src -eq "profile.json") { $copiedProfileJson = $true }
+                if ($pair.Src -eq "backup-settings.json") { $restoredBackupSettings = $true }
             }
         }
-        if ($copiedProfileJson -and $PreserveProfileId) {
-            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $p.ProfileId -Meta @{ profileId = $p.ProfileId })
+        if ($copiedProfileJson) {
+            $metaFix = @{ expectedRunning = $false }
+            if ($PreserveProfileId) { $metaFix["profileId"] = $p.ProfileId }
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $p.ProfileId -Meta $metaFix)
         }
         $srcModProfiles = Join-Path $ExtractedDir "mod-profiles.json"
         if (Test-Path -LiteralPath $srcModProfiles) {
             $mergedModProfiles = Merge-ModProfilesFromFile -RootDir $RootDir -SourcePath $srcModProfiles
             $restoredMgr = $true
+        }
+        $srcRemoteCtrl = Join-Path $ExtractedDir "remote-control.json"
+        if (Test-Path -LiteralPath $srcRemoteCtrl) {
+            $dstRemoteCtrl = Join-Path $RootDir "manager\remote-control.json"
+            $rcParent = Split-Path -Parent $dstRemoteCtrl
+            if ($rcParent -and -not (Test-Path -LiteralPath $rcParent)) { New-Item -ItemType Directory -Force -Path $rcParent | Out-Null }
+            Copy-Item -LiteralPath $srcRemoteCtrl -Destination $dstRemoteCtrl -Force
+            $restoredMgr = $true
+        }
+        $srcMgrPrefs = Join-Path $ExtractedDir "manager-prefs.json"
+        if (Test-Path -LiteralPath $srcMgrPrefs) {
+            try {
+                $mpRaw = ([System.IO.File]::ReadAllText($srcMgrPrefs, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                if (-not [string]::IsNullOrWhiteSpace($mpRaw)) {
+                    $mpObj = $mpRaw | ConvertFrom-Json
+                    $stCur = Read-ManagerState -RootDir $RootDir
+                    if ($null -ne $mpObj.PSObject.Properties["logRetentionDays"]) {
+                        $rd = [int]$mpObj.logRetentionDays
+                        if ($rd -ge 0 -and $rd -le 365) { $stCur.logRetentionDays = $rd }
+                    }
+                    if ($null -ne $mpObj.PSObject.Properties["logMaxEntries"]) {
+                        $me = [int]$mpObj.logMaxEntries
+                        if ($me -eq 0 -or ($me -ge 50 -and $me -le 20000)) { $stCur.logMaxEntries = $me }
+                    }
+                    if ($null -ne $mpObj.PSObject.Properties["defaultClusterId"] -and -not [string]::IsNullOrWhiteSpace([string]$mpObj.defaultClusterId)) {
+                        $stCur.defaultClusterId = ([string]$mpObj.defaultClusterId).Trim()
+                    }
+                    if ($null -ne $mpObj.PSObject.Properties["bootAutoStartForProfile"]) {
+                        $bootSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                        foreach ($bp in @($stCur.bootAutoStartProfiles)) {
+                            $bClean = Sanitize-ProfileId ([string]$bp) ""
+                            if ($bClean) { [void]$bootSet.Add($bClean) }
+                        }
+                        if ([bool]$mpObj.bootAutoStartForProfile) { [void]$bootSet.Add($p.ProfileId) }
+                        else { [void]$bootSet.Remove($p.ProfileId) }
+                        $stCur.bootAutoStartProfiles = @($bootSet)
+                        $stCur.bootAutoStartEnabled = ($bootSet.Count -gt 0)
+                        $restoredBootAutoStart = $true
+                    }
+                    [void](Write-ManagerState -RootDir $RootDir -State $stCur)
+
+                    if ($null -ne $mpObj.PSObject.Properties["cloudQuotaGB"]) {
+                        $cloudCfgPath = Join-Path $RootDir "manager\cloud-storage.json"
+                        if (Test-Path -LiteralPath $cloudCfgPath) {
+                            try {
+                                $ccRaw = ([System.IO.File]::ReadAllText($cloudCfgPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                                if (-not [string]::IsNullOrWhiteSpace($ccRaw)) {
+                                    $ccObj = $ccRaw | ConvertFrom-Json
+                                    $qVal = [math]::Max(0.0, [double]$mpObj.cloudQuotaGB)
+                                    $ccObj | Add-Member -NotePropertyName quotaGB -NotePropertyValue $qVal -Force
+                                    [System.IO.File]::WriteAllText($cloudCfgPath, (($ccObj | ConvertTo-Json -Depth 6) + "`r`n"), $script:ArkProfilesUtf8NoBom)
+                                }
+                            } catch { }
+                        }
+                    }
+                    $restoredMgr = $true
+                }
+            } catch { }
         }
     }
 
@@ -1922,11 +2041,13 @@ function Restore-BackupStageToProfile {
     }
 
     return @{
-        restoredManagerConfig = $restoredMgr
-        restoredGameConfig    = $restoredGame
-        restoredGameSave      = $restoredSave
-        mergedModProfiles     = $mergedModProfiles
-        portNote              = $portNote
+        restoredManagerConfig  = $restoredMgr
+        restoredGameConfig     = $restoredGame
+        restoredGameSave       = $restoredSave
+        restoredBootAutoStart  = $restoredBootAutoStart
+        restoredBackupSettings = $restoredBackupSettings
+        mergedModProfiles      = $mergedModProfiles
+        portNote               = $portNote
     }
 }
 

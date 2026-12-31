@@ -1999,6 +1999,37 @@ function Get-BackupTaskStatus {
     return @{ exists = $true; state = [string]$task.State; nextRunTime = $nextStr; lastRunTime = $lastStr; lastResult = $lastRes }
 }
 
+function Invoke-PostRestoreSync {
+    param(
+        [string]$ProfileId,
+        [bool]$RestoredManagerConfig = $false
+    )
+    $targetPid = Sanitize-ProfileId -Value $ProfileId -Fallback $script:CurrentProfileId
+    if (-not $targetPid) { return }
+    try { [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $targetPid) } catch { }
+    if ($RestoredManagerConfig) {
+        $prevPid = $script:CurrentProfileId
+        try {
+            if ($targetPid -ne $prevPid) { [void](Set-ActiveProfileContext -ProfileId $targetPid) }
+            if (Get-Command -Name "Sync-BackupScheduledTask" -ErrorAction SilentlyContinue) {
+                Sync-BackupScheduledTask -Settings (Read-BackupSettings)
+            }
+        } catch { }
+        finally {
+            if ($prevPid -and $prevPid -ne $script:CurrentProfileId) {
+                [void](Set-ActiveProfileContext -ProfileId $prevPid)
+            }
+        }
+        if (Get-Command -Name "Set-BootAutoStartTask" -ErrorAction SilentlyContinue) {
+            try {
+                $stSync = Read-ManagerState -RootDir $RootDir
+                $bootProfs = @($stSync.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+                [void](Set-BootAutoStartTask -RootDir $RootDir -Enabled ($bootProfs.Count -gt 0) -AutoStartProfiles $bootProfs)
+            } catch { }
+        }
+    }
+}
+
 function Sync-BackupScheduledTask {
     param([hashtable]$Settings)
     $ktcVal = if ($null -ne $Settings.keepTodayCount) { [int]$Settings.keepTodayCount } else { 0 }
@@ -4417,6 +4448,10 @@ function Get-OnboardingStatus {
                     continue
                 }
                 $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgrQ -IncludeGameConfig $incGameQ -IncludeGameSave $incSaveQ -AutoResolvePorts $autoPorts
+                if ($impRes.ok -and $impRes.profileId) {
+                    $didMgrImp = ($impRes.restoredCategories -and ($impRes.restoredCategories -contains "managerConfig"))
+                    Invoke-PostRestoreSync -ProfileId ([string]$impRes.profileId) -RestoredManagerConfig ([bool]$didMgrImp)
+                }
                 Write-MgrLog -Category "backups" -Level $(if ($impRes.ok) { "ok" } else { "error" }) -ProfileId $(if ($impRes.profileId) { $impRes.profileId } else { $targetPid }) -Action "Local Profile Import" -Detail $(if ($impRes.ok) { $impRes.message } else { $impRes.error })
                 Send-Json -Response $res -Data $impRes
             }
@@ -6227,6 +6262,7 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                         }
                     })
                     $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId
+                    Invoke-PostRestoreSync -ProfileId $script:CurrentProfileId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig)
                     $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
                     Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary; safety: $safety)"
                     Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety" }
@@ -6738,6 +6774,10 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
             [Nullable[bool]]$incGame = if ($body.ContainsKey("includeGameConfig")) { [bool]$body["includeGameConfig"] } else { $null }
             [Nullable[bool]]$incSave = if ($body.ContainsKey("includeGameSave")) { [bool]$body["includeGameSave"] } else { $null }
             $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave -AutoResolvePorts $autoPorts
+            if ($dlRes.ok -and $dlRes.profileId) {
+                $didMgrDl = ($dlRes.restoredCategories -and ($dlRes.restoredCategories -contains "managerConfig"))
+                Invoke-PostRestoreSync -ProfileId ([string]$dlRes.profileId) -RestoredManagerConfig ([bool]$didMgrDl)
+            }
             Write-MgrLog -Category "backups" -Level $(if ($dlRes.ok) { "ok" } else { "error" }) -ProfileId $targetPid -Action "Cloud Profile Import" -Detail $(if ($dlRes.ok) { "Imported cloud profile '$profId' ($backupName)" } else { $dlRes.error })
             Send-Json -Response $res -Data $dlRes
             continue
@@ -6947,6 +6987,7 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                     }
                 })
                 $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $profId
+                Invoke-PostRestoreSync -ProfileId $profId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig)
                 $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
                 Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary; safety: $safety)"
                 Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety" }
