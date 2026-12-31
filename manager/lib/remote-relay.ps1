@@ -8,7 +8,81 @@ $script:RemoteAdminActive       = $false
 $script:RemoteLastStatus        = "off"
 $script:RemoteLastError         = $null
 $script:RemoteLastLogStamp      = ""
+$script:RemoteModVaultCache     = $null
+$script:RemoteModVaultCacheAt   = (Get-Date).AddMinutes(-10)
+$script:RemoteCloudBackupsCache = @{}
+$script:RemoteCloudBackupsCacheAt = @{}
 $script:RemotePendingResults    = [System.Collections.Generic.List[object]]::new()
+
+function Get-CachedModVaultForRemote {
+    param([switch]$Force)
+    if (-not (Get-Command -Name "Get-ModVaultStorageReport" -ErrorAction SilentlyContinue)) {
+        return $null
+    }
+    $now = Get-Date
+    if (-not $Force -and $null -ne $script:RemoteModVaultCache -and (($now - $script:RemoteModVaultCacheAt).TotalSeconds -lt 90)) {
+        return $script:RemoteModVaultCache
+    }
+    try {
+        $rep = Get-ModVaultStorageReport -RootDir $RootDir
+        $script:RemoteModVaultCache = $rep
+        $script:RemoteModVaultCacheAt = $now
+        return $rep
+    } catch {
+        return $script:RemoteModVaultCache
+    }
+}
+
+function Get-CachedCloudBackupsForRemote {
+    param(
+        [string]$ProfileId,
+        [hashtable]$CloudConfig,
+        [switch]$Force
+    )
+    if ($null -eq $CloudConfig -or -not $CloudConfig.enabled) { return @() }
+    if (-not (Get-Command -Name "Get-CloudProfileBackups" -ErrorAction SilentlyContinue)) { return @() }
+    $now = Get-Date
+    $lastAt = if ($script:RemoteCloudBackupsCacheAt.ContainsKey($ProfileId)) { $script:RemoteCloudBackupsCacheAt[$ProfileId] } else { $now.AddMinutes(-10) }
+    if (-not $Force -and $script:RemoteCloudBackupsCache.ContainsKey($ProfileId) -and (($now - $lastAt).TotalSeconds -lt 90)) {
+        return @($script:RemoteCloudBackupsCache[$ProfileId])
+    }
+    try {
+        $cList = @(Get-CloudProfileBackups -Config $CloudConfig -ProfileId $ProfileId | Select-Object -First 30)
+        $idxMap = @{}
+        if (Get-Command -Name "Get-CloudBackupsIndex" -ErrorAction SilentlyContinue) {
+            try {
+                $idxObj = Get-CloudBackupsIndex -Config $CloudConfig -ProfileId $ProfileId
+                if ($idxObj -and $idxObj.items) {
+                    foreach ($prop in $idxObj.items.PSObject.Properties) {
+                        $idxMap[$prop.Name] = $prop.Value
+                    }
+                }
+            } catch { }
+        }
+        $out = [System.Collections.Generic.List[object]]::new()
+        foreach ($cb in $cList) {
+            $incObj = $null
+            if ($idxMap.ContainsKey($cb.name) -and $idxMap[$cb.name] -and $idxMap[$cb.name].includes) {
+                $incObj = $idxMap[$cb.name].includes
+            }
+            $out.Add(@{
+                name         = [string]$cb.name
+                sizeMB       = [double]$cb.sizeMB
+                lastModified = [string]$cb.lastModified
+                includes     = $incObj
+            })
+        }
+        $arr = @($out)
+        $script:RemoteCloudBackupsCache[$ProfileId] = $arr
+        $script:RemoteCloudBackupsCacheAt[$ProfileId] = $now
+        return $arr
+    } catch {
+        if ($script:RemoteCloudBackupsCache.ContainsKey($ProfileId)) {
+            return @($script:RemoteCloudBackupsCache[$ProfileId])
+        }
+        return @()
+    }
+}
 
 function Get-ManagerLogFileStamp {
     param([string]$RootDir)
@@ -74,12 +148,20 @@ function Build-RemoteHostSnapshot {
     $profilesList = [System.Collections.Generic.List[object]]::new()
     $os = $null
     $diskFreeGB = 0
+    $cloudCfg = $null
+    $cloudEnabled = $false
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
         $drive = (Split-Path -Qualifier $RootDir).TrimEnd(':')
         $psDrv = Get-PSDrive -Name $drive -ErrorAction SilentlyContinue
         if ($psDrv) { $diskFreeGB = [math]::Round($psDrv.Free / 1GB, 1) }
     } catch { }
+    try {
+        if (Get-Command -Name "Read-CloudStorageConfig" -ErrorAction SilentlyContinue) {
+            $cloudCfg = Read-CloudStorageConfig -RootDir $RootDir
+            $cloudEnabled = [bool]($cloudCfg -and $cloudCfg.enabled)
+        }
+    } catch { $cloudEnabled = $false }
 
     try {
         foreach ($profId in @(Get-LocalProfileIds -RootDir $RootDir)) {
@@ -132,18 +214,88 @@ function Build-RemoteHostSnapshot {
                 } catch { }
             }
 
-            $backups = @()
+            $bkMap = @{}
             if (Test-Path -LiteralPath $p.BackupsDir) {
-                foreach ($bf in @(Get-ChildItem -LiteralPath $p.BackupsDir -Filter "*.zip" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 20)) {
+                foreach ($bf in @(Get-ChildItem -LiteralPath $p.BackupsDir -Filter "*.zip" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 30)) {
                     $man = Get-BackupZipManifest -ZipPath $bf.FullName
-                    $backups += @{
+                    $bkMap[$bf.Name] = @{
                         name            = $bf.Name
                         sizeMB          = [math]::Round($bf.Length / 1MB, 2)
                         created         = $bf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
                         includes        = if ($man.ok) { $man.includes } else { $null }
                         modProfileCount = if ($man.ok) { [int]$man.modProfileCount } else { 0 }
+                        hasLocal        = $true
+                        hasCloud        = $false
+                        location        = "local"
                     }
                 }
+            }
+            if ($cloudEnabled) {
+                $cloudList = @(Get-CachedCloudBackupsForRemote -ProfileId $profId -CloudConfig $cloudCfg)
+                foreach ($cb in $cloudList) {
+                    $cn = [string]$cb.name
+                    if (-not $cn) { continue }
+                    if ($bkMap.ContainsKey($cn)) {
+                        $bkMap[$cn].hasCloud = $true
+                        $bkMap[$cn].location = "both"
+                    } else {
+                        $bkMap[$cn] = @{
+                            name            = $cn
+                            sizeMB          = [double]$cb.sizeMB
+                            created         = [string]$cb.lastModified
+                            includes        = $cb.includes
+                            modProfileCount = 0
+                            hasLocal        = $false
+                            hasCloud        = $true
+                            location        = "cloud"
+                        }
+                    }
+                }
+            }
+            $backups = @($bkMap.Values | Sort-Object { [string]$_.created } -Descending | Select-Object -First 30)
+
+            $liveServerLog = $null
+            if ((Test-Path -LiteralPath $p.LogsDir) -and (Get-Command -Name "Read-TailLinesShared" -ErrorAction SilentlyContinue)) {
+                try {
+                    $srvLogFile = Get-ChildItem -LiteralPath $p.LogsDir -Filter "ShooterGame.log" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if (-not $srvLogFile) {
+                        $srvLogFile = Get-ChildItem -LiteralPath $p.LogsDir -Filter "ShooterGame*.log" -File -ErrorAction SilentlyContinue |
+                            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                    }
+                    if ($srvLogFile) {
+                        $rawLines = @(Read-TailLinesShared -FilePath $srvLogFile.FullName -MaxLines 100)
+                        $keptLines = [System.Collections.Generic.List[string]]::new()
+                        $runningChars = 0
+                        for ($li = $rawLines.Count - 1; $li -ge 0; $li--) {
+                            $lnStr = [string]$rawLines[$li]
+                            if (($runningChars + $lnStr.Length + 1) -gt 16000) { break }
+                            $keptLines.Insert(0, $lnStr)
+                            $runningChars += ($lnStr.Length + 1)
+                        }
+                        $liveServerLog = @{
+                            file    = $srvLogFile.Name
+                            updated = $srvLogFile.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                            lines   = @($keptLines)
+                        }
+                    }
+                } catch { }
+            }
+
+            $lastCrashLog = $null
+            if ($null -ne $meta.lastCrash -and -not [bool]$meta.lastCrash.dismissed -and (Get-Command -Name "Read-LastCrashLogText" -ErrorAction SilentlyContinue)) {
+                try {
+                    $crRes = Read-LastCrashLogText -RootDir $RootDir -ProfileId $profId -MaxLines 150
+                    if ($crRes -and $crRes.ok) {
+                        $crTxt = [string]$crRes.text
+                        if ($crTxt.Length -gt 12000) {
+                            $crTxt = "...(truncated)...`n" + $crTxt.Substring($crTxt.Length - 12000)
+                        }
+                        $lastCrashLog = @{
+                            file = [string]$crRes.file
+                            text = $crTxt
+                        }
+                    }
+                } catch { }
             }
 
             $bs = Read-BackupSettings
@@ -210,6 +362,8 @@ function Build-RemoteHostSnapshot {
                 modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $profId)
                 modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $profId } else { $null })
                 lastCrash             = $meta.lastCrash
+                lastCrashLog          = $lastCrashLog
+                liveServerLog         = $liveServerLog
             })
         }
     } finally {
@@ -298,6 +452,8 @@ function Build-RemoteHostSnapshot {
         }
         installActivity = $instAct
         managerUpdate   = $mgrUpd
+        cloudEnabled    = $cloudEnabled
+        modVault        = (Get-CachedModVaultForRemote)
         modProfiles     = $modProfiles
         profiles        = @($profilesList)
     }
@@ -389,7 +545,34 @@ function Invoke-RemoteRelayCommand {
                 if ($procMs -and $procMs.Id) {
                     $script:ActiveModSyncPidByProfile[$targetId] = [int]$procMs.Id
                 }
+                $script:RemoteModVaultCacheAt = (Get-Date).AddMinutes(-10)
                 return @{ status = "done"; result = @{ ok = $true; message = "Started mod install/update for '$targetId' on host PC!" } }
+            }
+            "refresh_mod_vault" {
+                $mv = Get-CachedModVaultForRemote -Force
+                if (-not $mv) { return @{ status = "error"; result = @{ ok = $false; error = "Mod Vault diagnostics unavailable." } } }
+                return @{ status = "done"; result = @{ ok = $true; message = "Mod Vault refreshed ($($mv.mods.Count) mods, $($mv.unusedCount) unused)." } }
+            }
+            "prune_mod_vault" {
+                if (-not (Get-Command -Name "Remove-UnusedVaultMods" -ErrorAction SilentlyContinue)) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "Mod Vault cleanup helper unavailable." } }
+                }
+                $rawIds = _GetP "modIds" $null
+                $reqIds = @()
+                if ($null -ne $rawIds) {
+                    $reqIds = @($rawIds | ForEach-Object { [string]$_ })
+                }
+                $prRes = Remove-UnusedVaultMods -RootDir $RootDir -ModIds $reqIds
+                $script:RemoteModVaultCacheAt = (Get-Date).AddMinutes(-10)
+                [void](Get-CachedModVaultForRemote -Force)
+                if ($prRes.removedIds -and $prRes.removedIds.Count -gt 0) {
+                    Write-MgrLog -Category "config" -Level "ok" -Action "Remote Mod Vault Cleaned" -Detail ("Removed $($prRes.removedIds.Count) unused mod(s) (" + ($prRes.removedIds -join ", ") + "), freeing $($prRes.freedMB) MB.")
+                }
+                if (-not $prRes.ok) {
+                    return @{ status = "error"; result = @{ ok = $false; error = if ($prRes.error) { $prRes.error } else { ($prRes.errors -join "; ") } } }
+                }
+                $rcCnt = @($prRes.removedIds).Count
+                return @{ status = "done"; result = @{ ok = $true; message = if ($rcCnt -gt 0) { "Removed $rcCnt unused mod(s), freeing $($prRes.freedMB) MB!" } else { "No unused mods needed removal." } } }
             }
             "dismiss_crash" {
                 $curMetaCr = Read-ProfileMeta -RootDir $RootDir -ProfileId $targetId
@@ -633,10 +816,44 @@ function Invoke-RemoteRelayCommand {
             "backup_create" {
                 if (-not (Test-Path -LiteralPath $BackupScript)) { return @{ status = "error"; result = @{ ok = $false; error = "backup-now.ps1 not found." } } }
                 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BackupScript -ProfileId $targetId | Out-Null
+                [void]$script:RemoteCloudBackupsCacheAt.Remove($targetId)
                 return @{ status = "done"; result = @{ ok = $true; message = "Backup created for '$targetId'!" } }
+            }
+            "refresh_cloud_backups" {
+                $ccRef = Read-CloudStorageConfig -RootDir $RootDir
+                if (-not $ccRef -or -not $ccRef.enabled) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "Cloud storage is disabled on host PC." } }
+                }
+                $listRef = @(Get-CachedCloudBackupsForRemote -ProfileId $targetId -CloudConfig $ccRef -Force)
+                return @{ status = "done"; result = @{ ok = $true; message = "Refreshed cloud backups ($($listRef.Count) found)." } }
+            }
+            "backup_upload_cloud" {
+                $bName = ([string](_GetP "name" "")).Trim()
+                if ($bName -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $bName.Contains("..")) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "Invalid backup filename." } }
+                }
+                $zipPath = Join-Path $BackupDir $bName
+                if (-not (Test-Path -LiteralPath $zipPath)) { return @{ status = "error"; result = @{ ok = $false; error = "Local backup '$bName' not found." } } }
+                $ccUp = Read-CloudStorageConfig -RootDir $RootDir
+                if (-not $ccUp -or -not $ccUp.enabled) { return @{ status = "error"; result = @{ ok = $false; error = "Cloud storage is disabled on host PC." } } }
+                $upRes = Upload-CloudProfileBackupZip -RootDir $RootDir -Config $ccUp -ProfileId $targetId -LocalZipPath $zipPath
+                [void]$script:RemoteCloudBackupsCacheAt.Remove($targetId)
+                return @{ status = if ($upRes.ok) { "done" } else { "error" }; result = $upRes }
+            }
+            "backup_delete_cloud" {
+                $bName = ([string](_GetP "name" "")).Trim()
+                if ($bName -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $bName.Contains("..")) {
+                    return @{ status = "error"; result = @{ ok = $false; error = "Invalid backup filename." } }
+                }
+                $ccDel = Read-CloudStorageConfig -RootDir $RootDir
+                if (-not $ccDel -or -not $ccDel.enabled) { return @{ status = "error"; result = @{ ok = $false; error = "Cloud storage is disabled on host PC." } } }
+                $dRes = Remove-CloudProfileBackupZip -Config $ccDel -ProfileId $targetId -ZipName $bName
+                [void]$script:RemoteCloudBackupsCacheAt.Remove($targetId)
+                return @{ status = "done"; result = $dRes }
             }
             "backup_restore" {
                 $bName = ([string](_GetP "name" "")).Trim()
+                $srcHint = ([string](_GetP "source" "local")).Trim().ToLowerInvariant()
                 if ($bName -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $bName.Contains("..")) {
                     return @{ status = "error"; result = @{ ok = $false; error = "Invalid backup filename." } }
                 }
@@ -644,7 +861,16 @@ function Invoke-RemoteRelayCommand {
                     return @{ status = "error"; result = @{ ok = $false; error = "Stop '$targetId' first before restoring a backup." } }
                 }
                 $zipPath = Join-Path $BackupDir $bName
-                if (-not (Test-Path -LiteralPath $zipPath)) { return @{ status = "error"; result = @{ ok = $false; error = "Backup zip not found locally." } } }
+                $tmpCloudZip = $null
+                if (-not (Test-Path -LiteralPath $zipPath) -or ($srcHint -eq "cloud" -and -not (Test-Path -LiteralPath $zipPath))) {
+                    $ccRes = Read-CloudStorageConfig -RootDir $RootDir
+                    if (-not $ccRes -or -not $ccRes.enabled) {
+                        return @{ status = "error"; result = @{ ok = $false; error = "Backup zip not found locally and cloud storage is disabled." } }
+                    }
+                    $tmpCloudZip = Join-Path $BackupDir ("_rem_dl_" + (Get-Date -Format "yyyyMMdd-HHmmss") + "_" + $bName)
+                    [void](Download-CloudProfileBackupZip -Config $ccRes -ProfileId $targetId -ZipName $bName -DestLocalPath $tmpCloudZip)
+                    $zipPath = $tmpCloudZip
+                }
                 $reqSafety = _GetP "createSafetyBackup" $null
                 $doSafety = if ($null -ne $reqSafety) { [bool]$reqSafety } else { $true }
                 $safety = if ($doSafety) { New-SafetyBackupZip -Prefix "ark-pre-restore" } else { $null }
@@ -671,19 +897,37 @@ function Invoke-RemoteRelayCommand {
                     if ($doGame) { $restoredList += "Game" }
                     if ($doSave) { $restoredList += "Save" }
                     $sNote = if ($safety) { " Safety copy: $safety" } else { " (no safety backup)" }
-                    return @{ status = "done"; result = @{ ok = $true; message = "Restored $bName [$($restoredList -join ', ')]!$sNote" } }
+                    $cNote = if ($tmpCloudZip) { " (from cloud)" } else { "" }
+                    return @{ status = "done"; result = @{ ok = $true; message = "Restored $bName$cNote [$($restoredList -join ', ')]!$sNote" } }
                 } finally {
                     if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }
+                    if ($tmpCloudZip -and (Test-Path -LiteralPath $tmpCloudZip)) { Remove-Item -LiteralPath $tmpCloudZip -Force -ErrorAction SilentlyContinue }
                 }
             }
             "backup_delete" {
                 $bName = ([string](_GetP "name" "")).Trim()
+                $scope = ([string](_GetP "scope" "local")).Trim().ToLowerInvariant()
                 if ($bName -notmatch '^[A-Za-z0-9._-]+\.zip$' -or $bName.Contains("..")) {
                     return @{ status = "error"; result = @{ ok = $false; error = "Invalid backup filename." } }
                 }
                 $zipPath = Join-Path $BackupDir $bName
-                if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-                return @{ status = "done"; result = @{ ok = $true; message = "Deleted $bName." } }
+                $partsDel = @()
+                if (($scope -eq "local" -or $scope -eq "both") -and (Test-Path -LiteralPath $zipPath)) {
+                    Remove-Item -LiteralPath $zipPath -Force
+                    $partsDel += "local"
+                }
+                if ($scope -eq "cloud" -or $scope -eq "both") {
+                    $ccDelB = Read-CloudStorageConfig -RootDir $RootDir
+                    if ($ccDelB -and $ccDelB.enabled) {
+                        [void](Remove-CloudProfileBackupZip -Config $ccDelB -ProfileId $targetId -ZipName $bName)
+                        [void]$script:RemoteCloudBackupsCacheAt.Remove($targetId)
+                        $partsDel += "cloud"
+                    } elseif ($scope -eq "cloud") {
+                        return @{ status = "error"; result = @{ ok = $false; error = "Cloud storage is disabled on host PC." } }
+                    }
+                }
+                $lblDel = if ($partsDel.Count -gt 0) { " (" + ($partsDel -join " + ") + ")" } else { "" }
+                return @{ status = "done"; result = @{ ok = $true; message = "Deleted $bName$lblDel." } }
             }
             "update_server" {
                 if (Get-CurrentServerProc -ProfileId $targetId) {

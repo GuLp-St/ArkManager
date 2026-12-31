@@ -17,6 +17,14 @@
   let logFilterProf = 'all';
   let logSearch = '';
   let logPageLimit = 100;
+  let activeLogSubTab = 'manager'; // 'manager' | 'server'
+  let serverLogSearch = '';
+  let crashLogOpen = false;
+
+  function _fmtSizeMB(mb) {
+    const n = Number(mb || 0);
+    return n >= 1024 ? (n / 1024).toFixed(2) + ' GB' : n.toFixed(1) + ' MB';
+  }
 
   function _esc(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -194,7 +202,7 @@
     const modal = document.getElementById('raRestoreModal');
     const metaEl = document.getElementById('raResMeta');
     const warnEl = document.getElementById('raResRunningWarn');
-    if (metaEl) metaEl.textContent = `${b.name} • ${b.sizeMB} MB • ${b.created}`;
+    if (metaEl) metaEl.textContent = `${b.name} • ${b.sizeMB} MB • ${b.created}${b.hasLocal === false ? ' (Cloud Only — downloads automatically before restore)' : ''}`;
     if (warnEl) warnEl.style.display = p.running ? 'block' : 'none';
     const inc = b.includes;
     const setCat = (chkId, hintId, avail) => {
@@ -224,6 +232,7 @@
   window.confirmRaRestore = function confirmRaRestore() {
     if (!restoreTargetBackup) return;
     const name = restoreTargetBackup.name;
+    const source = restoreTargetBackup.hasLocal === false ? 'cloud' : 'local';
     const incMgr = !!(document.getElementById('raResMgr') || {}).checked;
     const incGame = !!(document.getElementById('raResGame') || {}).checked;
     const incSave = !!(document.getElementById('raResSave') || {}).checked;
@@ -236,8 +245,8 @@
     closeRaRestoreModal();
     sendRemoteCmd(
       'backup_restore',
-      { name, includeManagerConfig: incMgr, includeGameConfig: incGame, includeGameSave: incSave, createSafetyBackup },
-      `Restore [${parts}] from ${name}?\n\n${createSafetyBackup ? 'A safety backup will be created first.' : 'No safety backup will be created.'} Server must be stopped.`
+      { name, source, includeManagerConfig: incMgr, includeGameConfig: incGame, includeGameSave: incSave, createSafetyBackup },
+      `Restore [${parts}] from ${name}${source === 'cloud' ? ' (will download from cloud first)' : ''}?\n\n${createSafetyBackup ? 'A safety backup will be created first.' : 'No safety backup will be created.'} Server must be stopped.`
     );
   };
 
@@ -525,6 +534,79 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   };
 
+  window.raToggleCrashLog = function raToggleCrashLog() {
+    crashLogOpen = !crashLogOpen;
+    renderRemoteAdmin(true);
+  };
+
+  window.raCopyCrashLog = function raCopyCrashLog() {
+    const p = _getActiveProf();
+    const txt = (p && p.lastCrashLog && p.lastCrashLog.text) || '';
+    if (!txt) return _toast('No crash log text available.', 'err');
+    navigator.clipboard.writeText(txt).then(() => _toast('Crash log copied!', 'ok')).catch(() => _toast('Copy failed.', 'err'));
+  };
+
+  window.raSwitchLogSubTab = function raSwitchLogSubTab(sub) {
+    activeLogSubTab = sub === 'server' ? 'server' : 'manager';
+    renderRemoteAdmin(true);
+  };
+
+  function _renderServerLogHtml(liveLog) {
+    const lines = (liveLog && Array.isArray(liveLog.lines)) ? liveLog.lines : [];
+    const q = serverLogSearch.trim().toLowerCase();
+    const shown = q ? lines.filter(l => String(l).toLowerCase().includes(q)) : lines;
+    if (!shown.length) {
+      return `<div class="muted" style="padding:10px 0;">${lines.length ? 'No lines match search filter.' : 'No ShooterGame.log lines reported yet.'}</div>`;
+    }
+    const htmlLines = shown.map(l => {
+      const s = String(l);
+      let clr = '#cbd5e1';
+      if (/fatal|assertion|exception|crash|\berror\b/i.test(s)) clr = '#fca5a5';
+      else if (/warning|\bwarn\b/i.test(s)) clr = '#fde68a';
+      else if (/full startup|server started|logworld|rcon/i.test(s)) clr = '#86efac';
+      return `<div style="color:${clr};padding:1px 0;word-break:break-word;">${_esc(s)}</div>`;
+    }).join('');
+    return `<pre class="mono" style="background:#0c1018;border:1px solid var(--border);border-radius:8px;padding:10px;max-height:460px;overflow:auto;font-size:11px;line-height:1.45;margin:0;white-space:pre-wrap;">${htmlLines}</pre>`;
+  }
+
+  window.raSetServerLogSearch = function raSetServerLogSearch(val) {
+    serverLogSearch = String(val || '');
+    const wrap = document.getElementById('raSrvLogWrap');
+    const p = _getActiveProf();
+    if (wrap) wrap.innerHTML = _renderServerLogHtml(p ? p.liveServerLog : null);
+  };
+
+  window.raCopyServerLog = function raCopyServerLog() {
+    const p = _getActiveProf();
+    const lines = (p && p.liveServerLog && Array.isArray(p.liveServerLog.lines)) ? p.liveServerLog.lines : [];
+    if (!lines.length) return _toast('No server log lines yet.', 'err');
+    navigator.clipboard.writeText(lines.join('\n')).then(() => _toast('Server log copied!', 'ok')).catch(() => _toast('Copy failed.', 'err'));
+  };
+
+  window.raDownloadServerLog = function raDownloadServerLog() {
+    const p = _getActiveProf();
+    const lines = (p && p.liveServerLog && Array.isArray(p.liveServerLog.lines)) ? p.liveServerLog.lines : [];
+    if (!lines.length) return _toast('No server log lines yet.', 'err');
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(p && p.profileId) || 'server'}-ShooterGame-tail.log`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  };
+
+  window.raPruneModVault = function raPruneModVault(singleModId) {
+    const mv = (adminData && adminData.snapshot && adminData.snapshot.modVault) || null;
+    if (singleModId) {
+      sendRemoteCmd('prune_mod_vault', { modIds: [String(singleModId)] }, `Delete unused mod ${singleModId} from the host Mod Vault?\n\nActive server profiles are NOT affected.`);
+      return;
+    }
+    const cnt = mv ? Number(mv.unusedCount || 0) : 0;
+    const mb = mv ? Number(mv.unusedMB || 0) : 0;
+    sendRemoteCmd('prune_mod_vault', {}, `Delete all ${cnt} unused mod(s) from the host Mod Vault?\n\nThis frees approximately ${_fmtSizeMB(mb)}. Mods used by any profile are kept safe.`);
+  };
+
   window.raGetCheckUpdatesOnStart = function raGetCheckUpdatesOnStart() {
     try {
       const v = localStorage.getItem('ra_checkUpdatesOnStart');
@@ -644,6 +726,8 @@
         : '';
 
       const lc = p.lastCrash || null;
+      const lcl = p.lastCrashLog || null;
+      const hasCrashText = !!(lcl && lcl.text);
       const crashHtml = (lc && !lc.dismissed && lc.at)
         ? `<div class="card mb" style="border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.08);">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -652,8 +736,18 @@
                 <span class="muted" style="font-size:11px;margin-left:6px;">${_esc(new Date(lc.at).toLocaleString())}</span>
                 <div style="font-size:12px;margin-top:3px;word-break:break-word;">${_esc(lc.reason || 'Server exited unexpectedly.')}</div>
               </div>
-              <button class="btn btn-sm" onclick="sendRemoteCmd('dismiss_crash')">Dismiss</button>
+              <div class="btn-row">
+                ${hasCrashText ? `<button class="btn btn-sm btn-primary" onclick="raToggleCrashLog()">${crashLogOpen ? 'Hide Log' : 'View Crash Log'}</button>` : ''}
+                <button class="btn btn-sm" onclick="sendRemoteCmd('dismiss_crash')">Dismiss</button>
+              </div>
             </div>
+            ${(hasCrashText && crashLogOpen) ? `<div style="margin-top:10px;border-top:1px solid rgba(239,68,68,0.3);padding-top:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                <span class="muted mono" style="font-size:11px;">${_esc(lcl.file || 'last-crash.txt')}</span>
+                <button class="btn btn-sm" onclick="raCopyCrashLog()">Copy Log</button>
+              </div>
+              <pre class="mono" style="background:#0c1018;border:1px solid var(--border);border-radius:8px;padding:10px;max-height:280px;overflow:auto;font-size:11px;line-height:1.4;margin:0;white-space:pre-wrap;word-break:break-word;">${_esc(lcl.text)}</pre>
+            </div>` : ''}
           </div>`
         : '';
 
@@ -777,6 +871,7 @@
 
     if (activeTab === 'backups') {
       const bks = Array.isArray(p.backups) ? p.backups : [];
+      const cloudOn = !!snap.cloudEnabled;
       body.innerHTML = cmdBanner + `
         <div class="card mb" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <div>
@@ -789,28 +884,41 @@
           </div>
         </div>
         <div class="card">
-          <h3 style="margin:0 0 10px;">Local Host Backups (${bks.length})</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <h3 style="margin:0;">${cloudOn ? 'Backups (Local &amp; Cloud)' : 'Local Host Backups'} (${bks.length})</h3>
+            ${cloudOn ? `<button class="btn btn-sm" onclick="sendRemoteCmd('refresh_cloud_backups')">Refresh Cloud</button>` : ''}
+          </div>
           ${bks.length ? bks.map(b => {
             const inc = b.includes || {};
+            const hasL = b.hasLocal !== false;
+            const hasC = !!b.hasCloud;
+            const locPill = (hasL && hasC)
+              ? '<span class="pill ok">Local + Cloud</span>'
+              : (hasC ? '<span class="pill info">Cloud Only</span>' : '<span class="pill" style="background:rgba(245,158,11,0.18);color:#fcd34d;">Local Only</span>');
             const pills = [
+              locPill,
               inc.managerConfig ? '<span class="pill" style="background:rgba(168,85,247,0.2);color:#d8b4fe;">Mgr</span>' : '',
               inc.gameConfig ? '<span class="pill info">Game</span>' : '',
               inc.gameSave ? '<span class="pill ok">Save</span>' : ''
             ].filter(Boolean).join(' ');
+            const escName = _esc(b.name);
             return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;">
               <div style="min-width:0;">
-                <div class="mono" style="font-size:11.5px;word-break:break-all;">${_esc(b.name)}</div>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:3px;">
+                <div class="mono" style="font-size:11.5px;word-break:break-all;">${escName}</div>
+                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:4px;">
                   ${pills}
                   <span class="muted" style="font-size:11px;">${b.sizeMB} MB &bull; ${_esc(b.created)}</span>
                 </div>
               </div>
               <div class="btn-row">
-                <button class="btn btn-sm btn-amber" onclick="openRaRestoreModal('${_esc(b.name)}')">Restore</button>
-                <button class="btn btn-sm ra-btn-red" onclick="sendRemoteCmd('backup_delete',{name:'${_esc(b.name)}'},'Delete ${_esc(b.name)}?')">Del</button>
+                <button class="btn btn-sm btn-amber" onclick="openRaRestoreModal('${escName}')">Restore</button>
+                ${(cloudOn && hasL && !hasC) ? `<button class="btn btn-sm btn-green" onclick="sendRemoteCmd('backup_upload_cloud',{name:'${escName}'})">Upload</button>` : ''}
+                ${hasL ? `<button class="btn btn-sm ra-btn-red" onclick="sendRemoteCmd('backup_delete',{name:'${escName}',scope:'local'},'Delete local copy of ${escName}?')">${hasC ? 'Del L' : 'Del'}</button>` : ''}
+                ${hasC ? `<button class="btn btn-sm ra-btn-red" onclick="sendRemoteCmd('backup_delete_cloud',{name:'${escName}'},'Delete cloud copy of ${escName}?')">Del C</button>` : ''}
+                ${(hasL && hasC) ? `<button class="btn btn-sm ra-btn-red" onclick="sendRemoteCmd('backup_delete',{name:'${escName}',scope:'both'},'Delete BOTH local and cloud copies of ${escName}?')">Del Both</button>` : ''}
               </div>
             </div>`;
-          }).join('') : '<div class="muted" style="font-size:12.5px;">No local backup zips yet.</div>'}
+          }).join('') : '<div class="muted" style="font-size:12.5px;">No backups found yet.</div>'}
         </div>`;
       return;
     }
@@ -835,7 +943,7 @@
             <button class="btn btn-sm btn-primary" onclick="sendRemoteCmd('update_manager',{},'Update & restart ArkManager UI on host PC? Running game servers stay untouched.')">Update ArkManager UI</button>
           </div>
         </div>
-        <div class="card">
+        <div class="card mb">
           <h3 style="margin:0 0 8px;">Quick Switch Global Mod Profile</h3>
           ${mps.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">
             <select id="raModProfileSel" class="input" style="flex:1;min-width:180px;">
@@ -845,7 +953,45 @@
             <button class="btn btn-sm btn-green" onclick="raApplyModProfile()">Apply</button>
           </div><div class="muted" style="font-size:11.5px;margin-top:6px;">Restart the server after applying to load the new mod set.</div>`
           : '<div class="muted" style="font-size:12.5px;">No custom global Mod Profiles saved on host yet.</div>'}
-        </div>`;
+        </div>
+        ${(() => {
+          const mv = snap.modVault || null;
+          const mvMods = (mv && Array.isArray(mv.mods)) ? mv.mods : [];
+          const mvUnused = mv ? Number(mv.unusedCount || 0) : 0;
+          const mvUnusedMB = mv ? Number(mv.unusedMB || 0) : 0;
+          const mvTotalMB = mv ? Number(mv.totalMB || 0) : 0;
+          const mvCacheMB = mv ? Number(mv.workshopCacheMB || 0) : 0;
+          return `<div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">Shared Mod Vault Storage</h3>
+                <div class="muted" style="font-size:11.5px;margin-top:2px;">${mv ? `${mvMods.length} mod(s) &bull; ${_fmtSizeMB(mvTotalMB)} total &bull; ${mvUnused} unused (${_fmtSizeMB(mvUnusedMB)} reclaimable)` : 'No vault scan reported yet.'}</div>
+              </div>
+              <div class="btn-row">
+                ${mvCacheMB > 1 ? `<span class="pill" style="background:rgba(245,158,11,0.18);color:#fcd34d;">Cache: ${_fmtSizeMB(mvCacheMB)}</span>` : ''}
+                <button class="btn btn-sm" onclick="sendRemoteCmd('refresh_mod_vault')">Refresh</button>
+                <button class="btn btn-sm ra-btn-red" ${mvUnused <= 0 ? 'disabled' : ''} onclick="raPruneModVault()">${mvUnused > 0 ? `Clean Unused (${_fmtSizeMB(mvUnusedMB)})` : 'No Unused'}</button>
+              </div>
+            </div>
+            ${mvMods.length ? mvMods.map(m => {
+              const usedBy = Array.isArray(m.usedBy) ? m.usedBy : [];
+              const usageHtml = usedBy.length
+                ? usedBy.map(u => `<span class="pill ${u.active ? 'ok' : ''}" style="font-size:10px;padding:1px 6px;">${_esc(u.displayName || u.profileId)}${u.active ? '' : ' (off)'}</span>`).join(' ')
+                : '<span class="pill" style="font-size:10px;padding:1px 6px;">Unused</span>';
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-weight:600;font-size:12.5px;">${_esc(m.title || ('Workshop Mod ' + m.id))}</div>
+                  <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:3px;">
+                    <span class="muted mono" style="font-size:10.5px;">${_esc(m.id)}</span>
+                    <span class="muted" style="font-size:11px;">&bull; ${_fmtSizeMB(m.sizeMB)}</span>
+                    ${usageHtml}
+                  </div>
+                </div>
+                ${usedBy.length ? '<span class="muted" style="font-size:11px;">In use</span>' : `<button class="btn btn-sm ra-btn-red" onclick="raPruneModVault('${_esc(m.id)}')">Delete</button>`}
+              </div>`;
+            }).join('') : '<div class="muted" style="font-size:12.5px;">No mods stored in the shared Mod Vault yet.</div>'}
+          </div>`;
+        })()}`;
       return;
     }
 
@@ -914,7 +1060,34 @@
       return;
     }
 
-    // Logs tab
+    // Logs tab (sub-tabs: Manager Activity | Live Server Console)
+    const subSwitcher = `<div class="chip-list" style="margin-top:0;margin-bottom:12px;">
+      <span class="chip ${activeLogSubTab === 'manager' ? 'active' : ''}" onclick="raSwitchLogSubTab('manager')">Manager Activity</span>
+      <span class="chip ${activeLogSubTab === 'server' ? 'active' : ''}" onclick="raSwitchLogSubTab('server')">Live Server Log</span>
+    </div>`;
+
+    if (activeLogSubTab === 'server') {
+      const liveLog = p.liveServerLog || null;
+      const lineCnt = (liveLog && Array.isArray(liveLog.lines)) ? liveLog.lines.length : 0;
+      body.innerHTML = cmdBanner + `
+        <div class="card">
+          ${subSwitcher}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;">Live Server Log (${_esc(p.displayName || p.profileId)})</h3>
+              <div class="muted mono" style="font-size:11px;margin-top:2px;">${liveLog ? `${_esc(liveLog.file)} &bull; ${lineCnt} lines &bull; updated ${_esc(liveLog.updated)}` : 'No ShooterGame.log found for this profile.'}</div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm" onclick="raCopyServerLog()">Copy</button>
+              <button class="btn btn-sm" onclick="raDownloadServerLog()">Download .log</button>
+            </div>
+          </div>
+          <input id="raSrvLogSearch" class="input" type="search" placeholder="Filter server log lines..." value="${_esc(serverLogSearch)}" oninput="raSetServerLogSearch(this.value)" style="width:100%;margin-bottom:10px;">
+          <div id="raSrvLogWrap">${_renderServerLogHtml(liveLog)}</div>
+        </div>`;
+      return;
+    }
+
     const logs = Array.isArray(snap.recentLogs) ? snap.recentLogs : [];
     const logMeta = (snap.managerLogMeta && typeof snap.managerLogMeta === 'object') ? snap.managerLogMeta : {};
     const counts = (logMeta.counts && typeof logMeta.counts === 'object') ? Object.assign({}, logMeta.counts) : null;
@@ -939,6 +1112,7 @@
 
     body.innerHTML = cmdBanner + `
       <div class="card">
+        ${subSwitcher}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
           <div>
             <h3 style="margin:0;">Manager Activity Logs</h3>

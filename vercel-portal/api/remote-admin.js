@@ -37,7 +37,12 @@ const ALLOWED_ACTIONS = new Set([
   'toggle_backup_schedule',
   'auto_start_when_ready',
   'mods_sync_files',
-  'dismiss_crash'
+  'dismiss_crash',
+  'refresh_mod_vault',
+  'prune_mod_vault',
+  'refresh_cloud_backups',
+  'backup_upload_cloud',
+  'backup_delete_cloud'
 ]);
 
 export default async function handler(req, res) {
