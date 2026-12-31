@@ -7,7 +7,25 @@ $script:RemoteLastSnapshotAt    = (Get-Date).AddMinutes(-5)
 $script:RemoteAdminActive       = $false
 $script:RemoteLastStatus        = "off"
 $script:RemoteLastError         = $null
+$script:RemoteLastLogStamp      = ""
 $script:RemotePendingResults    = [System.Collections.Generic.List[object]]::new()
+
+function Get-ManagerLogFileStamp {
+    param([string]$RootDir)
+    try {
+        if (-not (Get-Command -Name "Get-ManagerActivityLogPath" -ErrorAction SilentlyContinue)) {
+            return "none"
+        }
+        $logPath = Get-ManagerActivityLogPath -RootDir $RootDir
+        if (-not $logPath -or -not (Test-Path -LiteralPath $logPath)) {
+            return "empty"
+        }
+        $fi = Get-Item -LiteralPath $logPath -ErrorAction Stop
+        return ("{0}:{1}" -f $fi.LastWriteTimeUtc.Ticks, $fi.Length)
+    } catch {
+        return "err"
+    }
+}
 
 function New-RandomRemoteKey {
     $chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -51,6 +69,7 @@ function Write-RemoteControlSettings {
 }
 
 function Build-RemoteHostSnapshot {
+    param([switch]$IncludeFullLogs)
     $savedCtx = $script:CurrentProfileId
     $profilesList = [System.Collections.Generic.List[object]]::new()
     $os = $null
@@ -209,13 +228,56 @@ function Build-RemoteHostSnapshot {
         }
     } catch { }
 
-    $logs = @()
-    try {
-        if (Get-Command -Name "Read-ManagerActivityLog" -ErrorAction SilentlyContinue) {
-            $logData = Read-ManagerActivityLog -RootDir $RootDir -Limit 30
-            if ($logData -and $logData.entries) { $logs = @($logData.entries) }
+    $logs = $null
+    $logMeta = $null
+    if ($IncludeFullLogs) {
+        try {
+            if (Get-Command -Name "Read-ManagerActivityLogs" -ErrorAction SilentlyContinue) {
+                $maxRetain = 2000
+                try {
+                    $stLogs = Read-ManagerState -RootDir $RootDir
+                    if ($null -ne $stLogs.logMaxEntries -and [int]$stLogs.logMaxEntries -gt 0) {
+                        $maxRetain = [math]::Min([math]::Max(2000, [int]$stLogs.logMaxEntries), 3000)
+                    }
+                } catch { }
+                $logData = Read-ManagerActivityLogs -RootDir $RootDir -Limit $maxRetain
+                $rawEntries = if ($logData -and $logData.entries) { @($logData.entries) } else { @() }
+                $maxBytes = 1500000
+                $wasTruncated = $false
+                $packedEntries = $rawEntries
+                if ($packedEntries.Count -gt 0) {
+                    $estJson = ConvertTo-Json -InputObject @($packedEntries) -Depth 4 -Compress
+                    $estBytes = [System.Text.Encoding]::UTF8.GetByteCount($estJson)
+                    if ($estBytes -gt $maxBytes) {
+                        $wasTruncated = $true
+                        $kept = [System.Collections.Generic.List[object]]::new()
+                        $runningBytes = 2
+                        foreach ($entry in $packedEntries) {
+                            $ej = ConvertTo-Json -InputObject $entry -Depth 4 -Compress
+                            $eb = [System.Text.Encoding]::UTF8.GetByteCount($ej) + 1
+                            if (($runningBytes + $eb) -gt $maxBytes) { break }
+                            $kept.Add($entry)
+                            $runningBytes += $eb
+                        }
+                        $packedEntries = @($kept)
+                    }
+                }
+                $logs = @($packedEntries)
+                $logMeta = @{
+                    totalStored   = if ($logData) { [int]$logData.totalStored } else { $logs.Count }
+                    syncedCount   = $logs.Count
+                    truncated     = [bool]$wasTruncated
+                    fileSizeKB    = if ($logData) { [double]$logData.fileSizeKB } else { 0.0 }
+                    counts        = if ($logData -and $logData.counts) { $logData.counts } else { @{} }
+                    profiles      = if ($logData -and $logData.profiles) { @($logData.profiles) } else { @() }
+                    retentionDays = if ($logData -and $logData.retention) { [int]$logData.retention.days } else { 14 }
+                    maxEntries    = if ($logData -and $logData.retention) { [int]$logData.retention.maxEntries } else { 2000 }
+                }
+            }
+        } catch {
+            $logs = @()
         }
-    } catch { }
+    }
 
     $mgrUpd = $null
     try { $mgrUpd = Read-ManagerUpdateCache } catch { }
@@ -226,7 +288,7 @@ function Build-RemoteHostSnapshot {
         $instAct = Get-ArkInstallUpdateActivity -ServerExeInstalled $srvExeOk
     } catch { }
 
-    return @{
+    $snapshotObj = @{
         generatedAt     = (Get-Date).ToString("o")
         activeProfileId = [string]$script:CurrentProfileId
         host            = @{
@@ -238,8 +300,14 @@ function Build-RemoteHostSnapshot {
         managerUpdate   = $mgrUpd
         modProfiles     = $modProfiles
         profiles        = @($profilesList)
-        recentLogs      = $logs
     }
+    if ($null -ne $logs) {
+        $snapshotObj["recentLogs"] = @($logs)
+    }
+    if ($null -ne $logMeta) {
+        $snapshotObj["managerLogMeta"] = $logMeta
+    }
+    return $snapshotObj
 }
 
 function Invoke-RemoteRelayCommand {
@@ -690,6 +758,8 @@ function Invoke-RemoteRelayTick {
 
     $sendFull = $ForceSnapshot -or (($now - $script:RemoteLastSnapshotAt).TotalSeconds -ge 15) -or ($script:RemotePendingResults.Count -gt 0)
     $script:RemoteLastBeaconAt = $now
+    $curLogStamp = Get-ManagerLogFileStamp -RootDir $RootDir
+    $logsChanged = ($ForceSnapshot -or [string]::IsNullOrEmpty($script:RemoteLastLogStamp) -or ($curLogStamp -ne $script:RemoteLastLogStamp))
 
     $bodyObj = @{
         hostLabel = $rc.hostLabel
@@ -697,7 +767,8 @@ function Invoke-RemoteRelayTick {
         completed = @($script:RemotePendingResults)
     }
     if ($sendFull) {
-        $bodyObj["snapshot"] = (Build-RemoteHostSnapshot)
+        $bodyObj["snapshot"] = (Build-RemoteHostSnapshot -IncludeFullLogs:$logsChanged)
+        $bodyObj["logsUnchanged"] = (-not $logsChanged)
         $script:RemoteLastSnapshotAt = $now
     }
 
@@ -710,7 +781,11 @@ function Invoke-RemoteRelayTick {
         $script:RemoteLastStatus = "ok"
         $script:RemoteLastError = $null
         $script:RemoteAdminActive = [bool]($resp.adminActive)
-        if ($resp.needsSnapshot -eq $true -and -not $ForceSnapshot) {
+        if ($sendFull -and $logsChanged) {
+            $script:RemoteLastLogStamp = $curLogStamp
+        }
+        if (($resp.needsSnapshot -eq $true -or $resp.needsFullLogs -eq $true) -and -not $ForceSnapshot) {
+            if ($resp.needsFullLogs -eq $true) { $script:RemoteLastLogStamp = "" }
             Invoke-RemoteRelayTick -ForceSnapshot
             return
         }

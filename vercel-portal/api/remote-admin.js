@@ -34,7 +34,10 @@ const ALLOWED_ACTIONS = new Set([
   'check_updates',
   'update_manager',
   'load_mod_profile',
-  'toggle_backup_schedule'
+  'toggle_backup_schedule',
+  'auto_start_when_ready',
+  'mods_sync_files',
+  'dismiss_crash'
 ]);
 
 export default async function handler(req, res) {

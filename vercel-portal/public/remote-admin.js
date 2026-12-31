@@ -12,6 +12,11 @@
   let activeAccessList = 'banned'; // 'banned' | 'whitelist' | 'admins'
   let settingsDraftByProfile = {};
   let restoreTargetBackup = null;
+  let logFilterCat = 'all';
+  let logFilterLvl = 'all';
+  let logFilterProf = 'all';
+  let logSearch = '';
+  let logPageLimit = 100;
 
   function _esc(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -409,6 +414,117 @@
     sendRemoteCmd('load_mod_profile', { modProfileId: id }, 'Apply this Mod Profile to the selected server?\n\nRestart the server afterward to load the new mods.');
   };
 
+  function _getFilteredManagerLogs() {
+    const snap = (adminData && adminData.snapshot) || {};
+    const logs = Array.isArray(snap.recentLogs) ? snap.recentLogs : [];
+    const q = logSearch.trim().toLowerCase();
+    return logs.filter(lg => {
+      const cat = String(lg.category || 'system').toLowerCase();
+      const lvl = String(lg.level || 'info').toLowerCase();
+      const prof = String(lg.profileId || '');
+      if (logFilterCat !== 'all' && cat !== logFilterCat) return false;
+      if (logFilterLvl !== 'all' && lvl !== logFilterLvl) return false;
+      if (logFilterProf !== 'all') {
+        if (logFilterProf === '__global__') {
+          if (prof) return false;
+        } else if (prof.toLowerCase() !== logFilterProf.toLowerCase()) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = `${lg.action || ''} ${lg.detail || ''} ${prof} ${cat} ${lvl} ${lg.ts || lg.time || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function _renderLogsListHtml() {
+    const filtered = _getFilteredManagerLogs();
+    const visible = filtered.slice(0, logPageLimit);
+    const itemsHtml = visible.length ? visible.map(lg => {
+      const lvl = String(lg.level || 'info').toLowerCase();
+      const lvlClr = lvl === 'error' ? '#fca5a5' : (lvl === 'warn' ? '#fde68a' : (lvl === 'ok' ? '#86efac' : '#cbd5e1'));
+      const cat = String(lg.category || 'system').toLowerCase();
+      const ts = lg.ts || lg.time || lg.iso || '';
+      const prof = lg.profileId ? `<span class="pill" style="font-size:10px;padding:1px 6px;">${_esc(lg.profileId)}</span>` : '';
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong style="color:${lvlClr};">${_esc(lg.action || cat || 'Event')}</strong>
+            <span class="pill info" style="font-size:10px;padding:1px 6px;text-transform:uppercase;">${_esc(cat)}</span>
+            ${prof}
+          </div>
+          <span class="muted mono" style="font-size:10.5px;">${_esc(ts)}</span>
+        </div>
+        <div class="muted" style="margin-top:3px;word-break:break-word;">${_esc(lg.detail || '')}</div>
+      </div>`;
+    }).join('') : '<div class="muted" style="padding:10px 0;">No log entries match the current filters.</div>';
+
+    const rem = filtered.length - visible.length;
+    const footer = rem > 0
+      ? `<div class="btn-row" style="justify-content:center;margin-top:12px;">
+          <button class="btn btn-sm" onclick="raLoadMoreLogs(false)">Load +200 More (${rem} left)</button>
+          <button class="btn btn-sm btn-primary" onclick="raLoadMoreLogs(true)">Show All (${filtered.length})</button>
+        </div>`
+      : (filtered.length > 0 ? `<div class="muted" style="font-size:11px;text-align:center;margin-top:10px;">Showing all ${filtered.length} matching log entr${filtered.length === 1 ? 'y' : 'ies'}.</div>` : '');
+
+    return itemsHtml + footer;
+  }
+
+  window.raSetLogCat = function raSetLogCat(cat) {
+    logFilterCat = cat || 'all';
+    logPageLimit = 100;
+    renderRemoteAdmin(true);
+  };
+
+  window.raSetLogLvl = function raSetLogLvl(lvl) {
+    logFilterLvl = lvl || 'all';
+    logPageLimit = 100;
+    const listWrap = document.getElementById('raLogsListWrap');
+    if (listWrap) listWrap.innerHTML = _renderLogsListHtml();
+  };
+
+  window.raSetLogProf = function raSetLogProf(prof) {
+    logFilterProf = prof || 'all';
+    logPageLimit = 100;
+    const listWrap = document.getElementById('raLogsListWrap');
+    if (listWrap) listWrap.innerHTML = _renderLogsListHtml();
+  };
+
+  window.raSetLogSearch = function raSetLogSearch(val) {
+    logSearch = String(val || '');
+    logPageLimit = 100;
+    const listWrap = document.getElementById('raLogsListWrap');
+    if (listWrap) listWrap.innerHTML = _renderLogsListHtml();
+  };
+
+  window.raLoadMoreLogs = function raLoadMoreLogs(showAll) {
+    const filtered = _getFilteredManagerLogs();
+    logPageLimit = showAll ? Math.max(filtered.length, 100) : (logPageLimit + 200);
+    const listWrap = document.getElementById('raLogsListWrap');
+    if (listWrap) listWrap.innerHTML = _renderLogsListHtml();
+  };
+
+  window.raDownloadLogs = function raDownloadLogs() {
+    const filtered = _getFilteredManagerLogs();
+    if (!filtered.length) return _toast('No logs to export.', 'err');
+    const lines = filtered.map(lg => {
+      const ts = lg.ts || lg.time || lg.iso || '';
+      const cat = String(lg.category || 'system').toUpperCase();
+      const lvl = String(lg.level || 'info').toUpperCase();
+      const prof = lg.profileId ? `[${lg.profileId}] ` : '';
+      return `[${ts}] [${lvl}] [${cat}] ${prof}${lg.action || ''} - ${lg.detail || ''}`;
+    });
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `arkmanager-logs-${new Date().toISOString().slice(0, 10)}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  };
+
   window.raGetCheckUpdatesOnStart = function raGetCheckUpdatesOnStart() {
     try {
       const v = localStorage.getItem('ra_checkUpdatesOnStart');
@@ -800,19 +916,59 @@
 
     // Logs tab
     const logs = Array.isArray(snap.recentLogs) ? snap.recentLogs : [];
+    const logMeta = (snap.managerLogMeta && typeof snap.managerLogMeta === 'object') ? snap.managerLogMeta : {};
+    const counts = (logMeta.counts && typeof logMeta.counts === 'object') ? Object.assign({}, logMeta.counts) : null;
+    const catList = ['all', 'server', 'backups', 'maintenance', 'rcon', 'updates', 'config', 'system'];
+    const catCounts = counts || catList.reduce((acc, k) => { acc[k] = 0; return acc; }, {});
+    if (!counts) {
+      catCounts.all = logs.length;
+      logs.forEach(lg => {
+        const c = String(lg.category || 'system').toLowerCase();
+        catCounts[c] = (catCounts[c] || 0) + 1;
+      });
+    }
+    const profSet = new Set(Array.isArray(logMeta.profiles) ? logMeta.profiles : []);
+    logs.forEach(lg => { if (lg.profileId) profSet.add(String(lg.profileId)); });
+    const logProfiles = Array.from(profSet).sort();
+
+    const syncedTxt = logMeta.syncedCount != null ? logMeta.syncedCount : logs.length;
+    const totalTxt = logMeta.totalStored != null ? logMeta.totalStored : syncedTxt;
+    const kbTxt = logMeta.fileSizeKB != null ? ` \u2022 ${Number(logMeta.fileSizeKB).toFixed(1)} KB` : '';
+    const truncTxt = logMeta.truncated ? ' (newest synced)' : '';
+    const catLabels = { all: 'All', server: 'Server', backups: 'Backups', maintenance: 'Maint', rcon: 'RCON', updates: 'Updates', config: 'Config', system: 'System' };
+
     body.innerHTML = cmdBanner + `
       <div class="card">
-        <h3 style="margin:0 0 10px;">Recent Manager Logs</h3>
-        ${logs.length ? logs.map(lg => {
-          const lvlClr = lg.level === 'error' ? '#fca5a5' : (lg.level === 'warn' ? '#fde68a' : (lg.level === 'ok' ? '#86efac' : '#cbd5e1'));
-          return `<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
-            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <strong style="color:${lvlClr};">${_esc(lg.action || lg.category || 'Event')}</strong>
-              <span class="muted mono" style="font-size:10.5px;">${_esc(lg.time || '')}</span>
-            </div>
-            <div class="muted" style="margin-top:2px;">${_esc(lg.detail || '')}</div>
-          </div>`;
-        }).join('') : '<div class="muted">No logs reported yet.</div>'}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;">Manager Activity Logs</h3>
+            <div class="muted" style="font-size:11.5px;margin-top:2px;">${syncedTxt}${totalTxt > syncedTxt ? ' / ' + totalTxt : ''} entries synced${kbTxt}${truncTxt}</div>
+          </div>
+          <button class="btn btn-sm" onclick="raDownloadLogs()">Download .txt</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          ${catList.map(c => {
+            const active = logFilterCat === c;
+            const cnt = catCounts[c] || 0;
+            return `<button class="btn btn-sm ${active ? 'btn-primary' : ''}" style="padding:4px 9px;font-size:11.5px;" onclick="raSetLogCat('${c}')">${catLabels[c]} <span class="muted" style="margin-left:3px;${active ? 'color:#e0f2fe;' : ''}">${cnt}</span></button>`;
+          }).join('')}
+        </div>
+        <div class="grid grid-3" style="gap:8px;margin-bottom:10px;">
+          <select class="input" onchange="raSetLogLvl(this.value)" style="width:100%;">
+            <option value="all" ${logFilterLvl === 'all' ? 'selected' : ''}>All Levels</option>
+            <option value="error" ${logFilterLvl === 'error' ? 'selected' : ''}>Errors</option>
+            <option value="warn" ${logFilterLvl === 'warn' ? 'selected' : ''}>Warnings</option>
+            <option value="ok" ${logFilterLvl === 'ok' ? 'selected' : ''}>Success</option>
+            <option value="info" ${logFilterLvl === 'info' ? 'selected' : ''}>Info</option>
+          </select>
+          <select class="input" onchange="raSetLogProf(this.value)" style="width:100%;">
+            <option value="all" ${logFilterProf === 'all' ? 'selected' : ''}>All Profiles</option>
+            <option value="__global__" ${logFilterProf === '__global__' ? 'selected' : ''}>Global / System</option>
+            ${logProfiles.map(pr => `<option value="${_esc(pr)}" ${logFilterProf === pr ? 'selected' : ''}>${_esc(pr)}</option>`).join('')}
+          </select>
+          <input id="raLogSearchInput" class="input" type="search" placeholder="Search logs..." value="${_esc(logSearch)}" oninput="raSetLogSearch(this.value)" style="width:100%;">
+        </div>
+        <div id="raLogsListWrap">${_renderLogsListHtml()}</div>
       </div>`;
   }
 

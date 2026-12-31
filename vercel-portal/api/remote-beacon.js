@@ -1,6 +1,7 @@
 import {
   sha256Hex,
   isRemoteAdminActive,
+  getRemoteHostByKeyHash,
   upsertRemoteHostBeacon,
   touchRemoteHostBeacon,
   claimPendingRemoteCommands,
@@ -39,6 +40,7 @@ export default async function handler(req, res) {
 
     // 2. Update host beacon (or lightweight poll-only touch)
     let hostRow = null;
+    let needsFullLogs = false;
     if (pollOnly) {
       hostRow = await touchRemoteHostBeacon(keyHash, nowIso);
       if (!hostRow) {
@@ -46,6 +48,18 @@ export default async function handler(req, res) {
       }
     } else {
       const snapshot = body.snapshot && typeof body.snapshot === 'object' ? body.snapshot : {};
+      if (body.logsUnchanged === true && !Array.isArray(snapshot.recentLogs)) {
+        const existingHost = await getRemoteHostByKeyHash(keyHash);
+        const existingSnap = (existingHost && existingHost.snapshot && typeof existingHost.snapshot === 'object') ? existingHost.snapshot : null;
+        if (existingSnap && Array.isArray(existingSnap.recentLogs)) {
+          snapshot.recentLogs = existingSnap.recentLogs;
+          if (existingSnap.managerLogMeta && typeof existingSnap.managerLogMeta === 'object') {
+            snapshot.managerLogMeta = existingSnap.managerLogMeta;
+          }
+        } else {
+          needsFullLogs = true;
+        }
+      }
       hostRow = await upsertRemoteHostBeacon(keyHash, hostLabel, snapshot, nowIso);
     }
 
@@ -60,6 +74,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
+      needsFullLogs: Boolean(needsFullLogs),
       adminActive: isRemoteAdminActive(hostRow?.last_admin_seen_at),
       commands,
       serverTime: nowIso
