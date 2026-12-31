@@ -1157,8 +1157,9 @@
         </div>
         <div class="btn-row">
           <span id="modSyncPill" class="badge online" style="font-size:11.5px;">&#10003; Synced</span>
-          <button class="btn btn-sm" onclick="copyActiveModIds()" title="Copy comma-separated active mod IDs">Copy Active IDs</button>
-          <button class="btn btn-primary" onclick="saveMods()">Save Config</button>
+          <button type="button" class="btn" onclick="copyActiveModIds()" title="Copy comma-separated active mod IDs">Copy Active IDs</button>
+          <button type="button" class="btn btn-green" id="btnSyncModFiles" onclick="installOrUpdateModsNow()" title="Download missing mods and update outdated mods now without starting the server">Install / Update Mods</button>
+          <button type="button" class="btn btn-primary" id="btnSaveMods" onclick="saveMods()">Save Config</button>
         </div>
       </div>
 
@@ -1232,8 +1233,11 @@
           <div id="modColDiffBox" style="display:none;"></div>
         </div>
 
-        <div class="inline-row" style="margin-bottom:8px;">
+        <div class="inline-row" style="margin-bottom:8px; flex-wrap:wrap;">
           <input id="newModInput" placeholder="Add 1 mod or paste multiple IDs / Steam URLs (comma, space, or semicolon separated)..." onkeydown="if(event.key==='Enter') addModFromInput()">
+          <select id="installedModDropdown" onchange="addModFromInstalledDropdown(this)" style="max-width:250px; background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:8px 10px; font-size:12.5px;" title="Add a mod already installed in the shared Mod Vault (instant, 0 extra disk space)">
+            <option value="">+ Installed Mods (0)...</option>
+          </select>
           <button type="button" class="btn btn-green" id="btnAddMods" onclick="addModFromInput()">Add Mod(s)</button>
         </div>
 
@@ -5031,6 +5035,10 @@ const SUGGESTED_COLLECTION_ID = '3865157426';
 
 let modsInSyncState = true;
 let modsDirtyState = false;
+let modsSavedBaseline = null;
+let installedVaultModsCache = [];
+let modSyncPollTimer = null;
+let prevModSyncRunning = false;
 let currentMapMod = null; // { id, name, status }
 let modCatalogCache = [];
 let modProfilesState = { builtin: [], custom: [] };
@@ -5558,18 +5566,101 @@ async function deleteSelectedModProfile() {
   toast('Deleted mod profile.', 'ok');
 }
 
+function getModsStateSnapshot() {
+  return {
+    mapModId: currentMapMod ? String(currentMapMod.id || '') : '',
+    collectionId: extractModId((document.getElementById('modCollectionInput') || {}).value),
+    mods: currentMods.map(m => `${m.id}:${m.enabled ? 1 : 0}`)
+  };
+}
+
+function getModsUnsavedChangeCount() {
+  if (!modsSavedBaseline) return modsDirtyState ? 1 : 0;
+  const cur = getModsStateSnapshot();
+  let changes = 0;
+  if (cur.mapModId !== modsSavedBaseline.mapModId) changes++;
+  if (cur.collectionId !== modsSavedBaseline.collectionId) changes++;
+  const baseMap = new Map();
+  modsSavedBaseline.mods.forEach((s, i) => {
+    const [id, en] = s.split(':');
+    baseMap.set(id, { en, idx: i });
+  });
+  const curIds = new Set();
+  let orderChanged = false;
+  cur.mods.forEach((s, i) => {
+    const [id, en] = s.split(':');
+    curIds.add(id);
+    if (!baseMap.has(id)) {
+      changes++;
+    } else {
+      const b = baseMap.get(id);
+      if (b.en !== en) changes++;
+      if (b.idx !== i) orderChanged = true;
+    }
+  });
+  baseMap.forEach((_, id) => {
+    if (!curIds.has(id)) changes++;
+  });
+  if (changes === 0 && orderChanged) changes = 1;
+  return changes;
+}
+
+function renderInstalledModsDropdown() {
+  const sel = document.getElementById('installedModDropdown');
+  if (!sel) return;
+  const mapId = currentMapMod ? String(currentMapMod.id) : '';
+  const addedSet = new Set(currentMods.map(m => String(m.id)));
+  if (mapId) addedSet.add(mapId);
+  const lib = asArr(installedVaultModsCache);
+  const availCount = lib.filter(x => !addedSet.has(String(x.id))).length;
+  const opts = [`<option value="">+ Installed Mods (${availCount}/${lib.length})...</option>`];
+  lib.forEach(item => {
+    const id = String(item.id || '');
+    const nm = item.name || knownMap[id] || ('Workshop Mod ' + id);
+    const already = addedSet.has(id);
+    opts.push(`<option value="${escAttr(id)}" ${already ? 'disabled' : ''}>${escHtml(nm)} (${escHtml(id)})${already ? ' — Added' : ''}</option>`);
+  });
+  sel.innerHTML = opts.join('');
+}
+
+function addModFromInstalledDropdown(sel) {
+  if (!sel || !sel.value) return;
+  const id = String(sel.value).trim();
+  sel.value = '';
+  const mapId = currentMapMod ? String(currentMapMod.id) : '';
+  if (!id || id === mapId || currentMods.some(m => String(m.id) === id)) return;
+  const item = asArr(installedVaultModsCache).find(x => String(x.id) === id);
+  const name = (item && item.name) || knownMap[id] || ('Workshop Mod ' + id);
+  currentMods.push({ id, name, enabled: true, status: 'installed' });
+  modsDirtyState = true;
+  renderModsTable();
+  toast(`Added installed mod "${name}" (0 extra disk space — click Save Config).`, 'ok');
+}
+
 function updateModSyncUi() {
+  const chg = getModsUnsavedChangeCount();
+  modsDirtyState = (chg > 0);
   const pill = document.getElementById('modSyncPill');
   if (pill) {
-    if (modsDirtyState) {
+    if (chg > 0) {
       pill.className = 'badge warn';
-      pill.innerHTML = '<span class="dot"></span>Unsaved Changes';
+      pill.innerHTML = `<span class="dot"></span>${chg} Unsaved Change${chg === 1 ? '' : 's'}`;
     } else if (!modsInSyncState) {
       pill.className = 'badge warn';
       pill.innerHTML = '<span class="dot"></span>Out of Sync';
     } else {
       pill.className = 'badge online';
       pill.innerHTML = '&#10003; Synced';
+    }
+  }
+  const saveBtn = document.getElementById('btnSaveMods');
+  if (saveBtn && saveBtn.dataset.busy !== '1') {
+    if (chg > 0) {
+      saveBtn.className = 'btn btn-amber';
+      saveBtn.textContent = `Save Config (${chg} change${chg === 1 ? '' : 's'})`;
+    } else {
+      saveBtn.className = 'btn btn-primary';
+      saveBtn.textContent = 'Save Config';
     }
   }
 }
@@ -5610,8 +5701,30 @@ async function loadMods() {
   const colInp = document.getElementById('modCollectionInput');
   if (colInp) colInp.value = colId;
   updateModCollectionButtons(colId);
+
+  installedVaultModsCache = asArr(data.installedLibrary);
+  installedVaultModsCache.forEach(it => { if (it && it.id && it.name) knownMap[it.id] = it.name; });
+
+  const syncRunning = !!data.modSyncRunning;
+  const syncBtn = document.getElementById('btnSyncModFiles');
+  if (syncBtn) {
+    syncBtn.disabled = syncRunning;
+    syncBtn.textContent = syncRunning ? 'Syncing Mods...' : 'Install / Update Mods';
+  }
+  if (prevModSyncRunning && !syncRunning) {
+    toast('Mod install / update finished!', 'ok');
+  }
+  prevModSyncRunning = syncRunning;
+  if (syncRunning && !modSyncPollTimer) {
+    modSyncPollTimer = setInterval(() => loadMods(), 3000);
+  } else if (!syncRunning && modSyncPollTimer) {
+    clearInterval(modSyncPollTimer);
+    modSyncPollTimer = null;
+  }
+
   modsInSyncState = !!data.inSync;
   modsDirtyState = false;
+  modsSavedBaseline = getModsStateSnapshot();
   populateModProfilesSelect();
   renderModsTable();
 }
@@ -5790,6 +5903,7 @@ function onModDrop(targetId, ev) {
 function renderModsTable() {
   const tbody = document.getElementById('modsTableBody');
   updateModSyncUi();
+  renderInstalledModsDropdown();
   renderQuickAddChips();
   renderCollectionDiffBox();
   if (importCollectionState) renderImportCollectionBox();
@@ -5912,14 +6026,34 @@ function quickAddMod(id, name) {
 }
 function moveMod(i, d) { const j = i + d; if (j < 0 || j >= currentMods.length) return; [currentMods[i], currentMods[j]] = [currentMods[j], currentMods[i]]; modsDirtyState = true; renderModsTable(); }
 function removeMod(i) { const rm = currentMods[i]; if (rm) selectedModIds.delete(rm.id); currentMods.splice(i, 1); modsDirtyState = true; renderModsTable(); }
-async function saveMods() {
+async function saveMods(quiet = false) {
   const mapModId = currentMapMod ? currentMapMod.id : extractModId((document.getElementById('modMapInput') || {}).value);
   const collectionId = extractModId((document.getElementById('modCollectionInput') || {}).value);
   const activeIds = currentMods.filter(m => m.enabled).map(m => m.id);
   const disabledIds = currentMods.filter(m => !m.enabled).map(m => m.id);
   const { data } = await api('/api/mods', 'POST', { mapModId, collectionId, mods: activeIds, disabledMods: disabledIds });
-  toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
-  loadMods(); refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
+  if (!quiet || !data.ok) toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  await loadMods(); refreshStatus(); loadPortalSync(); loadSaveHistory(); loadChat();
+  return !!(data && data.ok);
+}
+
+async function installOrUpdateModsNow() {
+  const chg = getModsUnsavedChangeCount();
+  if (chg > 0) {
+    const saved = await saveMods(true);
+    if (!saved) return;
+  }
+  const btn = document.getElementById('btnSyncModFiles');
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting...'; }
+  const { data } = await api('/api/mods/sync-files', 'POST', {});
+  toast(data && data.ok ? data.message : ((data && data.error) || 'Failed to launch mod sync.'), data && data.ok ? 'ok' : 'err');
+  if (data && data.ok) {
+    prevModSyncRunning = true;
+    await loadMods();
+  } else if (btn) {
+    btn.disabled = false;
+    btn.textContent = 'Install / Update Mods';
+  }
 }
 
 // --- LAUNCH OPTIONS (ALL CLI FLAGS & URL PARAMS) ---

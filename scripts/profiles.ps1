@@ -961,7 +961,125 @@ function Sync-ProfileInstance {
         }
     }
 
+    [void](Sync-ProfileWorkshopModLinks -RootDir $RootDir -ProfileId $ProfileId)
     return @{ ok = $true; linked = $true; hardlinks = $hardlinkCount }
+}
+
+function Get-ModVaultPaths {
+    param([string]$RootDir)
+    $vaultRoot = Join-Path $RootDir "mods-store"
+    return @{
+        VaultRoot        = $vaultRoot
+        ExtractedDir     = (Join-Path $vaultRoot "extracted")
+        WorkshopCacheDir = (Join-Path $vaultRoot "workshop-cache")
+    }
+}
+
+function Get-InstalledVaultMods {
+    param([string]$RootDir)
+    $vault = Get-ModVaultPaths -RootDir $RootDir
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $items = [System.Collections.Generic.List[object]]::new()
+
+    $sources = @(
+        @{ dir = $vault.ExtractedDir; source = "vault" },
+        @{ dir = (Join-Path $RootDir "server\ShooterGame\Content\Mods"); source = "legacy" }
+    )
+    foreach ($src in $sources) {
+        if (-not (Test-Path -LiteralPath $src.dir)) { continue }
+        foreach ($d in @(Get-ChildItem -LiteralPath $src.dir -Directory -Force -ErrorAction SilentlyContinue)) {
+            if ($d.Name -notmatch '^\d+$' -or $d.Name -eq "111111111") { continue }
+            if ($seen.Contains($d.Name)) { continue }
+            if (Test-ModFullyInstalled -ModsDir $src.dir -ModId $d.Name) {
+                [void]$seen.Add($d.Name)
+                $items.Add(@{ id = $d.Name; source = $src.source })
+            }
+        }
+    }
+    return @($items | Sort-Object { $_.id })
+}
+
+function Sync-ProfileWorkshopModLinks {
+    param([string]$RootDir, [string]$ProfileId)
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $vault = Get-ModVaultPaths -RootDir $RootDir
+    if (-not (Test-Path -LiteralPath $p.ModsDir)) {
+        New-Item -ItemType Directory -Force -Path $p.ModsDir | Out-Null
+    }
+
+    $cfgMap = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+    $wantIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($rawVal in @($cfgMap["MAP_MOD_ID"], $cfgMap["MOD_IDS"])) {
+        if ([string]::IsNullOrWhiteSpace($rawVal)) { continue }
+        foreach ($tok in @($rawVal -split ',')) {
+            $t = $tok.Trim()
+            if ($t -match '[?&]id=(\d+)') { $t = $Matches[1] }
+            $t = ($t -replace '[^\d]', '')
+            if ($t -match '^\d+$' -and $t -ne "111111111") {
+                [void]$wantIds.Add($t)
+            }
+        }
+    }
+
+    $linkedCount = 0
+    foreach ($mid in @($wantIds)) {
+        if (Test-ModFullyInstalled -ModsDir $vault.ExtractedDir -ModId $mid) {
+            $srcDir = Join-Path $vault.ExtractedDir $mid
+            $dstDir = Join-Path $p.ModsDir $mid
+            $srcFile = Join-Path $vault.ExtractedDir ($mid + ".mod")
+            $dstFile = Join-Path $p.ModsDir ($mid + ".mod")
+
+            $needLinkDir = $true
+            if (Test-Path -LiteralPath $dstDir) {
+                try {
+                    $di = Get-Item -LiteralPath $dstDir -Force -ErrorAction Stop
+                    if ($di.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                        [System.IO.Directory]::Delete($dstDir, $false)
+                    } else {
+                        # Existing real per-profile directory from prior mode; leave untouched
+                        $needLinkDir = $false
+                    }
+                } catch { $needLinkDir = $false }
+            }
+            if ($needLinkDir) {
+                [void](New-DirectoryJunctionSafe -LinkPath $dstDir -TargetPath $srcDir)
+            }
+            if (Test-Path -LiteralPath $srcFile) {
+                Sync-HardlinkOrCopyFile -SrcFile (Get-Item -LiteralPath $srcFile -Force) -DstPath $dstFile
+            }
+            $linkedCount++
+        }
+    }
+
+    # Unlink/remove numeric Workshop mod links that are no longer configured on this profile
+    foreach ($existing in @(Get-ChildItem -LiteralPath $p.ModsDir -Force -ErrorAction SilentlyContinue)) {
+        if ($existing.PSIsContainer) {
+            if ($existing.Name -match '^\d+$' -and $existing.Name -ne "111111111" -and -not $wantIds.Contains($existing.Name)) {
+                if ($existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                    try { [System.IO.Directory]::Delete($existing.FullName, $false) } catch { }
+                }
+            }
+        } elseif ($existing.Extension -ieq ".mod") {
+            $baseNoExt = [System.IO.Path]::GetFileNameWithoutExtension($existing.Name)
+            if ($baseNoExt -match '^\d+$' -and $baseNoExt -ne "111111111" -and -not $wantIds.Contains($baseNoExt)) {
+                $pairDir = Join-Path $p.ModsDir $baseNoExt
+                $pairIsRealDir = $false
+                if (Test-Path -LiteralPath $pairDir) {
+                    try {
+                        $pdi = Get-Item -LiteralPath $pairDir -Force -ErrorAction Stop
+                        if (-not ($pdi.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                            $pairIsRealDir = $true
+                        }
+                    } catch { }
+                }
+                if (-not $pairIsRealDir) {
+                    try { Remove-Item -LiteralPath $existing.FullName -Force -ErrorAction SilentlyContinue } catch { }
+                }
+            }
+        }
+    }
+
+    return @{ ok = $true; linked = $linkedCount }
 }
 
 function Get-LocalModMarkerInfo {

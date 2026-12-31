@@ -372,10 +372,14 @@ function Get-ModLocalStatusMap {
         }
         catch { }
     }
+    $vaultExtDir = (Get-ModVaultPaths -RootDir $RootDir).ExtractedDir
     $map = @{}
     foreach ($id in @($ModIds)) {
         if (-not ($id -match '^\d+$')) { continue }
         $mInfo = Get-LocalModMarkerInfo -ModsDir $ModsDir -ModId $id
+        if (-not $mInfo.installed -and (Test-Path -LiteralPath $vaultExtDir)) {
+            $mInfo = Get-LocalModMarkerInfo -ModsDir $vaultExtDir -ModId $id
+        }
         if (-not $mInfo.installed) {
             $map[$id] = "missing"
         }
@@ -486,8 +490,25 @@ $script:PendingAutoStartAfterInstall = [System.Collections.Generic.HashSet[strin
 $script:PendingAutoStartSawRunningByProfile = @{}
 $script:AutoStartNoticeByProfile = @{}
 $script:ActiveInstallUpdatePids = [System.Collections.Generic.List[int]]::new()
+$script:ActiveModSyncPidByProfile = @{}
 $script:LastAutoStartCheckAt = (Get-Date).AddSeconds(-10)
 $script:StartupUpdateCheckDone = $false
+
+function Test-ProfileModSyncRunning {
+    param([string]$ProfileId)
+    if ([string]::IsNullOrWhiteSpace($ProfileId)) { return $false }
+    if (-not $script:ActiveModSyncPidByProfile.ContainsKey($ProfileId)) { return $false }
+    $mpid = [int]$script:ActiveModSyncPidByProfile[$ProfileId]
+    if ($mpid -le 0) {
+        [void]$script:ActiveModSyncPidByProfile.Remove($ProfileId)
+        return $false
+    }
+    if (Get-Process -Id $mpid -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    [void]$script:ActiveModSyncPidByProfile.Remove($ProfileId)
+    return $false
+}
 
 function Save-PendingAutoStartState {
     try {
@@ -6488,6 +6509,17 @@ if (Test-Path -LiteralPath '$escSc') {
             }
             else { $null }
             $colId = Sanitize-ModId $cfg["MOD_COLLECTION_ID"]
+            $vaultItems = @(Get-InstalledVaultMods -RootDir $RootDir)
+            $vaultIds = @($vaultItems | ForEach-Object { [string]$_.id })
+            $vaultTitles = if ($vaultIds.Count -gt 0) { Resolve-ModTitles -ModIds $vaultIds } else { @{} }
+            $installedLibrary = @($vaultItems | ForEach-Object {
+                $vid = [string]$_.id
+                @{
+                    id     = $vid
+                    name   = if ($vaultTitles.ContainsKey($vid)) { $vaultTitles[$vid] } else { "Workshop Mod $vid" }
+                    source = [string]$_.source
+                }
+            } | Sort-Object { $_.name })
             Send-Json -Response $res -Data @{
                 ok                 = $true
                 mapMod             = $mapObj
@@ -6498,6 +6530,8 @@ if (Test-Path -LiteralPath '$escSc') {
                 collectionWebUrl   = if ($colId) { "https://steamcommunity.com/sharedfiles/filedetails/?id=$colId" } else { "" }
                 collectionSteamUrl = if ($colId) { "steam://url/CommunityFilePage/$colId" } else { "" }
                 knownCatalog       = @(Get-PopularModCatalog)
+                installedLibrary   = @($installedLibrary)
+                modSyncRunning     = (Test-ProfileModSyncRunning -ProfileId $script:CurrentProfileId)
             }
             continue
         }
@@ -6528,10 +6562,43 @@ if (Test-Path -LiteralPath '$escSc') {
             Set-IniKeyInSection -Path $GusPath -Section "ServerSettings" -KeyValues @{ ActiveMods = ($allIds -join ",") }
             Set-ModInstallerSection -Ids @($allIds)
             [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId -Meta @{ disabledMods = @($cleanDisabled) })
+            [void](Sync-ProfileWorkshopModLinks -RootDir $RootDir -ProfileId $script:CurrentProfileId)
             [void](Sync-UpdateCacheToConfiguredMods)
             $cloudSync = Invoke-AutoCloudConfigSync
             Write-MgrLog -Category "config" -Level "info" -Action "Saved Mods" -Detail "Synced $($allIds.Count) active mod(s) ($($cleanDisabled.Count) disabled) across all 3 configs."
             Send-Json -Response $res -Data @{ ok = $true; message = "Synced $($allIds.Count) active mod(s)" + $(if ($cleanDisabled.Count -gt 0) { " ($($cleanDisabled.Count) disabled)" } else { "" }) + " across all 3 configs."; total = $allIds.Count; cloudSync = $cloudSync }
+            continue
+        }
+        if ($method -eq "POST" -and $path -eq "/api/mods/sync-files") {
+            $body = @{}
+            try { $body = Read-RequestJson -Request $req } catch { $body = @{} }
+            $targetId = if ($body -and $body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            if (-not $targetId) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "No active profile selected." } -StatusCode 400
+                continue
+            }
+            if (Test-ProfileModSyncRunning -ProfileId $targetId) {
+                Send-Json -Response $res -Data @{ ok = $false; running = $true; error = "Mod install/update is already running for '$targetId'." } -StatusCode 409
+                continue
+            }
+            $syncModsScript = Join-Path $ScriptsDir "sync-mods.ps1"
+            if (-not (Test-Path -LiteralPath $syncModsScript)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "scripts/sync-mods.ps1 not found." } -StatusCode 404
+                continue
+            }
+            [void](Set-ActiveProfileContext -ProfileId $targetId)
+            try { [void](Invoke-UpdateCheck) } catch { }
+            $sArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $syncModsScript + '"'), "-ProfileId", $targetId, "-PauseOnError")
+            $procMs = Start-Process -FilePath "powershell.exe" -ArgumentList $sArgs -WorkingDirectory $RootDir -PassThru
+            if ($procMs -and $procMs.Id) {
+                $script:ActiveModSyncPidByProfile[$targetId] = [int]$procMs.Id
+            }
+            Write-MgrLog -Category "updates" -Level "info" -ProfileId $targetId -Action "Install / Update Mods" -Detail "Launched sync-mods.ps1 for '$targetId' in a new console window."
+            Send-Json -Response $res -Data @{
+                ok      = $true
+                running = $true
+                message = "Launched mod installer/updater window for '$targetId'!"
+            }
             continue
         }
         if ($method -eq "POST" -and $path -eq "/api/mods/lookup") {

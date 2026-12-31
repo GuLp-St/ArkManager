@@ -1,7 +1,8 @@
-# Local ARK server binaries, saves, profiles, clusters, and SteamCMD
+# Local ARK server binaries, saves, profiles, clusters, mod vault, and SteamCMD
 server/
 profiles/
 clusters/
+mods-store/
 steamcmd/
 backups/
 steamcmd.zip

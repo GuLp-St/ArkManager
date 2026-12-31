@@ -457,7 +457,7 @@ $isProtected = Test-IsProtectedFolder -DirPath $normRoot
 if ($isProtected) {
     Write-Host "  [INFO] Install path is a protected/shared directory; removing only ARK Manager items." -ForegroundColor Yellow
     $knownItems = @(
-        'profiles', 'clusters', 'server', 'steamcmd', 'backups',
+        'profiles', 'clusters', 'mods-store', 'server', 'steamcmd', 'backups',
         'manager', 'scripts', 'templates', 'vercel-portal',
         'ARK-Manager.bat', 'install.ps1', 'README.md', '.gitignore',
         'steamcmd.zip', 'config.bat'
