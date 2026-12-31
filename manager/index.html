@@ -91,7 +91,10 @@
             <strong style="font-size:13.5px; color:#e0f2fe;" id="dashInstallTitle">Installing SteamCMD &amp; ARK Dedicated Server...</strong>
             <span class="badge warn" id="dashInstallPctBadge"><span class="dot"></span>IN PROGRESS</span>
           </div>
-          <button type="button" class="btn btn-sm" onclick="openPrereqChecklistManually()">Setup Checklist</button>
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-green" id="btnDashAutoStartWhenReady" onclick="toggleAutoStartWhenReady()" style="display:none;">Auto-Start When Ready</button>
+            <button type="button" class="btn btn-sm" onclick="openPrereqChecklistManually()">Setup Checklist</button>
+          </div>
         </div>
         <div class="muted" style="font-size:12px; margin-top:5px;" id="dashInstallStageText">SteamCMD active &mdash; preparing download...</div>
         <div class="boot-track"><div class="boot-fill indeterminate" id="dashInstallBarFill" style="width:38%;"></div></div>
@@ -1854,6 +1857,7 @@
           <div class="btn-row">
             <span class="badge warn" id="preServerBadge"><span class="dot"></span>Checking</span>
             <button class="btn btn-primary btn-sm" id="btnPreInstallServer" onclick="triggerPrereqInstall()">Install SteamCMD &amp; ARK Server</button>
+            <button type="button" class="btn btn-sm btn-green" id="btnPreAutoStartWhenReady" style="display:none;" onclick="toggleAutoStartWhenReady()">Auto-Start When Ready</button>
             <button class="btn btn-sm" id="btnPreSkipServer" onclick="skipServerBundle()">Skip for now</button>
           </div>
         </div>
@@ -2431,9 +2435,24 @@ function renderOnboardingGates(ob) {
         ? 'Installing in the background \u2014 click "Configure Server While Installing" to set up your server right now!'
         : 'Auto-checking every 3 seconds \u2014 or skip items to configure your server first.');
 
+  // Surface one-shot auto-start outcome notice from backend watchdog
+  if (ob.autoStartNotice && ob.autoStartNotice.at) {
+    const nKey = 'arkmgr_autostart_notice_' + ob.autoStartNotice.at;
+    if (!sessionStorage.getItem(nKey)) {
+      const ageMs = Date.now() - new Date(ob.autoStartNotice.at).getTime();
+      if (!Number.isNaN(ageMs) && ageMs >= 0 && ageMs < 5 * 60 * 1000) {
+        sessionStorage.setItem(nKey, '1');
+        toast(ob.autoStartNotice.message || 'Auto-start triggered!', ob.autoStartNotice.level || 'ok');
+        if (typeof refreshStatus === 'function') setTimeout(() => refreshStatus(), 800);
+      }
+    }
+  }
+
   // Toast once when background install finishes
   if (prevInstallRunningState && !ob.installRunning && ob.serverExeInstalled) {
-    toast('ARK Dedicated Server installed and ready!', 'ok');
+    if (!ob.autoStartNotice || !ob.autoStartNotice.at || (Date.now() - new Date(ob.autoStartNotice.at).getTime()) > 15000) {
+      toast('ARK Dedicated Server installed and ready!', 'ok');
+    }
     if (typeof refreshStatus === 'function') setTimeout(() => refreshStatus(), 300);
   }
   prevInstallRunningState = !!ob.installRunning;
@@ -2459,6 +2478,26 @@ function renderOnboardingGates(ob) {
   if (ob.installRunning && instBanner) {
     instBanner.style.display = 'block';
     if (dashBanner) dashBanner.style.display = 'none';
+
+    const titleEl = document.getElementById('dashInstallTitle');
+    if (titleEl) {
+      titleEl.textContent = ob.installMode === 'update'
+        ? 'Updating ARK Dedicated Server...'
+        : 'Installing SteamCMD & ARK Dedicated Server...';
+    }
+    const dashAutoBtn = document.getElementById('btnDashAutoStartWhenReady');
+    if (dashAutoBtn) {
+      dashAutoBtn.style.display = ob.hasProfiles ? 'inline-block' : 'none';
+      applyAutoStartBtnVisual(dashAutoBtn, !!ob.autoStartAfterInstall, '\u2713 Auto-Start Armed (Cancel)', 'Auto-Start When Ready', true);
+      dashAutoBtn.title = ob.autoStartAfterInstall
+        ? 'Server will launch automatically as soon as this finishes (click to cancel).'
+        : 'Queue this server to start automatically once the install/update finishes.';
+    }
+    const preAutoBtn = document.getElementById('btnPreAutoStartWhenReady');
+    if (preAutoBtn) {
+      preAutoBtn.style.display = ob.hasProfiles ? 'inline-block' : 'none';
+      applyAutoStartBtnVisual(preAutoBtn, !!ob.autoStartAfterInstall, '\u2713 Auto-Start Armed (Cancel)', 'Auto-Start When Ready', true);
+    }
 
     const pct = (prog && prog.percent !== null && prog.percent !== undefined && !Number.isNaN(Number(prog.percent))) ? Number(prog.percent) : null;
     const pctBadge = document.getElementById('dashInstallPctBadge');
@@ -2486,12 +2525,25 @@ function renderOnboardingGates(ob) {
       stageEl.textContent = `${scState} \u2022 ${label}${det}`;
     }
     if (hintEl) {
-      hintEl.textContent = !ob.diskOk
-        ? `Low disk space warning: ${ob.diskFreeGB} GB free on ${ob.driveLetter || 'C'}: (45 GB+ recommended). You can still configure Server Settings, Mods, Network, and Backups while downloading.`
-        : 'You can configure Server Settings, Mods, Network, and Backups while the download finishes.';
+      const lowDiskSuffix = !ob.diskOk
+        ? ` Low disk space warning: ${ob.diskFreeGB} GB free on ${ob.driveLetter || 'C'}: (45 GB+ recommended).`
+        : '';
+      if (ob.autoStartAfterInstall) {
+        hintEl.style.color = '#86efac';
+        hintEl.textContent = `Auto-Start armed \u2014 your server will launch automatically as soon as this completes (works even if you close this tab).${lowDiskSuffix}`;
+      } else {
+        hintEl.style.color = '';
+        hintEl.textContent = !ob.diskOk
+          ? `Low disk space warning: ${ob.diskFreeGB} GB free on ${ob.driveLetter || 'C'}: (45 GB+ recommended). You can still configure Server Settings, Mods, Network, and Backups while downloading.`
+          : 'You can configure Server Settings, Mods, Network, and Backups while the download finishes.';
+      }
     }
   } else {
     if (instBanner) instBanner.style.display = 'none';
+    const preAutoBtn = document.getElementById('btnPreAutoStartWhenReady');
+    if (preAutoBtn) preAutoBtn.style.display = 'none';
+    const dashAutoBtn = document.getElementById('btnDashAutoStartWhenReady');
+    if (dashAutoBtn) dashAutoBtn.style.display = 'none';
     if (dashBanner) {
       if (dashAlert) {
         const missing = [];
@@ -2531,17 +2583,7 @@ function renderOnboardingGates(ob) {
     }
   }
 
-  const startBtnEl = document.getElementById('btnStart');
-  if (startBtnEl) {
-    if (ob.installRunning) {
-      startBtnEl.disabled = true;
-      startBtnEl.textContent = 'Installing...';
-      startBtnEl.title = 'ARK Dedicated Server is currently installing in the background.';
-    } else {
-      startBtnEl.textContent = 'Start Server';
-      startBtnEl.title = ob.serverExeInstalled ? '' : 'Install ARK Dedicated Server files first (Setup Checklist)';
-    }
-  }
+  syncStartUpdateControls(lastServerRunningState, ob);
 
   const shouldShowPre = (!ob.prereqsMet) || prereqManualOpen;
   preGate.classList.toggle('open', shouldShowPre);
@@ -2556,6 +2598,83 @@ function renderOnboardingGates(ob) {
   }
 
   applyTourUi(ob);
+}
+
+function applyAutoStartBtnVisual(el, armed, armedText, idleText, isSmall) {
+  if (!el) return;
+  if (armed) {
+    el.className = isSmall ? 'btn btn-sm' : 'btn';
+    el.style.background = 'rgba(34,197,94,0.18)';
+    el.style.borderColor = 'rgba(34,197,94,0.65)';
+    el.style.color = '#86efac';
+    el.textContent = armedText;
+  } else {
+    el.className = isSmall ? 'btn btn-sm btn-green' : 'btn btn-green';
+    el.style.background = '';
+    el.style.borderColor = '';
+    el.style.color = '';
+    el.textContent = idleText;
+  }
+}
+
+function syncStartUpdateControls(running, ob) {
+  const startBtnEl = document.getElementById('btnStart');
+  const updBtnEl = document.getElementById('btnUpdate');
+  const isInstalling = !!(ob && ob.installRunning);
+  const isUpdate = !!(ob && ob.installMode === 'update');
+  if (isInstalling && !running) {
+    if (updBtnEl && updBtnEl.dataset.busy !== '1') {
+      updBtnEl.disabled = true;
+      updBtnEl.textContent = isUpdate ? 'Updating...' : 'Installing...';
+    }
+    if (startBtnEl && startBtnEl.dataset.busy !== '1') {
+      if (ob.hasProfiles) {
+        startBtnEl.disabled = false;
+        startBtnEl.dataset.mode = 'autostart';
+        applyAutoStartBtnVisual(startBtnEl, !!ob.autoStartAfterInstall, '\u2713 Auto-Start Queued (Cancel)', 'Auto-Start When Ready', false);
+        startBtnEl.title = ob.autoStartAfterInstall
+          ? 'Server will start automatically when the install/update finishes (click to cancel).'
+          : 'Click to automatically start the server once the install/update finishes.';
+      } else {
+        startBtnEl.disabled = true;
+        startBtnEl.dataset.mode = 'blocked';
+        startBtnEl.className = 'btn btn-green';
+        startBtnEl.style.background = '';
+        startBtnEl.style.borderColor = '';
+        startBtnEl.style.color = '';
+        startBtnEl.textContent = isUpdate ? 'Updating...' : 'Installing...';
+        startBtnEl.title = 'ARK Dedicated Server is currently installing in the background.';
+      }
+    }
+  } else {
+    if (updBtnEl && updBtnEl.dataset.busy !== '1') {
+      updBtnEl.disabled = !!running;
+      updBtnEl.textContent = 'Update Server';
+    }
+    if (startBtnEl && startBtnEl.dataset.busy !== '1') {
+      startBtnEl.disabled = !!running;
+      startBtnEl.dataset.mode = 'start';
+      startBtnEl.className = 'btn btn-green';
+      startBtnEl.style.background = '';
+      startBtnEl.style.borderColor = '';
+      startBtnEl.style.color = '';
+      startBtnEl.textContent = 'Start Server';
+      startBtnEl.title = (ob && !ob.serverExeInstalled) ? 'Install ARK Dedicated Server files first (Setup Checklist)' : '';
+    }
+  }
+}
+
+async function toggleAutoStartWhenReady() {
+  const armed = !!(onboardingState && onboardingState.autoStartAfterInstall);
+  const { data } = await api('/api/server/auto-start-when-ready', 'POST', { enabled: !armed });
+  if (data && data.ok) {
+    if (onboardingState) onboardingState.autoStartAfterInstall = !!data.queued;
+    toast(data.message || (data.queued ? 'Auto-Start armed!' : 'Auto-Start cancelled.'), data.queued ? 'ok' : 'warn');
+  } else {
+    toast((data && data.error) || 'Failed to update auto-start setting.', 'err');
+  }
+  await pollOnboardingStatus(false);
+  if (typeof refreshStatus === 'function') refreshStatus();
 }
 
 async function pollOnboardingStatus(fresh = false) {
@@ -3431,8 +3550,7 @@ async function refreshStatus() {
       const el = document.getElementById(id);
       if (el && el.dataset.busy !== '1') el.disabled = dis;
     };
-    setBtnDisabled('btnStart', s.running);
-    setBtnDisabled('btnUpdate', s.running);
+    syncStartUpdateControls(!!s.running, data.onboarding || onboardingState);
     setBtnDisabled('btnStop', !s.running);
     setBtnDisabled('btnRestart', !s.running);
     setBtnDisabled('btnSaveWorld', srvState !== 'online');
@@ -3493,6 +3611,10 @@ async function refreshStatus() {
 }
 
 document.getElementById('btnStart').onclick = async () => {
+  if (onboardingState && onboardingState.installRunning) {
+    await toggleAutoStartWhenReady();
+    return;
+  }
   const { data } = await api('/api/server/start', 'POST');
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
   setTimeout(refreshStatus, 2500);
@@ -3538,6 +3660,10 @@ document.getElementById('btnForceStop').onclick = async () => {
 document.getElementById('btnUpdate').onclick = async () => {
   const { data } = await api('/api/server/update', 'POST');
   toast(data.ok ? data.message : data.error, data.ok ? 'ok' : 'err');
+  if (data && data.ok) {
+    pollOnboardingStatus(false);
+    setTimeout(refreshStatus, 800);
+  }
 };
 document.getElementById('btnDashBackup').onclick = () => createBackup(document.getElementById('btnDashBackup'));
 document.getElementById('btnShutdownUi').onclick = async () => {

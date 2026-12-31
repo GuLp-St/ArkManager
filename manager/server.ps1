@@ -482,6 +482,11 @@ $script:LastPlayerCountAtByProfile = @{}
 $script:CachedPlayerCountByProfile = @{}
 $script:PendingPostRestartWipeByProfile = @{}
 $script:MaintStatusTextByProfile = @{}
+$script:PendingAutoStartAfterInstall = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$script:PendingAutoStartSawRunningByProfile = @{}
+$script:AutoStartNoticeByProfile = @{}
+$script:ActiveInstallUpdatePids = [System.Collections.Generic.List[int]]::new()
+$script:LastAutoStartCheckAt = (Get-Date).AddSeconds(-10)
 $script:StartupUpdateCheckDone = $false
 $script:LastWatchdogCheck = (Get-Date).AddMinutes(-5)
 $script:CachedPublicIp = $null
@@ -3484,9 +3489,108 @@ function Invoke-ProfileMaintenance {
     }
 }
 
+function Invoke-PendingAutoStartCheck {
+    param([switch]$Force)
+    if ($script:PendingAutoStartAfterInstall.Count -eq 0) { return }
+    $now = Get-Date
+    if (-not $Force -and (($now - $script:LastAutoStartCheckAt).TotalSeconds -lt 3)) { return }
+    $script:LastAutoStartCheckAt = $now
+
+    $serverExePath = Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"
+    $serverExeInstalled = (Test-Path -LiteralPath $serverExePath)
+    $act = Get-ArkInstallUpdateActivity -ServerExeInstalled $serverExeInstalled
+    if ($act.running) {
+        foreach ($p in @($script:PendingAutoStartAfterInstall)) {
+            $script:PendingAutoStartSawRunningByProfile[$p] = $true
+        }
+        return
+    }
+
+    $queuedIds = @($script:PendingAutoStartAfterInstall)
+    $validLocals = @(Get-LocalProfileIds -RootDir $RootDir)
+    $savedCtx = $script:CurrentProfileId
+    try {
+        foreach ($profId in $queuedIds) {
+            if ($validLocals -notcontains $profId) {
+                [void]$script:PendingAutoStartAfterInstall.Remove($profId)
+                if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($profId)) {
+                    [void]$script:PendingAutoStartSawRunningByProfile.Remove($profId)
+                }
+                continue
+            }
+
+            $saw = ($script:PendingAutoStartSawRunningByProfile.ContainsKey($profId) -and [bool]$script:PendingAutoStartSawRunningByProfile[$profId])
+            if (-not $serverExeInstalled) {
+                if ($saw) {
+                    [void]$script:PendingAutoStartAfterInstall.Remove($profId)
+                    [void]$script:PendingAutoStartSawRunningByProfile.Remove($profId)
+                    $script:AutoStartNoticeByProfile[$profId] = @{
+                        level   = "warn"
+                        at      = $now.ToString("o")
+                        message = "Install/update ended without ShooterGameServer.exe - auto-start cancelled."
+                    }
+                    Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Auto-Start Cancelled" -Detail "Install/update exited before ShooterGameServer.exe was installed."
+                }
+                continue
+            }
+
+            # Remove from queue before launching to prevent duplicate launches or loops
+            [void]$script:PendingAutoStartAfterInstall.Remove($profId)
+            if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($profId)) {
+                [void]$script:PendingAutoStartSawRunningByProfile.Remove($profId)
+            }
+
+            if (Get-CurrentServerProc -ProfileId $profId) {
+                continue
+            }
+
+            $portCheck = Test-ProfilePortConflicts -RootDir $RootDir -ProfileId $profId
+            if ($portCheck.hasConflict) {
+                $script:AutoStartNoticeByProfile[$profId] = @{
+                    level   = "err"
+                    at      = $now.ToString("o")
+                    message = "Auto-start blocked by port conflict: $($portCheck.message)"
+                }
+                Write-MgrLog -Category "server" -Level "warn" -ProfileId $profId -Action "Auto-Start Blocked" -Detail "Port conflict: $($portCheck.message)"
+                continue
+            }
+
+            if (-not (Test-Path -LiteralPath $LaunchScript)) {
+                $script:AutoStartNoticeByProfile[$profId] = @{
+                    level   = "err"
+                    at      = $now.ToString("o")
+                    message = "Auto-start failed: launch-server.ps1 not found."
+                }
+                Write-MgrLog -Category "server" -Level "error" -ProfileId $profId -Action "Auto-Start Failed" -Detail "launch-server.ps1 not found."
+                continue
+            }
+
+            [void](Set-ActiveProfileContext -ProfileId $profId)
+            [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $profId)
+            $script:IntentionalStopByProfile[$profId] = $false
+            [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $profId -Meta @{ expectedRunning = $true })
+            $script:LastPortalSyncAttemptByProfile[$profId] = $now.AddMinutes(-5)
+            $script:LastPortalStateCheckAtByProfile[$profId] = $now.AddMinutes(-5)
+            [void]$script:LastPortalSnapshotHashByProfile.Remove($profId)
+            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $LaunchScript + '"'), "-ProfileId", $profId) -WorkingDirectory $RootDir
+            $script:AutoStartNoticeByProfile[$profId] = @{
+                level   = "ok"
+                at      = $now.ToString("o")
+                message = "Install/update finished - auto-starting server '$profId'!"
+            }
+            Write-MgrLog -Category "server" -Level "ok" -ProfileId $profId -Action "Auto-Started After Install/Update" -Detail "Install/update finished; automatically launched profile '$profId'."
+            Write-Host ("[WATCHDOG {0}] Install/update finished - auto-starting profile '$profId'!" -f $now.ToString("HH:mm:ss")) -ForegroundColor Green
+        }
+    }
+    finally {
+        if ($savedCtx) { [void](Set-ActiveProfileContext -ProfileId $savedCtx) }
+    }
+}
+
 function Invoke-Watchdog {
     $now = Get-Date
     $script:LastWatchdogHeartbeatAt = $now
+    try { Invoke-PendingAutoStartCheck } catch { }
     $savedCtx = $script:CurrentProfileId
     $doFast = (($now - $script:LastFastWatchdogCheck).TotalSeconds -ge 15)
     $doMetrics = (($now - $script:LastMetricsSampleAt).TotalSeconds -ge 30)
@@ -3919,6 +4023,63 @@ while ($Running -and $Listener.IsListening) {
             continue
         }
 
+function Get-ArkInstallUpdateActivity {
+    param([bool]$ServerExeInstalled)
+    $running = $false
+    try {
+        $alive = [System.Collections.Generic.List[int]]::new()
+        foreach ($trackedPid in @($script:ActiveInstallUpdatePids)) {
+            if ($trackedPid -le 0) { continue }
+            if (Get-Process -Id $trackedPid -ErrorAction SilentlyContinue) {
+                $alive.Add([int]$trackedPid)
+                $running = $true
+            }
+        }
+        $script:ActiveInstallUpdatePids = $alive
+    }
+    catch { }
+
+    if (-not $running) {
+        try {
+            $cmds = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue)
+            foreach ($cp in $cmds) {
+                if (([string]$cp.CommandLine).ToLowerInvariant().Contains("install-or-update.bat")) {
+                    $running = $true
+                    break
+                }
+            }
+        }
+        catch { }
+    }
+
+    if (-not $running) {
+        try {
+            $scProcs = @(Get-CimInstance Win32_Process -Filter "Name='steamcmd.exe'" -ErrorAction Stop)
+            foreach ($sp in $scProcs) {
+                $cmdLower = ([string]$sp.CommandLine).ToLowerInvariant()
+                $exeLower = ([string]$sp.ExecutablePath).ToLowerInvariant()
+                $hasAppUpdate = $cmdLower.Contains("app_update")
+                # Skip Workshop mod downloads started by launch-server.ps1 (which starts the server itself when done)
+                if (-not $hasAppUpdate -and ($cmdLower.Contains("workshop_download_item") -or $exeLower.Contains("thirdparty\steamcmd"))) {
+                    continue
+                }
+                $running = $true
+                break
+            }
+        }
+        catch {
+            if (Get-Process -Name "steamcmd" -ErrorAction SilentlyContinue) {
+                $running = $true
+            }
+        }
+    }
+
+    return @{
+        running = $running
+        mode    = $(if ($ServerExeInstalled) { "update" } else { "install" })
+    }
+}
+
 function Get-ArkInstallProgress {
     param(
         [string]$RootDir,
@@ -3926,10 +4087,12 @@ function Get-ArkInstallProgress {
         [bool]$ServerExeInstalled,
         [bool]$InstallRunning
     )
+    $mode = if ($ServerExeInstalled) { "update" } else { "install" }
     if (-not $InstallRunning) {
         $ready = ($SteamCmdInstalled -and $ServerExeInstalled)
         return @{
             running      = $false
+            mode         = $mode
             stage        = $(if ($ready) { "ready" } else { "idle" })
             stageLabel   = $(if ($ready) { "Installed & Ready" } else { "Not installed" })
             percent      = $(if ($ready) { 100 } else { 0 })
@@ -3941,6 +4104,7 @@ function Get-ArkInstallProgress {
     if (-not $SteamCmdInstalled) {
         return @{
             running      = $true
+            mode         = $mode
             stage        = "downloading_steamcmd"
             stageLabel   = "Downloading & extracting SteamCMD..."
             percent      = $null
@@ -3972,8 +4136,9 @@ function Get-ArkInstallProgress {
         $totGB = [math]::Round($bytesToDownload / 1GB, 2)
         return @{
             running      = $true
-            stage        = "downloading_ark"
-            stageLabel   = "Downloading ARK Dedicated Server (App 376030)..."
+            mode         = $mode
+            stage        = $(if ($ServerExeInstalled) { "updating_ark" } else { "downloading_ark" })
+            stageLabel   = $(if ($ServerExeInstalled) { "Updating ARK Dedicated Server (App 376030)..." } else { "Downloading ARK Dedicated Server (App 376030)..." })
             percent      = $pct
             downloadedGB = $dlGB
             totalGB      = $totGB
@@ -3986,8 +4151,9 @@ function Get-ArkInstallProgress {
         $totStGB = [math]::Round($bytesToStage / 1GB, 2)
         return @{
             running      = $true
+            mode         = $mode
             stage        = "staging_ark"
-            stageLabel   = "Unpacking & verifying ARK Server files..."
+            stageLabel   = $(if ($ServerExeInstalled) { "Unpacking & verifying ARK Server update..." } else { "Unpacking & verifying ARK Server files..." })
             percent      = $pct
             downloadedGB = $stGB
             totalGB      = $totStGB
@@ -3997,17 +4163,19 @@ function Get-ArkInstallProgress {
     elseif ($ServerExeInstalled) {
         return @{
             running      = $true
+            mode         = $mode
             stage        = "finalizing"
-            stageLabel   = "Validating files & setting up mod updater..."
-            percent      = 98
+            stageLabel   = "Validating ARK Server update files..."
+            percent      = $null
             downloadedGB = $null
             totalGB      = $null
-            detail       = "Almost done - finalizing SteamCMD setup..."
+            detail       = "SteamCMD active - checking & validating App 376030..."
         }
     }
 
     return @{
         running      = $true
+        mode         = $mode
         stage        = "preparing_ark"
         stageLabel   = "SteamCMD active - preparing ARK Server download (~30 GB)..."
         percent      = $null
@@ -4042,22 +4210,8 @@ function Get-OnboardingStatus {
     $serverExeInstalled = (Test-Path -LiteralPath $serverExe)
     $thirdPartySteamCmdOk = (Test-Path -LiteralPath $thirdPartySc)
 
-    $installRunning = $false
-    try {
-        if (Get-Process -Name "steamcmd" -ErrorAction SilentlyContinue) {
-            $installRunning = $true
-        }
-        else {
-            $cmds = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue)
-            foreach ($cp in $cmds) {
-                if (([string]$cp.CommandLine).ToLowerInvariant().Contains("install-or-update.bat")) {
-                    $installRunning = $true
-                    break
-                }
-            }
-        }
-    }
-    catch { }
+    $act = Get-ArkInstallUpdateActivity -ServerExeInstalled $serverExeInstalled
+    $installRunning = [bool]$act.running
 
     $fw7777 = Test-FirewallPortCovered -Port 7777 -Protocol "UDP"
     $fw7778 = Test-FirewallPortCovered -Port 7778 -Protocol "UDP"
@@ -4137,17 +4291,22 @@ function Get-OnboardingStatus {
     $installProgress = Get-ArkInstallProgress -RootDir $RootDir -SteamCmdInstalled $steamCmdInstalled -ServerExeInstalled $serverExeInstalled -InstallRunning $installRunning
     $needsWelcome = ($prereqsMet -and -not $hasProfiles)
 
+    $activeAutoStartNotice = if (-not [string]::IsNullOrWhiteSpace($script:CurrentProfileId) -and $script:AutoStartNoticeByProfile.ContainsKey($script:CurrentProfileId)) { $script:AutoStartNoticeByProfile[$script:CurrentProfileId] } else { $null }
     return @{
-        driveLetter          = $driveLetter
-        diskFreeGB           = $diskFreeGB
-        diskOk               = $diskOk
-        steamCmdInstalled    = $steamCmdInstalled
-        steamCmdSkipped      = $steamCmdSkipped
-        serverExeInstalled   = $serverExeInstalled
-        serverInstallSkipped = $serverInstallSkipped
-        thirdPartySteamCmdOk = $thirdPartySteamCmdOk
-        installRunning       = $installRunning
-        installProgress      = $installProgress
+        driveLetter                   = $driveLetter
+        diskFreeGB                    = $diskFreeGB
+        diskOk                        = $diskOk
+        steamCmdInstalled             = $steamCmdInstalled
+        steamCmdSkipped               = $steamCmdSkipped
+        serverExeInstalled            = $serverExeInstalled
+        serverInstallSkipped          = $serverInstallSkipped
+        thirdPartySteamCmdOk          = $thirdPartySteamCmdOk
+        installRunning                = $installRunning
+        installMode                   = $act.mode
+        installProgress               = $installProgress
+        autoStartAfterInstall         = ($hasProfiles -and -not [string]::IsNullOrWhiteSpace($script:CurrentProfileId) -and $script:PendingAutoStartAfterInstall.Contains($script:CurrentProfileId))
+        autoStartAfterInstallProfiles = @($script:PendingAutoStartAfterInstall)
+        autoStartNotice               = $activeAutoStartNotice
         firewallOk           = $fwOk
         firewallUnknown      = $fwUnknown
         firewallSkipped      = $firewallSkipped
@@ -4360,7 +4519,8 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "scripts/install-or-update.bat not found." } -StatusCode 404
                 continue
             }
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
+            $procInst = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir -PassThru
+            if ($procInst -and $procInst.Id) { [void]$script:ActiveInstallUpdatePids.Add([int]$procInst.Id) }
             Send-Json -Response $res -Data @{ ok = $true; message = "Launched SteamCMD & ARK Server installer window. It will close automatically once complete." }
             continue
         }
@@ -4706,11 +4866,16 @@ function Get-OnboardingStatus {
                 $script:LastPlayerCountAtByProfile,
                 $script:CachedPlayerCountByProfile,
                 $script:PendingPostRestartWipeByProfile,
-                $script:MaintStatusTextByProfile
+                $script:MaintStatusTextByProfile,
+                $script:PendingAutoStartSawRunningByProfile,
+                $script:AutoStartNoticeByProfile
             )) {
                 if ($null -ne $tbl -and $tbl.ContainsKey($targetId)) {
                     [void]$tbl.Remove($targetId)
                 }
+            }
+            if ($script:PendingAutoStartAfterInstall.Contains($targetId)) {
+                [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
             }
             foreach ($varName in @("MetricsHistoryByProfile", "CpuSamplePrevByProfile", "PrevPlayersByProfile", "PlayerActivityByProfile", "PhantomLogOffsetByProfile", "PhantomTimeoutSeenByProfile", "PhantomKickCooldownByProfile")) {
                 $v = Get-Variable -Scope Script -Name $varName -ErrorAction SilentlyContinue
@@ -4769,10 +4934,76 @@ function Get-OnboardingStatus {
         }
 
         # --- Start / Stop / Restart / Priority / Update ---
+        if ($method -eq "POST" -and $path -eq "/api/server/auto-start-when-ready") {
+            $body = Read-RequestJson -Request $req
+            $allIds = @(Get-LocalProfileIds -RootDir $RootDir)
+            if ($allIds.Count -eq 0) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Create a server profile first before arming auto-start." } -StatusCode 400
+                continue
+            }
+            $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
+            if (-not $targetId -or ($allIds -notcontains $targetId)) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "Profile '$targetId' not found." } -StatusCode 404
+                continue
+            }
+            $enable = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { (-not $script:PendingAutoStartAfterInstall.Contains($targetId)) }
+            if ($enable) {
+                if (Get-CurrentServerProc -ProfileId $targetId) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Server '$targetId' is already running." } -StatusCode 409
+                    continue
+                }
+                $portCheck = Test-ProfilePortConflicts -RootDir $RootDir -ProfileId $targetId
+                if ($portCheck.hasConflict) {
+                    Send-Json -Response $res -Data @{ ok = $false; error = "Port conflict: $($portCheck.message). Change ports in Server Settings first." } -StatusCode 409
+                    continue
+                }
+                $serverExeInstalled = (Test-Path -LiteralPath (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))
+                $act = Get-ArkInstallUpdateActivity -ServerExeInstalled $serverExeInstalled
+                [void]$script:PendingAutoStartAfterInstall.Add($targetId)
+                $script:PendingAutoStartSawRunningByProfile[$targetId] = [bool]$act.running
+                if ($script:AutoStartNoticeByProfile.ContainsKey($targetId)) {
+                    [void]$script:AutoStartNoticeByProfile.Remove($targetId)
+                }
+                Write-MgrLog -Category "server" -Level "info" -ProfileId $targetId -Action "Auto-Start Queued" -Detail "Queued '$targetId' to start automatically once install/update finishes."
+                if (-not $act.running -and $serverExeInstalled) {
+                    Invoke-PendingAutoStartCheck -Force
+                }
+                $stillQueued = $script:PendingAutoStartAfterInstall.Contains($targetId)
+                Send-Json -Response $res -Data @{
+                    ok             = $true
+                    profileId      = $targetId
+                    queued         = $stillQueued
+                    queuedProfiles = @($script:PendingAutoStartAfterInstall)
+                    message        = if ($stillQueued) { "Auto-Start armed for '$targetId' - server will launch automatically once install/update finishes." } else { "Install/update already finished - starting '$targetId' now!" }
+                }
+            }
+            else {
+                [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+                if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
+                    [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
+                }
+                Write-MgrLog -Category "server" -Level "info" -ProfileId $targetId -Action "Auto-Start Cancelled" -Detail "Cancelled queued auto-start for '$targetId'."
+                Send-Json -Response $res -Data @{
+                    ok             = $true
+                    profileId      = $targetId
+                    queued         = $false
+                    queuedProfiles = @($script:PendingAutoStartAfterInstall)
+                    message        = "Cancelled queued auto-start for '$targetId'."
+                }
+            }
+            continue
+        }
+
         if ($method -eq "POST" -and $path -eq "/api/server/start") {
             $body = Read-RequestJson -Request $req
             $targetId = if ($body.ContainsKey("profileId") -and $body["profileId"]) { Sanitize-ProfileId ([string]$body["profileId"]) $script:CurrentProfileId } else { $script:CurrentProfileId }
             [void](Set-ActiveProfileContext -ProfileId $targetId)
+            $srvExeOk = (Test-Path -LiteralPath (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))
+            $actStart = Get-ArkInstallUpdateActivity -ServerExeInstalled $srvExeOk
+            if ($actStart.running) {
+                Send-Json -Response $res -Data @{ ok = $false; installRunning = $true; error = "ARK Server install/update is currently in progress. Click 'Auto-Start When Ready' to launch automatically once it finishes." } -StatusCode 409
+                continue
+            }
             if (Get-CurrentServerProc -ProfileId $targetId) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Profile '$targetId' is already running." } -StatusCode 409
                 continue
@@ -4787,6 +5018,10 @@ function Get-OnboardingStatus {
             if (-not (Test-Path $LaunchScript)) {
                 Send-Json -Response $res -Data @{ ok = $false; error = "launch-server.ps1 not found." } -StatusCode 404
                 continue
+            }
+            [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+            if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
+                [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
             }
             $script:IntentionalStopByProfile[$targetId] = $false
             [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
@@ -4805,6 +5040,10 @@ function Get-OnboardingStatus {
             [void](Set-ActiveProfileContext -ProfileId $targetId)
             $force = ($body["force"] -eq $true)
             $proc = Get-CurrentServerProc -ProfileId $targetId
+            [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+            if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
+                [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
+            }
             $script:IntentionalStopByProfile[$targetId] = $true
             [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $false })
             if (-not $proc) {
@@ -4849,6 +5088,10 @@ function Get-OnboardingStatus {
             [void](Set-ActiveProfileContext -ProfileId $targetId)
             $backupFirst = ($body["backupFirst"] -eq $true)
             $cfg = Read-ConfigBat
+            [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+            if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
+                [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
+            }
             $script:IntentionalStopByProfile[$targetId] = $true
 
             $proc = Get-CurrentServerProc -ProfileId $targetId
@@ -4921,7 +5164,14 @@ function Get-OnboardingStatus {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Stop all running servers before updating shared ARK files." } -StatusCode 409
                 continue
             }
-            Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir
+            $srvExeUpd = (Test-Path -LiteralPath (Join-Path $RootDir "server\ShooterGame\Binaries\Win64\ShooterGameServer.exe"))
+            $actUpd = Get-ArkInstallUpdateActivity -ServerExeInstalled $srvExeUpd
+            if ($actUpd.running) {
+                Send-Json -Response $res -Data @{ ok = $false; error = "An ARK Server install or update is already running." } -StatusCode 409
+                continue
+            }
+            $procUpd = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", ('"' + $UpdateBat + '"')) -WorkingDirectory $RootDir -PassThru
+            if ($procUpd -and $procUpd.Id) { [void]$script:ActiveInstallUpdatePids.Add([int]$procUpd.Id) }
             Write-MgrLog -Category "server" -Level "info" -Action "Update Server" -Detail "Launched install-or-update.bat."
             Send-Json -Response $res -Data @{ ok = $true; message = "Launched install-or-update.bat in a new console window." }
             continue
@@ -4948,6 +5198,10 @@ function Get-OnboardingStatus {
                 if ($cfg["ENABLE_RCON"] -ine "true") {
                     Send-Json -Response $res -Data @{ ok = $false; error = "RCON is disabled; stop the server manually first." } -StatusCode 400
                     continue
+                }
+                [void]$script:PendingAutoStartAfterInstall.Remove($targetId)
+                if ($script:PendingAutoStartSawRunningByProfile.ContainsKey($targetId)) {
+                    [void]$script:PendingAutoStartSawRunningByProfile.Remove($targetId)
                 }
                 $script:IntentionalStopByProfile[$targetId] = $true
                 try {
@@ -4979,6 +5233,11 @@ function Get-OnboardingStatus {
             $betaArg = if ($branch -and $branch -ine "public") { "-beta $branch " } else { "" }
 
             if ($restartAfter) {
+                [void]$script:PendingAutoStartAfterInstall.Add($targetId)
+                $script:PendingAutoStartSawRunningByProfile[$targetId] = $true
+                if ($script:AutoStartNoticeByProfile.ContainsKey($targetId)) {
+                    [void]$script:AutoStartNoticeByProfile.Remove($targetId)
+                }
                 $script:IntentionalStopByProfile[$targetId] = $false
                 [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $targetId -Meta @{ expectedRunning = $true })
             }
@@ -4986,11 +5245,8 @@ function Get-OnboardingStatus {
             $escSc = $rootScExe.Replace("'", "''")
             $escSrv = $serverRootDir.Replace("'", "''")
             $escBat = $UpdateBat.Replace("'", "''")
-            $escLaunch = $LaunchScript.Replace("'", "''")
             $escRoot = $RootDir.Replace("'", "''")
-            $escProf = $targetId.Replace("'", "''")
             $escBeta = $betaArg.Replace("'", "''")
-            $restartFlagStr = if ($restartAfter) { '$true' } else { '$false' }
 
             $updScript = @"
 Set-Location -LiteralPath '$escRoot'
@@ -5003,17 +5259,15 @@ if (Test-Path -LiteralPath '$escSc') {
 } else {
     Write-Host 'Neither steamcmd.exe nor install-or-update.bat found!' -ForegroundColor Red
 }
-if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
-    Write-Host 'Relaunching server profile $escProf...' -ForegroundColor Green
-    Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','"$escLaunch"','-ProfileId','$escProf') -WorkingDirectory '$escRoot'
-}
 "@
             $encCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($updScript))
-            Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encCmd) -WorkingDirectory $RootDir
+            $procStopUpd = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encCmd) -WorkingDirectory $RootDir -PassThru
+            if ($procStopUpd -and $procStopUpd.Id) { [void]$script:ActiveInstallUpdatePids.Add([int]$procStopUpd.Id) }
             Write-MgrLog -Category "updates" -Level "info" -ProfileId $targetId -Action "Stop & Update Server" -Detail "Started detached ARK Server update (wasRunning=$wasRunning; restartAfter=$restartAfter)."
             Send-Json -Response $res -Data @{
                 ok      = $true
-                message = if ($restartAfter) { "Server stopped & ARK update started in a new window. Profile '$targetId' will relaunch automatically once finished." } else { "ARK Server update started in a new window." }
+                queued  = [bool]$restartAfter
+                message = if ($restartAfter) { "Server stopped & ARK update started in a new window. Auto-Start is armed - profile '$targetId' will relaunch automatically once finished (you can cancel from the Dashboard banner)." } else { "ARK Server update started in a new window." }
             }
             continue
         }
