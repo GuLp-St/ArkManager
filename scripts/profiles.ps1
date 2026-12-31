@@ -128,9 +128,12 @@ function Get-ProfilePaths {
         GusPath        = (Join-Path $cfgDir "GameUserSettings.ini")
         GamePath       = (Join-Path $cfgDir "Game.ini")
         EnginePath     = (Join-Path $cfgDir "Engine.ini")
-        LogsDir        = (Join-Path $savedDir "Logs")
-        SavesDir       = (Join-Path $savedDir "SavedArks")
-        BanListSaved   = (Join-Path $savedDir "BanList.txt")
+        LogsDir          = (Join-Path $savedDir "Logs")
+        SavesDir         = (Join-Path $savedDir "SavedArks")
+        ContentDir       = (Join-Path $instDir "ShooterGame\Content")
+        ModsDir          = (Join-Path $instDir "ShooterGame\Content\Mods")
+        WorkshopCacheDir = (Join-Path $profDir "workshop-cache")
+        BanListSaved     = (Join-Path $savedDir "BanList.txt")
         BanListBin     = (Join-Path $binDir "BanList.txt")
         WhitelistPath  = (Join-Path $binDir "PlayersExclusiveJoinList.txt")
         AdminListPath  = (Join-Path $binDir "AllowedCheaterAccountIDs.txt")
@@ -868,11 +871,58 @@ function Sync-ProfileInstance {
         }
         foreach ($item in @(Get-ChildItem -LiteralPath $sharedGameDir -Force -ErrorAction SilentlyContinue)) {
             if ($item.PSIsContainer) {
-                if ($item.Name -ieq "Binaries" -or $item.Name -ieq "Saved") { continue }
+                if ($item.Name -ieq "Binaries" -or $item.Name -ieq "Saved" -or $item.Name -ieq "Content") { continue }
                 [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $instGameDir $item.Name) -TargetPath $item.FullName)
             } else {
                 Sync-HardlinkOrCopyFile -SrcFile $item -DstPath (Join-Path $instGameDir $item.Name)
                 $hardlinkCount++
+            }
+        }
+    }
+
+    # 2b. Per-profile Content\Mods isolation (junction non-Mods Content dirs; keep Mods real per profile)
+    $sharedContentDir = Join-Path $sharedGameDir "Content"
+    if (Test-Path -LiteralPath $sharedContentDir) {
+        if (Test-Path -LiteralPath $p.ContentDir) {
+            try {
+                $cItem = Get-Item -LiteralPath $p.ContentDir -Force -ErrorAction Stop
+                if ($cItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                    # Legacy Content junction: unlink safely WITHOUT touching shared server\ShooterGame\Content
+                    [System.IO.Directory]::Delete($p.ContentDir, $false)
+                }
+            } catch {
+                throw "Failed to unlink legacy Content junction '$($p.ContentDir)'. Stop the server first and retry. ($($_.Exception.Message))"
+            }
+        }
+        foreach ($dNew in @($p.ContentDir, $p.ModsDir)) {
+            if (-not (Test-Path -LiteralPath $dNew)) {
+                New-Item -ItemType Directory -Force -Path $dNew | Out-Null
+            }
+        }
+        foreach ($item in @(Get-ChildItem -LiteralPath $sharedContentDir -Force -ErrorAction SilentlyContinue)) {
+            if ($item.PSIsContainer) {
+                if ($item.Name -ieq "Mods") { continue }
+                [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.ContentDir $item.Name) -TargetPath $item.FullName)
+            } else {
+                Sync-HardlinkOrCopyFile -SrcFile $item -DstPath (Join-Path $p.ContentDir $item.Name)
+                $hardlinkCount++
+            }
+        }
+        $sharedModsDir = Join-Path $sharedContentDir "Mods"
+        if (Test-Path -LiteralPath $sharedModsDir) {
+            # Junction/hardlink ONLY official/built-in DLC items (non-numeric names or Primitive Plus 111111111)
+            foreach ($mItem in @(Get-ChildItem -LiteralPath $sharedModsDir -Force -ErrorAction SilentlyContinue)) {
+                if ($mItem.PSIsContainer) {
+                    if ($mItem.Name -notmatch '^\d+$' -or $mItem.Name -eq "111111111") {
+                        [void](New-DirectoryJunctionSafe -LinkPath (Join-Path $p.ModsDir $mItem.Name) -TargetPath $mItem.FullName)
+                    }
+                } else {
+                    $baseNoExt = [System.IO.Path]::GetFileNameWithoutExtension($mItem.Name)
+                    if ($mItem.Extension -ieq ".mod" -and ($baseNoExt -notmatch '^\d+$' -or $baseNoExt -eq "111111111")) {
+                        Sync-HardlinkOrCopyFile -SrcFile $mItem -DstPath (Join-Path $p.ModsDir $mItem.Name)
+                        $hardlinkCount++
+                    }
+                }
             }
         }
     }

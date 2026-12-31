@@ -521,6 +521,7 @@ function Set-ActiveProfileContext {
     $script:EnginePath = $p.EnginePath
     $script:LogsDir = $p.LogsDir
     $script:SavesDir = $p.SavesDir
+    $script:ModsDir = $p.ModsDir
     $script:BanListSaved = $p.BanListSaved
     $script:BanListBin = $p.BanListBin
     $script:WhitelistPath = $p.WhitelistPath

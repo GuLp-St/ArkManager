@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$ProfileId = "",
     [switch]$DryRun,
     [switch]$SkipModUpdates
@@ -231,11 +231,12 @@ if ($meta.clusterEnabled) {
 Add-CliFlag -FlagName "-ArkProfile" -Value $p.ProfileId
 
 # Detect missing/incomplete local mods strictly (.mod > 0 bytes AND non-empty extracted folder)
-$sharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
+$profileModsDir = $p.ModsDir
+$legacySharedModsDir = Join-Path $RootDir "server\ShooterGame\Content\Mods"
 $missingMods = @()
 if ($allModsList.Count -gt 0) {
     $missingMods = @($allModsList | Where-Object {
-        -not (Test-ModFullyInstalled -ModsDir $sharedModsDir -ModId $_)
+        -not (Test-ModFullyInstalled -ModsDir $profileModsDir -ModId $_)
     })
 }
 $useCacheDeferred = $false
@@ -341,17 +342,46 @@ if ($allModsList.Count -gt 0) {
         }
     }
 
+    # a2) One-time zero-redownload migration from legacy shared server\ShooterGame\Content\Mods into profile ModsDir
+    if (-not (Test-Path -LiteralPath $profileModsDir)) {
+        New-Item -ItemType Directory -Force -Path $profileModsDir | Out-Null
+    }
+    foreach ($midMig in $allModsList) {
+        if (-not (Test-ModFullyInstalled -ModsDir $profileModsDir -ModId $midMig) -and (Test-ModFullyInstalled -ModsDir $legacySharedModsDir -ModId $midMig)) {
+            try {
+                $srcModFile = Join-Path $legacySharedModsDir ($midMig + ".mod")
+                $dstModFile = Join-Path $profileModsDir ($midMig + ".mod")
+                $srcModDir = Join-Path $legacySharedModsDir $midMig
+                $dstModDir = Join-Path $profileModsDir $midMig
+                if (Test-Path -LiteralPath $srcModFile) {
+                    Copy-Item -LiteralPath $srcModFile -Destination $dstModFile -Force -ErrorAction Stop
+                }
+                if (Test-Path -LiteralPath $srcModDir) {
+                    if (-not (Test-Path -LiteralPath $dstModDir)) { New-Item -ItemType Directory -Force -Path $dstModDir | Out-Null }
+                    $null = & robocopy.exe $srcModDir $dstModDir /E /NFL /NDL /NJH /NJS /NC /NS /NP /R:2 /W:1 2>&1
+                    if ($LASTEXITCODE -ge 8) { throw "robocopy exited with code $LASTEXITCODE" }
+                }
+                Write-Host "[MIGRATE] Copied mod $midMig from legacy shared server/Mods into profile '$($p.ProfileId)'." -ForegroundColor Cyan
+            } catch {
+                Write-Host "[WARNING] Could not migrate mod $midMig from legacy shared Mods folder: $($_.Exception.Message)" -ForegroundColor Yellow
+            }
+        }
+    }
+    $missingMods = @($allModsList | Where-Object {
+        -not (Test-ModFullyInstalled -ModsDir $profileModsDir -ModId $_)
+    })
+
     # b) Strict 4-step Pre-Start Mod Gate (runs on EVERY start with configured mods):
     #    1. Check -> 2. Install & Extract -> 3. Re-Check (+ clean recovery pass) -> 4. Launch Gate
     $rootSteamCmdDir = Join-Path $RootDir "steamcmd"
     $rootSteamCmdExe = Join-Path $rootSteamCmdDir "steamcmd.exe"
     $tpSteamCmdDir = Join-Path $RootDir "server\Engine\Binaries\ThirdParty\SteamCMD\Win64"
     $tpSteamCmdExe = Join-Path $tpSteamCmdDir "steamcmd.exe"
-    $tpSteamClient = Join-Path $tpSteamCmdDir "steamclient64.dll"
+    $workshopRootDir = $p.WorkshopCacheDir
     $modLog = Join-Path $p.LogsDir "mod-download.log"
 
-    $okInitial = @($allModsList | Where-Object { Test-ModFullyInstalled -ModsDir $sharedModsDir -ModId $_ })
-    Write-Host ("[MOD CHECK] Step 1/4: {0}/{1} configured mod(s) verified on disk (.mod + extracted assets)." -f $okInitial.Count, $allModsList.Count) -ForegroundColor Cyan
+    $okInitial = @($allModsList | Where-Object { Test-ModFullyInstalled -ModsDir $profileModsDir -ModId $_ })
+    Write-Host ("[MOD CHECK] Step 1/4: {0}/{1} configured mod(s) verified in profile ModsDir (.mod + extracted assets)." -f $okInitial.Count, $allModsList.Count) -ForegroundColor Cyan
 
     $modsToSync = [System.Collections.Generic.List[string]]::new()
     foreach ($mid in $missingMods) {
@@ -374,46 +404,59 @@ if ($allModsList.Count -gt 0) {
     }
 
     if ($modsToSync.Count -gt 0) {
-        if (-not (Test-Path -LiteralPath $tpSteamCmdExe)) {
-            if (-not (Test-Path -LiteralPath $rootSteamCmdExe)) {
-                Write-Host "[INFO] Downloading SteamCMD..." -ForegroundColor Cyan
-                $zipTmp = Join-Path $RootDir "steamcmd.zip"
-                New-Item -ItemType Directory -Force -Path $rootSteamCmdDir | Out-Null
-                Invoke-WebRequest -Uri "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip" -OutFile $zipTmp -UseBasicParsing
-                Expand-Archive -Path $zipTmp -DestinationPath $rootSteamCmdDir -Force
-                Remove-Item -LiteralPath $zipTmp -Force -ErrorAction SilentlyContinue
-            }
-            if (Test-Path -LiteralPath $rootSteamCmdExe) {
-                New-Item -ItemType Directory -Force -Path $tpSteamCmdDir | Out-Null
-                Copy-Item -LiteralPath $rootSteamCmdExe -Destination $tpSteamCmdExe -Force
-                Write-Host "[INFO] Copied steamcmd.exe into server\Engine\Binaries\ThirdParty\SteamCMD\Win64." -ForegroundColor Cyan
-            }
+        if (-not (Test-Path -LiteralPath $rootSteamCmdExe) -and -not (Test-Path -LiteralPath $tpSteamCmdExe)) {
+            Write-Host "[INFO] Downloading SteamCMD..." -ForegroundColor Cyan
+            $zipTmp = Join-Path $RootDir "steamcmd.zip"
+            New-Item -ItemType Directory -Force -Path $rootSteamCmdDir | Out-Null
+            Invoke-WebRequest -Uri "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip" -OutFile $zipTmp -UseBasicParsing
+            Expand-Archive -Path $zipTmp -DestinationPath $rootSteamCmdDir -Force
+            Remove-Item -LiteralPath $zipTmp -Force -ErrorAction SilentlyContinue
         }
-        if ((Test-Path -LiteralPath $tpSteamCmdExe) -and -not (Test-Path -LiteralPath $tpSteamClient)) {
-            Write-Host "[INFO] Bootstrapping ARK's internal SteamCMD (first-time self-update)..." -ForegroundColor Cyan
-            & $tpSteamCmdExe +quit
+        $activeSteamCmdDir = if (Test-Path -LiteralPath $rootSteamCmdExe) { $rootSteamCmdDir } else { $tpSteamCmdDir }
+        $activeSteamCmdExe = if (Test-Path -LiteralPath $rootSteamCmdExe) { $rootSteamCmdExe } else { $tpSteamCmdExe }
+        $activeSteamClient = Join-Path $activeSteamCmdDir "steamclient64.dll"
+        if ((Test-Path -LiteralPath $activeSteamCmdExe) -and -not (Test-Path -LiteralPath $activeSteamClient)) {
+            Write-Host "[INFO] Bootstrapping SteamCMD (first-time self-update)..." -ForegroundColor Cyan
+            & $activeSteamCmdExe +quit
+        }
+
+        if (-not (Test-Path -LiteralPath $workshopRootDir)) {
+            New-Item -ItemType Directory -Force -Path $workshopRootDir | Out-Null
         }
 
         if ($useCacheDeferred) {
             Write-Host "[INFO] Fresh/missing mods ($($missingMods.Count)) - -usecache disabled for this launch (auto-enables once verified)." -ForegroundColor Yellow
         }
-        if (Test-Path -LiteralPath $tpSteamCmdExe) {
+        if (Test-Path -LiteralPath $activeSteamCmdExe) {
             if (-not (Test-Path -LiteralPath $p.LogsDir)) {
                 New-Item -ItemType Directory -Force -Path $p.LogsDir | Out-Null
             }
-            $consoleLogPath = Join-Path $tpSteamCmdDir "logs\console_log.txt"
-            $workshopDir = Join-Path $tpSteamCmdDir "steamapps\workshop"
+            $consoleLogPath = Join-Path $activeSteamCmdDir "logs\console_log.txt"
+            $workshopDir = Join-Path $workshopRootDir "steamapps\workshop"
+            $activeWorkshopDirFallback = Join-Path $activeSteamCmdDir "steamapps\workshop"
             $allLogText = [System.Text.StringBuilder]::new()
+
+            function Find-WorkshopModSourceDir {
+                param([string]$ModId)
+                foreach ($cDir in @(
+                    (Join-Path $workshopRootDir ("steamapps\workshop\content\346110\" + $ModId)),
+                    (Join-Path $activeSteamCmdDir ("steamapps\workshop\content\346110\" + $ModId)),
+                    (Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $ModId))
+                )) {
+                    if (Test-Path -LiteralPath $cDir) {
+                        try {
+                            if (@(Get-ChildItem -LiteralPath $cDir -Force -ErrorAction SilentlyContinue).Count -gt 0) {
+                                return $cDir
+                            }
+                        } catch { }
+                    }
+                }
+                return $null
+            }
 
             function Test-WorkshopModDownloaded {
                 param([string]$ModId)
-                $wsDir = Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $ModId)
-                if (-not (Test-Path -LiteralPath $wsDir)) { return $false }
-                try {
-                    return (@(Get-ChildItem -LiteralPath $wsDir -Force -ErrorAction SilentlyContinue).Count -gt 0)
-                } catch {
-                    return $false
-                }
+                return ($null -ne (Find-WorkshopModSourceDir -ModId $ModId))
             }
 
             function Invoke-SteamCmdWorkshopDownload {
@@ -427,6 +470,8 @@ if ($allModsList.Count -gt 0) {
                     try { $startOffset = (Get-Item -LiteralPath $consoleLogPath).Length } catch { $startOffset = 0L }
                 }
                 $scArgs = [System.Collections.Generic.List[string]]::new()
+                $scArgs.Add("+force_install_dir")
+                $scArgs.Add('"' + $workshopRootDir + '"')
                 $scArgs.Add("+login")
                 $scArgs.Add("anonymous")
                 foreach ($mid in $ModIds) {
@@ -441,7 +486,7 @@ if ($allModsList.Count -gt 0) {
                 $scExit = $null
                 $finalText = ""
                 try {
-                    $scProc = Start-Process -FilePath $tpSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $tpSteamCmdDir -NoNewWindow -PassThru
+                    $scProc = Start-Process -FilePath $activeSteamCmdExe -ArgumentList ($scArgs -join " ") -WorkingDirectory $activeSteamCmdDir -NoNewWindow -PassThru
                     $null = $scProc.Handle
                     $lastMb = -1.0
                     $lastMod = ""
@@ -477,9 +522,10 @@ if ($allModsList.Count -gt 0) {
                             }
                         }
                         $totalBytes = 0L
-                        if (Test-Path -LiteralPath $workshopDir) {
+                        $wsScanDir = if (Test-Path -LiteralPath $workshopDir) { $workshopDir } elseif (Test-Path -LiteralPath $activeWorkshopDirFallback) { $activeWorkshopDirFallback } else { $null }
+                        if ($wsScanDir) {
                             try {
-                                $wsFiles = Get-ChildItem -LiteralPath $workshopDir -Recurse -File -ErrorAction SilentlyContinue
+                                $wsFiles = Get-ChildItem -LiteralPath $wsScanDir -Recurse -File -ErrorAction SilentlyContinue
                                 foreach ($wf in $wsFiles) { $totalBytes += $wf.Length }
                             } catch { }
                         }
@@ -600,14 +646,14 @@ if ($allModsList.Count -gt 0) {
                 $idx = 0
                 foreach ($mid in $modsToSync) {
                     $idx++
-                    $wsModDir = Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $mid)
-                    if (-not (Test-WorkshopModDownloaded -ModId $mid)) {
-                        Write-Host "[WARNING] Workshop folder not found for mod $mid ($wsModDir) - skipping extraction." -ForegroundColor Yellow
+                    $wsModDir = Find-WorkshopModSourceDir -ModId $mid
+                    if (-not $wsModDir) {
+                        Write-Host "[WARNING] Workshop folder not found for mod $mid - skipping extraction." -ForegroundColor Yellow
                         continue
                     }
                     Write-Host ("[INFO] Extracting mod {0} ({1}/{2}) with long-path support..." -f $mid, $idx, $modsToSync.Count) -ForegroundColor Cyan
                     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-                    $extRes = Invoke-ExtractArkMod -WorkshopModDir $wsModDir -ModsOutputDir $sharedModsDir -ModId $mid
+                    $extRes = Invoke-ExtractArkMod -WorkshopModDir $wsModDir -ModsOutputDir $profileModsDir -ModId $mid
                     $sw.Stop()
                     if ($extRes -and $extRes.Ok) {
                         $totalFiles = $extRes.ExtractedFiles + $extRes.CopiedFiles + $extRes.SkippedFiles
@@ -627,7 +673,7 @@ if ($allModsList.Count -gt 0) {
 
             # Step 3: Mandatory Post-Install Re-Check (+ 1 clean validate & re-extract recovery pass)
             Write-Host "[MOD RE-CHECK] Step 3/4: Re-verifying all $($allModsList.Count) configured mod(s)..." -ForegroundColor Cyan
-            $failedAfterPass1 = @($allModsList | Where-Object { -not (Test-ModFullyInstalled -ModsDir $sharedModsDir -ModId $_) })
+            $failedAfterPass1 = @($allModsList | Where-Object { -not (Test-ModFullyInstalled -ModsDir $profileModsDir -ModId $_) })
             if ($failedAfterPass1.Count -gt 0) {
                 Write-Host "[MOD RE-CHECK] $($failedAfterPass1.Count) mod(s) failed verification ($($failedAfterPass1 -join ', ')) - running clean validate & re-extract recovery pass..." -ForegroundColor Yellow
                 foreach ($fmid in $failedAfterPass1) {
@@ -642,9 +688,11 @@ if ($allModsList.Count -gt 0) {
                         Start-Sleep -Seconds 3
                     }
                     if ($recDlOk -and (Get-Command Invoke-ExtractArkMod -ErrorAction SilentlyContinue)) {
-                        $wsRec = Join-Path $tpSteamCmdDir ("steamapps\workshop\content\346110\" + $fmid)
-                        Write-Host "[RECOVERY] Re-extracting mod $fmid with long-path support..." -ForegroundColor Cyan
-                        $null = Invoke-ExtractArkMod -WorkshopModDir $wsRec -ModsOutputDir $sharedModsDir -ModId $fmid
+                        $wsRec = Find-WorkshopModSourceDir -ModId $fmid
+                        if ($wsRec) {
+                            Write-Host "[RECOVERY] Re-extracting mod $fmid with long-path support..." -ForegroundColor Cyan
+                            $null = Invoke-ExtractArkMod -WorkshopModDir $wsRec -ModsOutputDir $profileModsDir -ModId $fmid
+                        }
                     }
                 }
             }
@@ -653,12 +701,12 @@ if ($allModsList.Count -gt 0) {
                 [System.IO.File]::WriteAllText($modLog, $allLogText.ToString(), $utf8NoBom)
             }
         } else {
-            Write-Host "[ERROR] steamcmd.exe not found at $tpSteamCmdExe - cannot install missing mods." -ForegroundColor Red
+            Write-Host "[ERROR] steamcmd.exe not found at $activeSteamCmdExe - cannot install missing mods." -ForegroundColor Red
         }
     }
 
     # Step 4: Strict Launch Gate — NEVER start ShooterGameServer.exe if any mod is incomplete
-    $stillNotReady = @($allModsList | Where-Object { -not (Test-ModFullyInstalled -ModsDir $sharedModsDir -ModId $_) })
+    $stillNotReady = @($allModsList | Where-Object { -not (Test-ModFullyInstalled -ModsDir $profileModsDir -ModId $_) })
     if ($stillNotReady.Count -gt 0) {
         Write-Host ""
         Write-Host "============================================================" -ForegroundColor Red
@@ -666,8 +714,8 @@ if ($allModsList.Count -gt 0) {
         Write-Host "============================================================" -ForegroundColor Red
         Write-Host "  The following $($stillNotReady.Count) mod(s) failed final verification:" -ForegroundColor Red
         foreach ($badId in $stillNotReady) {
-            $mFile = Join-Path $sharedModsDir ($badId + ".mod")
-            $mDir = Join-Path $sharedModsDir $badId
+            $mFile = Join-Path $profileModsDir ($badId + ".mod")
+            $mDir = Join-Path $profileModsDir $badId
             $hasFile = (Test-Path -LiteralPath $mFile) -and ((Get-Item -LiteralPath $mFile -Force -ErrorAction SilentlyContinue).Length -gt 0)
             $hasDir = (Test-Path -LiteralPath $mDir) -and (@(Get-ChildItem -LiteralPath $mDir -Force -ErrorAction SilentlyContinue).Count -gt 0)
             $why = if (-not $hasFile -and -not $hasDir) { "missing .mod file & extracted folder" } elseif (-not $hasFile) { "missing or empty .mod file" } else { "missing or empty extracted folder" }
