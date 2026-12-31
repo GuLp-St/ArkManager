@@ -384,8 +384,9 @@ export async function pruneOldRemoteCommands() {
   await sb.from('remote_commands').delete().lt('created_at', cutoffIso);
 }
 
-// --- Lightweight in-memory rate limiting for auth endpoints ---
+// --- Persistent Supabase rate limiting (with graceful in-memory fallback) ---
 const _rlBuckets = new Map();
+let _rlLastDbPruneAt = 0;
 
 export function getClientIp(req) {
   const xff = String((req && req.headers && req.headers['x-forwarded-for']) || '');
@@ -393,7 +394,7 @@ export function getClientIp(req) {
   return String((req && req.socket && req.socket.remoteAddress) || 'unknown').slice(0, 64);
 }
 
-export function checkRateLimit(key, maxHits, windowMs) {
+function _memCheckRateLimit(key, maxHits) {
   const now = Date.now();
   if (_rlBuckets.size > 500) {
     for (const [k, v] of _rlBuckets.entries()) {
@@ -401,16 +402,14 @@ export function checkRateLimit(key, maxHits, windowMs) {
     }
   }
   const entry = _rlBuckets.get(key);
-  if (!entry || entry.resetAt <= now) {
-    return { blocked: false, retryAfterSec: 0 };
-  }
+  if (!entry || entry.resetAt <= now) return { blocked: false, retryAfterSec: 0 };
   if (entry.count >= maxHits) {
     return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
   }
   return { blocked: false, retryAfterSec: 0 };
 }
 
-export function recordRateLimitHit(key, windowMs) {
+function _memRecordRateLimitHit(key, windowMs) {
   const now = Date.now();
   const entry = _rlBuckets.get(key);
   if (!entry || entry.resetAt <= now) {
@@ -420,6 +419,70 @@ export function recordRateLimitHit(key, windowMs) {
   entry.count += 1;
 }
 
-export function resetRateLimit(key) {
+function _memResetRateLimit(key) {
   _rlBuckets.delete(key);
+}
+
+export async function checkRateLimit(key, maxHits, windowMs) {
+  const mem = _memCheckRateLimit(key, maxHits);
+  if (mem.blocked) return mem;
+  try {
+    const sb = getSupabaseAdmin();
+    const { data, error } = await sb
+      .from('rate_limits')
+      .select('hits, reset_at')
+      .eq('bucket_key', key)
+      .maybeSingle();
+    if (error || !data) return mem;
+    const resetMs = Date.parse(data.reset_at);
+    const now = Date.now();
+    if (!Number.isFinite(resetMs) || resetMs <= now) return { blocked: false, retryAfterSec: 0 };
+    if (Number(data.hits) >= maxHits) {
+      _rlBuckets.set(key, { count: Number(data.hits), resetAt: resetMs });
+      return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((resetMs - now) / 1000)) };
+    }
+    return { blocked: false, retryAfterSec: 0 };
+  } catch {
+    return mem;
+  }
+}
+
+export async function recordRateLimitHit(key, windowMs) {
+  _memRecordRateLimitHit(key, windowMs);
+  try {
+    const sb = getSupabaseAdmin();
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const { data, error } = await sb
+      .from('rate_limits')
+      .select('hits, reset_at')
+      .eq('bucket_key', key)
+      .maybeSingle();
+    if (error) return;
+    let nextHits = 1;
+    let nextResetIso = new Date(now + windowMs).toISOString();
+    if (data) {
+      const resetMs = Date.parse(data.reset_at);
+      if (Number.isFinite(resetMs) && resetMs > now) {
+        nextHits = Number(data.hits) + 1;
+        nextResetIso = data.reset_at;
+      }
+    }
+    await sb.from('rate_limits').upsert(
+      { bucket_key: key, hits: nextHits, reset_at: nextResetIso, updated_at: nowIso },
+      { onConflict: 'bucket_key' }
+    );
+    if (now - _rlLastDbPruneAt > 15 * 60 * 1000) {
+      _rlLastDbPruneAt = now;
+      sb.from('rate_limits').delete().lt('reset_at', nowIso).then(() => {}).catch(() => {});
+    }
+  } catch { }
+}
+
+export async function resetRateLimit(key) {
+  _memResetRateLimit(key);
+  try {
+    const sb = getSupabaseAdmin();
+    await sb.from('rate_limits').delete().eq('bucket_key', key);
+  } catch { }
 }

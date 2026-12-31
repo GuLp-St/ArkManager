@@ -55,7 +55,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   const rlKey = `ra:${getClientIp(req)}`;
-  const rl = checkRateLimit(rlKey, 12, 5 * 60 * 1000);
+  const rl = await checkRateLimit(rlKey, 12, 5 * 60 * 1000);
   if (rl.blocked) {
     res.setHeader('Retry-After', String(rl.retryAfterSec));
     return res.status(429).json({ ok: false, error: `Too many failed auth attempts. Try again in ${rl.retryAfterSec}s.` });
@@ -64,7 +64,7 @@ export default async function handler(req, res) {
   const authHeader = String(req.headers?.authorization || '');
   const key = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
   if (key.length < 16) {
-    recordRateLimitHit(rlKey, 5 * 60 * 1000);
+    await recordRateLimitHit(rlKey, 5 * 60 * 1000);
     return res.status(401).json({ ok: false, error: 'Enter your Remote Admin Key (at least 16 characters).' });
   }
 
@@ -74,14 +74,14 @@ export default async function handler(req, res) {
   try {
     const host = await getRemoteHostByKeyHash(keyHash);
     if (!host) {
-      recordRateLimitHit(rlKey, 5 * 60 * 1000);
+      await recordRateLimitHit(rlKey, 5 * 60 * 1000);
       return res.status(401).json({
         ok: false,
         error: 'No ArkManager host found for this Remote Key. Enable Remote Phone Web Manager on your host PC and double-check the key.'
       });
     }
 
-    resetRateLimit(rlKey);
+    await resetRateLimit(rlKey);
     await touchRemoteAdminSeen(keyHash, nowIso);
 
     if (req.method === 'GET') {

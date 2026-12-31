@@ -536,11 +536,21 @@ function Get-ModVaultStorageReport {
             } catch { }
         }
         # Stage 4: Offline fallback - read embedded title straight from <modId>.mod header
+        $discoveredDotTitle = $false
         foreach ($vid in $allVaultIds) {
             if (-not $resolvedTitles.ContainsKey($vid)) {
                 $dotTitle = Read-DotModTitle -ModFilePath (Join-Path $vault.ExtractedDir ($vid + ".mod"))
-                if ($dotTitle) { $resolvedTitles[$vid] = $dotTitle }
+                if ($dotTitle) {
+                    $resolvedTitles[$vid] = $dotTitle
+                    if ($null -ne $script:SteamModTitleCache -and -not $script:SteamModTitleCache.ContainsKey($vid)) {
+                        $script:SteamModTitleCache[$vid] = $dotTitle
+                        $discoveredDotTitle = $true
+                    }
+                }
             }
+        }
+        if ($discoveredDotTitle -and (Get-Command -Name "Save-PersistentModTitleCache" -ErrorAction SilentlyContinue)) {
+            Save-PersistentModTitleCache
         }
 
         foreach ($d in $dirs) {

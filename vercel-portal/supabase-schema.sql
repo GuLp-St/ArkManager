@@ -52,3 +52,17 @@ alter table public.remote_commands enable row level security;
 
 revoke all on table public.remote_hosts from anon, authenticated;
 revoke all on table public.remote_commands from anon, authenticated;
+
+-- Persistent auth rate-limit buckets (with graceful in-memory fallback in _lib.js)
+create table if not exists public.rate_limits (
+  bucket_key text primary key,
+  hits integer not null default 0,
+  reset_at timestamptz not null,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists rate_limits_reset_at_idx
+  on public.rate_limits (reset_at asc);
+
+alter table public.rate_limits enable row level security;
+revoke all on table public.rate_limits from anon, authenticated;

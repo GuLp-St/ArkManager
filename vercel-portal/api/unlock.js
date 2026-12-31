@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     }
 
     const rlKey = `unlock:${getClientIp(req)}:${serverId}`;
-    const rl = checkRateLimit(rlKey, 10, 5 * 60 * 1000);
+    const rl = await checkRateLimit(rlKey, 10, 5 * 60 * 1000);
     if (rl.blocked) {
       res.setHeader('Retry-After', String(rl.retryAfterSec));
       return res.status(429).json({ ok: false, error: `Too many wrong password attempts. Try again in ${rl.retryAfterSec}s.` });
@@ -31,12 +31,12 @@ export default async function handler(req, res) {
     if (snap.hasPassword) {
       const providedHash = sha256Hex(password);
       if (!timingSafeEq(providedHash, snap.passwordHash)) {
-        recordRateLimitHit(rlKey, 5 * 60 * 1000);
+        await recordRateLimitHit(rlKey, 5 * 60 * 1000);
         return res.status(401).json({ ok: false, error: 'Incorrect server password.' });
       }
     }
 
-    resetRateLimit(rlKey);
+    await resetRateLimit(rlKey);
     const token = signToken(serverId);
     setAuthCookie(res, serverId, token);
     res.setHeader('Cache-Control', 'no-store');
