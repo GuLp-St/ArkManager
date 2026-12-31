@@ -437,6 +437,42 @@ function Get-ModUsageByProfileMap {
     return $usage
 }
 
+function Read-DotModTitle {
+    param([string]$ModFilePath)
+    if ([string]::IsNullOrWhiteSpace($ModFilePath) -or -not (Test-Path -LiteralPath $ModFilePath)) {
+        return ""
+    }
+    $fs = $null
+    $br = $null
+    try {
+        $fs = [System.IO.File]::Open($ModFilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        if ($fs.Length -lt 13) { return "" }
+        $br = New-Object System.IO.BinaryReader($fs)
+        $null = $br.ReadUInt64() # modId
+        $strLen = $br.ReadInt32()
+        $title = ""
+        if ($strLen -gt 1 -and $strLen -le 256 -and ($fs.Position + $strLen) -le $fs.Length) {
+            $rawBytes = $br.ReadBytes($strLen)
+            $title = [System.Text.Encoding]::UTF8.GetString($rawBytes)
+        } elseif ($strLen -lt -1 -and $strLen -ge -256) {
+            $byteLen = (-$strLen) * 2
+            if (($fs.Position + $byteLen) -le $fs.Length) {
+                $rawBytes = $br.ReadBytes($byteLen)
+                $title = [System.Text.Encoding]::Unicode.GetString($rawBytes)
+            }
+        }
+        if (-not $title) { return "" }
+        $title = ($title -replace '[\x00-\x1F]', '').Trim()
+        if ($title -match '^\d+$') { return "" }
+        return $title
+    } catch {
+        return ""
+    } finally {
+        if ($null -ne $br) { try { $br.Dispose() } catch { } }
+        if ($null -ne $fs) { try { $fs.Dispose() } catch { } }
+    }
+}
+
 function Get-ModVaultStorageReport {
     param([string]$RootDir)
     $vault = Get-ModVaultPaths -RootDir $RootDir
@@ -450,6 +486,63 @@ function Get-ModVaultStorageReport {
     if (Test-Path -LiteralPath $vault.ExtractedDir) {
         $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $dirs = @(Get-ChildItem -LiteralPath $vault.ExtractedDir -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d+$' -and $_.Name -ne "111111111" })
+        $orphanMods = @(Get-ChildItem -LiteralPath $vault.ExtractedDir -Filter "*.mod" -File -ErrorAction SilentlyContinue | Where-Object {
+            $bn = [System.IO.Path]::GetFileNameWithoutExtension($_.Name)
+            ($bn -match '^\d+$' -and $bn -ne "111111111")
+        })
+
+        $allVaultIds = [System.Collections.Generic.List[string]]::new()
+        foreach ($d in $dirs) {
+            if (-not $allVaultIds.Contains($d.Name)) { $allVaultIds.Add($d.Name) }
+        }
+        foreach ($mf in $orphanMods) {
+            $bn = [System.IO.Path]::GetFileNameWithoutExtension($mf.Name)
+            if (-not $allVaultIds.Contains($bn)) { $allVaultIds.Add($bn) }
+        }
+
+        # Stage 1: Drop generic placeholders from update-cache lookup
+        $resolvedTitles = @{}
+        foreach ($k in @($titles.Keys)) {
+            $tv = ([string]$titles[$k]).Trim()
+            if ($tv -and $tv -ne ("Workshop Mod " + $k)) {
+                $resolvedTitles[$k] = $tv
+            }
+        }
+        # Stage 2: Seed from built-in popular mod catalog
+        if (Get-Command -Name "Get-PopularModCatalog" -ErrorAction SilentlyContinue) {
+            try {
+                foreach ($cat in @(Get-PopularModCatalog)) {
+                    $cid = [string]$cat.id
+                    $cnm = ([string]$cat.name).Trim()
+                    if ($cid -and $cnm -and -not $resolvedTitles.ContainsKey($cid)) {
+                        $resolvedTitles[$cid] = $cnm
+                    }
+                }
+            } catch { }
+        }
+        # Stage 3: Batch-resolve remaining titles from Steam Workshop API (cached in memory)
+        $needSteam = @($allVaultIds | Where-Object { -not $resolvedTitles.ContainsKey($_) })
+        if ($needSteam.Count -gt 0 -and (Get-Command -Name "Resolve-ModTitles" -ErrorAction SilentlyContinue)) {
+            try {
+                $steamMap = Resolve-ModTitles -ModIds $needSteam
+                if ($steamMap) {
+                    foreach ($sk in @($steamMap.Keys)) {
+                        $sv = ([string]$steamMap[$sk]).Trim()
+                        if ($sv -and $sv -ne ("Workshop Mod " + $sk)) {
+                            $resolvedTitles[$sk] = $sv
+                        }
+                    }
+                }
+            } catch { }
+        }
+        # Stage 4: Offline fallback - read embedded title straight from <modId>.mod header
+        foreach ($vid in $allVaultIds) {
+            if (-not $resolvedTitles.ContainsKey($vid)) {
+                $dotTitle = Read-DotModTitle -ModFilePath (Join-Path $vault.ExtractedDir ($vid + ".mod"))
+                if ($dotTitle) { $resolvedTitles[$vid] = $dotTitle }
+            }
+        }
+
         foreach ($d in $dirs) {
             $mid = $d.Name
             [void]$seen.Add($mid)
@@ -465,7 +558,7 @@ function Get-ModVaultStorageReport {
                 $unusedBytes += $sz
                 $unusedCount++
             }
-            $title = if ($titles.ContainsKey($mid)) { $titles[$mid] } else { "Workshop Mod $mid" }
+            $title = if ($resolvedTitles.ContainsKey($mid)) { $resolvedTitles[$mid] } else { "Workshop Mod $mid" }
             $items.Add(@{
                 id        = $mid
                 title     = $title
@@ -476,9 +569,9 @@ function Get-ModVaultStorageReport {
             })
         }
         # Also include orphan .mod files without extracted folders
-        foreach ($mf in @(Get-ChildItem -LiteralPath $vault.ExtractedDir -Filter "*.mod" -File -ErrorAction SilentlyContinue)) {
+        foreach ($mf in $orphanMods) {
             $mid = [System.IO.Path]::GetFileNameWithoutExtension($mf.Name)
-            if ($mid -notmatch '^\d+$' -or $mid -eq "111111111" -or $seen.Contains($mid)) { continue }
+            if ($seen.Contains($mid)) { continue }
             [int64]$sz = [int64]$mf.Length
             $usedList = if ($usage.ContainsKey($mid)) { @($usage[$mid]) } else { @() }
             $inUse = ($usedList.Count -gt 0)
@@ -487,7 +580,7 @@ function Get-ModVaultStorageReport {
                 $unusedBytes += $sz
                 $unusedCount++
             }
-            $title = if ($titles.ContainsKey($mid)) { $titles[$mid] } else { "Workshop Mod $mid" }
+            $title = if ($resolvedTitles.ContainsKey($mid)) { $resolvedTitles[$mid] } else { "Workshop Mod $mid" }
             $items.Add(@{
                 id        = $mid
                 title     = $title

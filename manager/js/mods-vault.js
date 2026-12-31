@@ -177,9 +177,11 @@
         ? '<span class="muted" style="font-size:11.5px;">In use</span>'
         : `<button type="button" class="btn btn-sm btn-red" onclick="pruneUnusedVaultMods('${_escA(m.id)}')">Delete</button>`;
 
+      const fallbackTitle = (typeof knownMap !== 'undefined' && knownMap && knownMap[m.id]) ? knownMap[m.id] : '';
+      const displayTitle = (m.title && m.title !== ('Workshop Mod ' + m.id)) ? m.title : (fallbackTitle || ('Workshop Mod ' + m.id));
       return `<tr>
         <td>
-          <div style="font-weight:600;">${_esc(m.title || ('Workshop Mod ' + m.id))}</div>
+          <div style="font-weight:600;">${_esc(displayTitle)}</div>
           <div class="muted mono" style="font-size:11px;">${_esc(m.id)}</div>
         </td>
         <td class="mono" style="white-space:nowrap;">${_fmtSizeMB(m.sizeMB)}</td>
