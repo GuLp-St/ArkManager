@@ -2002,17 +2002,30 @@ function Get-BackupTaskStatus {
 function Invoke-PostRestoreSync {
     param(
         [string]$ProfileId,
-        [bool]$RestoredManagerConfig = $false
+        [bool]$RestoredManagerConfig = $false,
+        [bool]$RestoredGameConfig = $false,
+        [bool]$FirewallDesired = $false,
+        [bool]$IncludeTailscale = $false
     )
+    $syncOut = @{
+        tasksSynced    = $false
+        bootTaskSynced = $false
+        firewallStatus = "skipped"
+        note           = ""
+    }
+    $notes = [System.Collections.Generic.List[string]]::new()
     $targetPid = Sanitize-ProfileId -Value $ProfileId -Fallback $script:CurrentProfileId
-    if (-not $targetPid) { return }
+    if (-not $targetPid) { return $syncOut }
     try { [void](Sync-ProfileInstance -RootDir $RootDir -ProfileId $targetPid) } catch { }
+
     if ($RestoredManagerConfig) {
         $prevPid = $script:CurrentProfileId
         try {
             if ($targetPid -ne $prevPid) { [void](Set-ActiveProfileContext -ProfileId $targetPid) }
             if (Get-Command -Name "Sync-BackupScheduledTask" -ErrorAction SilentlyContinue) {
                 Sync-BackupScheduledTask -Settings (Read-BackupSettings)
+                $syncOut.tasksSynced = $true
+                $notes.Add("Backup task synced")
             }
         } catch { }
         finally {
@@ -2025,9 +2038,70 @@ function Invoke-PostRestoreSync {
                 $stSync = Read-ManagerState -RootDir $RootDir
                 $bootProfs = @($stSync.bootAutoStartProfiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
                 [void](Set-BootAutoStartTask -RootDir $RootDir -Enabled ($bootProfs.Count -gt 0) -AutoStartProfiles $bootProfs)
+                $syncOut.bootTaskSynced = $true
             } catch { }
         }
     }
+
+    # Auto-create/port Windows Firewall rules for this profile's ports when needed
+    try {
+        $pFw = Get-ProfilePaths -RootDir $RootDir -ProfileId $targetPid
+        $cfgFw = Read-ProfileConfigBatMap -ConfigBatPath $pFw.ConfigBat
+        $metaFw = Read-ProfileMeta -RootDir $RootDir -ProfileId $targetPid
+        $gp = if ($cfgFw["GAME_PORT"] -match '^\d+$') { [int]$cfgFw["GAME_PORT"] } else { 7777 }
+        $qp = if ($cfgFw["QUERY_PORT"] -match '^\d+$') { [int]$cfgFw["QUERY_PORT"] } else { 27015 }
+        $rp = if ($cfgFw["RCON_PORT"] -match '^\d+$') { [int]$cfgFw["RCON_PORT"] } else { 27020 }
+        $enRcon = ($cfgFw["ENABLE_RCON"] -ine "false")
+        $netModeFw = if ($metaFw.networkMode) { ([string]$metaFw.networkMode).ToLowerInvariant() } else { "auto" }
+        $vpnProvFw = if ($metaFw.vpnProvider) { ([string]$metaFw.vpnProvider).ToLowerInvariant() } else { "auto" }
+        $wantTs = ($IncludeTailscale -or ($netModeFw -eq "vpn" -and $vpnProvFw -eq "tailscale"))
+        $shouldEnsureFw = ($FirewallDesired -or ($RestoredGameConfig -and ($netModeFw -in @("public", "auto") -or $wantTs)))
+
+        if ($shouldEnsureFw) {
+            $script:CachedFwPorts = $null
+            $covG1 = Test-FirewallPortCovered -Port $gp -Protocol "UDP"
+            $covG2 = Test-FirewallPortCovered -Port ($gp + 1) -Protocol "UDP"
+            $covQ  = Test-FirewallPortCovered -Port $qp -Protocol "UDP"
+            $covR  = if ($enRcon) { Test-FirewallPortCovered -Port $rp -Protocol "TCP" } else { $true }
+            $covTs = if ($wantTs) { Test-FirewallPortCovered -Port 41641 -Protocol "UDP" } else { $true }
+            if ($covG1 -eq $true -and $covG2 -eq $true -and $covQ -eq $true -and $covR -eq $true -and $covTs -eq $true) {
+                $syncOut.firewallStatus = "already_ok"
+            } else {
+                $fwScript = Join-Path $ScriptsDir "setup-firewall.ps1"
+                if (Test-Path -LiteralPath $fwScript) {
+                    $fwArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ('"' + $fwScript + '"'), "-GamePort", "$gp", "-QueryPort", "$qp", "-RconPort", "$rp", "-EnableRcon:$enRcon")
+                    if ($wantTs) { $fwArgs += "-IncludeTailscale" }
+                    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+                    if ($isAdmin) {
+                        & $fwScript -GamePort $gp -QueryPort $qp -RconPort $rp -EnableRcon:$enRcon -IncludeTailscale:$wantTs | Out-Null
+                        $script:CachedFwPorts = $null
+                        $syncOut.firewallStatus = "created"
+                        $notes.Add("Firewall rules added ($gp-$($gp+1)/$qp$(if ($enRcon) { "/$rp" }))")
+                        Write-MgrLog -Category "config" -Level "ok" -ProfileId $targetPid -Action "Firewall Rules Ported" -Detail "Added Windows Firewall rules for ports $gp-$($gp+1) UDP, $qp UDP$(if ($enRcon) { ", $rp TCP" })$(if ($wantTs) { ", 41641 UDP" })."
+                    } else {
+                        $fwProc = Start-Process -FilePath "powershell.exe" -ArgumentList $fwArgs -Verb RunAs -Wait -PassThru -WorkingDirectory $RootDir
+                        $script:CachedFwPorts = $null
+                        if ($fwProc -and $fwProc.ExitCode -eq 0) {
+                            $syncOut.firewallStatus = "created"
+                            $notes.Add("Firewall rules added ($gp-$($gp+1)/$qp$(if ($enRcon) { "/$rp" }))")
+                            Write-MgrLog -Category "config" -Level "ok" -ProfileId $targetPid -Action "Firewall Rules Ported" -Detail "Added Windows Firewall rules via UAC for ports $gp-$($gp+1) UDP, $qp UDP$(if ($enRcon) { ", $rp TCP" })$(if ($wantTs) { ", 41641 UDP" })."
+                        } else {
+                            $syncOut.firewallStatus = "uac_declined"
+                            $notes.Add("Firewall rules skipped (UAC canceled - add later in Network tab)")
+                        }
+                    }
+                }
+            }
+        }
+    } catch {
+        $syncOut.firewallStatus = "error"
+        $notes.Add("Firewall sync skipped (add later in Network tab)")
+    }
+
+    if ($notes.Count -gt 0) {
+        $syncOut.note = " " + ($notes -join "; ") + "."
+    }
+    return $syncOut
 }
 
 function Sync-BackupScheduledTask {
@@ -4450,7 +4524,10 @@ function Get-OnboardingStatus {
                 $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgrQ -IncludeGameConfig $incGameQ -IncludeGameSave $incSaveQ -AutoResolvePorts $autoPorts
                 if ($impRes.ok -and $impRes.profileId) {
                     $didMgrImp = ($impRes.restoredCategories -and ($impRes.restoredCategories -contains "managerConfig"))
-                    Invoke-PostRestoreSync -ProfileId ([string]$impRes.profileId) -RestoredManagerConfig ([bool]$didMgrImp)
+                    $didGameImp = ($impRes.restoredCategories -and ($impRes.restoredCategories -contains "gameConfig"))
+                    $syncRes = Invoke-PostRestoreSync -ProfileId ([string]$impRes.profileId) -RestoredManagerConfig ([bool]$didMgrImp) -RestoredGameConfig ([bool]$didGameImp) -FirewallDesired ([bool]$impRes.restoredFirewallDesired) -IncludeTailscale ([bool]$impRes.restoredFirewallTailscale)
+                    if ($syncRes -and $syncRes.note) { $impRes["message"] = ([string]$impRes["message"]) + $syncRes.note }
+                    $impRes["osSync"] = $syncRes
                 }
                 Write-MgrLog -Category "backups" -Level $(if ($impRes.ok) { "ok" } else { "error" }) -ProfileId $(if ($impRes.profileId) { $impRes.profileId } else { $targetPid }) -Action "Local Profile Import" -Detail $(if ($impRes.ok) { $impRes.message } else { $impRes.error })
                 Send-Json -Response $res -Data $impRes
@@ -6262,10 +6339,11 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                         }
                     })
                     $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $script:CurrentProfileId
-                    Invoke-PostRestoreSync -ProfileId $script:CurrentProfileId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig)
+                    $syncRes = Invoke-PostRestoreSync -ProfileId $script:CurrentProfileId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig) -RestoredGameConfig ([bool]$rRes.restoredGameConfig) -FirewallDesired ([bool]$rRes.restoredFirewallDesired) -IncludeTailscale ([bool]$rRes.restoredFirewallTailscale)
                     $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
-                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary; safety: $safety)"
-                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety" }
+                    $syncNote = if ($syncRes -and $syncRes.note) { $syncRes.note } else { "" }
+                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary; safety: $safety)$syncNote"
+                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; osSync = $syncRes; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety$syncNote" }
                 }
                 finally {
                     if (Test-Path $extDir) { Remove-Item -Path $extDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -6776,7 +6854,10 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
             $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave -AutoResolvePorts $autoPorts
             if ($dlRes.ok -and $dlRes.profileId) {
                 $didMgrDl = ($dlRes.restoredCategories -and ($dlRes.restoredCategories -contains "managerConfig"))
-                Invoke-PostRestoreSync -ProfileId ([string]$dlRes.profileId) -RestoredManagerConfig ([bool]$didMgrDl)
+                $didGameDl = ($dlRes.restoredCategories -and ($dlRes.restoredCategories -contains "gameConfig"))
+                $syncRes = Invoke-PostRestoreSync -ProfileId ([string]$dlRes.profileId) -RestoredManagerConfig ([bool]$didMgrDl) -RestoredGameConfig ([bool]$didGameDl) -FirewallDesired ([bool]$dlRes.restoredFirewallDesired) -IncludeTailscale ([bool]$dlRes.restoredFirewallTailscale)
+                if ($syncRes -and $syncRes.note) { $dlRes["message"] = ([string]$dlRes["message"]) + $syncRes.note }
+                $dlRes["osSync"] = $syncRes
             }
             Write-MgrLog -Category "backups" -Level $(if ($dlRes.ok) { "ok" } else { "error" }) -ProfileId $targetPid -Action "Cloud Profile Import" -Detail $(if ($dlRes.ok) { "Imported cloud profile '$profId' ($backupName)" } else { $dlRes.error })
             Send-Json -Response $res -Data $dlRes
@@ -6987,10 +7068,11 @@ if ($restartFlagStr -and (Test-Path -LiteralPath '$escLaunch')) {
                     }
                 })
                 $activeBkpInfo = Get-ActiveRestoredBackupInfo -RootDir $RootDir -ProfileId $profId
-                Invoke-PostRestoreSync -ProfileId $profId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig)
+                $syncRes = Invoke-PostRestoreSync -ProfileId $profId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig) -RestoredGameConfig ([bool]$rRes.restoredGameConfig) -FirewallDesired ([bool]$rRes.restoredFirewallDesired) -IncludeTailscale ([bool]$rRes.restoredFirewallTailscale)
                 $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
-                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary; safety: $safety)"
-                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety" }
+                $syncNote = if ($syncRes -and $syncRes.note) { $syncRes.note } else { "" }
+                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary; safety: $safety)$syncNote"
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; osSync = $syncRes; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety$syncNote" }
             }
             finally {
                 if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }

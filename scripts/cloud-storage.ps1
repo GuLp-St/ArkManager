@@ -1924,6 +1924,8 @@ function Invoke-DownloadCloudProfile {
     $gotMgr = $false
     $gotGame = $false
     $gotSave = $false
+    $fwDesired = $false
+    $fwTailscale = $false
     $mergedModProfiles = 0
     $restoredBackup = $null
     $portNote = ""
@@ -1960,6 +1962,8 @@ function Invoke-DownloadCloudProfile {
                     if ($rB.restoredManagerConfig) { $gotMgr = $true }
                     if ($rB.restoredGameConfig) { $gotGame = $true }
                     if ($rB.restoredGameSave) { $gotSave = $true; $restoredBackup = $targetBackup }
+                    if ($rB.restoredFirewallDesired) { $fwDesired = $true }
+                    if ($rB.restoredFirewallTailscale) { $fwTailscale = $true }
                     $mergedModProfiles += [int]$rB.mergedModProfiles
                 } finally {
                     if (Test-Path -LiteralPath $extB) { Remove-Item -LiteralPath $extB -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1989,6 +1993,8 @@ function Invoke-DownloadCloudProfile {
                     -PreserveProfileId $true
                 if ($rBun.restoredManagerConfig) { $gotMgr = $true }
                 if ($rBun.restoredGameConfig) { $gotGame = $true }
+                if ($rBun.restoredFirewallDesired) { $fwDesired = $true }
+                if ($rBun.restoredFirewallTailscale) { $fwTailscale = $true }
                 $mergedModProfiles += [int]$rBun.mergedModProfiles
             }
         } finally {
@@ -2041,19 +2047,32 @@ function Invoke-DownloadCloudProfile {
         $restoredCats.Add("managerConfig")
     }
     if ($gotGame) { $parts.Add("Game Config"); $restoredCats.Add("gameConfig") }
-    if ($gotSave) { $parts.Add("save ($restoredBackup)"); $restoredCats.Add("gameSave") }
+    if ($gotSave) {
+        $parts.Add("save ($restoredBackup)")
+        $restoredCats.Add("gameSave")
+        [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $destPid -Meta @{
+            lastRestoredBackup = @{
+                name       = [string]$restoredBackup
+                source     = "cloud"
+                restoredAt = (Get-Date).ToString("o")
+                categories = @($restoredCats)
+            }
+        })
+    }
     $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "profile folder" }
     $safetyNote = if ($safetyBackup) { " Safety copy: $safetyBackup." } else { "" }
     $srcNote = if ($sourcePid -ne $destPid) { " from cloud '$sourcePid'" } else { "" }
     return @{
-        ok                 = $true
-        profileId          = $destPid
-        sourceProfileId    = $sourcePid
-        safetyBackup       = $safetyBackup
-        restoredConfigs    = [bool]($gotMgr -or $gotGame)
-        restoredBackup     = $restoredBackup
-        restoredCategories = @($restoredCats)
-        mergedModProfiles  = [int]$mergedModProfiles
-        message            = "Downloaded profile '$destPid'$srcNote ($summary) and switched to it!$portNote$safetyNote"
+        ok                        = $true
+        profileId                 = $destPid
+        sourceProfileId           = $sourcePid
+        safetyBackup              = $safetyBackup
+        restoredConfigs           = [bool]($gotMgr -or $gotGame)
+        restoredBackup            = $restoredBackup
+        restoredCategories        = @($restoredCats)
+        restoredFirewallDesired   = [bool]$fwDesired
+        restoredFirewallTailscale = [bool]$fwTailscale
+        mergedModProfiles         = [int]$mergedModProfiles
+        message                   = "Downloaded profile '$destPid'$srcNote ($summary) and switched to it!$portNote$safetyNote"
     }
 }

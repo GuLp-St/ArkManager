@@ -1475,6 +1475,57 @@ function Remove-OldArkSavedArksSnapshots {
     return $removed
 }
 
+function Test-ProfileFirewallConfigured {
+    param(
+        [int]$GamePort = 7777,
+        [int]$QueryPort = 27015,
+        [int]$RconPort = 27020,
+        [bool]$EnableRcon = $true
+    )
+    $res = @{ firewallRulesEnabled = $false; firewallIncludeTailscale = $false }
+    try {
+        $rules = @(Get-NetFirewallRule -DisplayName "*ARK*" -ErrorAction SilentlyContinue | Where-Object {
+            $_.Direction -eq "Inbound" -and $_.Action -eq "Allow" -and $_.Enabled -eq "True"
+        })
+        if ($rules.Count -eq 0) { return $res }
+        $covered = [System.Collections.Generic.List[object]]::new()
+        foreach ($r in $rules) {
+            try {
+                $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+                if (-not $pf -or -not $pf.LocalPort) { continue }
+                $proto = ([string]$pf.Protocol).ToUpperInvariant()
+                foreach ($lp in @($pf.LocalPort)) {
+                    $s = [string]$lp
+                    if ($s -eq "Any") {
+                        $covered.Add(@{ Proto = $proto; Start = 1; End = 65535 })
+                    } elseif ($s -match '^(\d+)-(\d+)$') {
+                        $covered.Add(@{ Proto = $proto; Start = [int]$Matches[1]; End = [int]$Matches[2] })
+                    } elseif ($s -match '^\d+$') {
+                        $pNum = [int]$s
+                        $covered.Add(@{ Proto = $proto; Start = $pNum; End = $pNum })
+                    }
+                }
+            } catch { }
+        }
+        $isCov = {
+            param([int]$PortNum, [string]$Proto)
+            foreach ($c in $covered) {
+                if (($c.Proto -eq $Proto -or $c.Proto -eq "ANY") -and $PortNum -ge $c.Start -and $PortNum -le $c.End) {
+                    return $true
+                }
+            }
+            return $false
+        }
+        $okG1 = & $isCov $GamePort "UDP"
+        $okG2 = & $isCov ($GamePort + 1) "UDP"
+        $okQ  = & $isCov $QueryPort "UDP"
+        $okR  = if ($EnableRcon -and $RconPort -gt 0) { & $isCov $RconPort "TCP" } else { $true }
+        $res.firewallRulesEnabled = ($okG1 -and $okG2 -and $okQ -and $okR)
+        $res.firewallIncludeTailscale = (& $isCov 41641 "UDP")
+    } catch { }
+    return $res
+}
+
 function Copy-ProfileBackupStage {
     param(
         [string]$RootDir,
@@ -1536,12 +1587,21 @@ function Copy-ProfileBackupStage {
                 }
             } catch { }
         }
+        $cfgForFw = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+        $fwGp = if ($cfgForFw["GAME_PORT"] -match '^\d+$') { [int]$cfgForFw["GAME_PORT"] } else { 7777 }
+        $fwQp = if ($cfgForFw["QUERY_PORT"] -match '^\d+$') { [int]$cfgForFw["QUERY_PORT"] } else { 27015 }
+        $fwRp = if ($cfgForFw["RCON_PORT"] -match '^\d+$') { [int]$cfgForFw["RCON_PORT"] } else { 27020 }
+        $fwEnRcon = ($cfgForFw["ENABLE_RCON"] -ine "false")
+        $fwState = Test-ProfileFirewallConfigured -GamePort $fwGp -QueryPort $fwQp -RconPort $fwRp -EnableRcon $fwEnRcon
+
         $mgrPrefs = [ordered]@{
-            logRetentionDays        = [int]$mgrState.logRetentionDays
-            logMaxEntries           = [int]$mgrState.logMaxEntries
-            defaultClusterId        = [string]$mgrState.defaultClusterId
-            bootAutoStartForProfile = ($bootList -contains $p.ProfileId)
-            cloudQuotaGB            = $cloudQuotaVal
+            logRetentionDays         = [int]$mgrState.logRetentionDays
+            logMaxEntries            = [int]$mgrState.logMaxEntries
+            defaultClusterId         = [string]$mgrState.defaultClusterId
+            bootAutoStartForProfile  = ($bootList -contains $p.ProfileId)
+            cloudQuotaGB             = $cloudQuotaVal
+            firewallRulesEnabled     = [bool]$fwState.firewallRulesEnabled
+            firewallIncludeTailscale = [bool]$fwState.firewallIncludeTailscale
         }
         [System.IO.File]::WriteAllText((Join-Path $StageDir "manager-prefs.json"), (($mgrPrefs | ConvertTo-Json -Depth 4) + "`r`n"), $script:ArkProfilesUtf8NoBom)
         $hasMgr = $true
@@ -1880,6 +1940,8 @@ function Restore-BackupStageToProfile {
     $restoredSave = $false
     $restoredBootAutoStart = $false
     $restoredBackupSettings = $false
+    $restoredFirewallDesired = $false
+    $restoredFirewallTailscale = $false
     $mergedModProfiles = 0
     $portNote = ""
 
@@ -1964,6 +2026,12 @@ function Restore-BackupStageToProfile {
                             } catch { }
                         }
                     }
+                    if ($null -ne $mpObj.PSObject.Properties["firewallRulesEnabled"]) {
+                        $restoredFirewallDesired = [bool]$mpObj.firewallRulesEnabled
+                    }
+                    if ($null -ne $mpObj.PSObject.Properties["firewallIncludeTailscale"]) {
+                        $restoredFirewallTailscale = [bool]$mpObj.firewallIncludeTailscale
+                    }
                     $restoredMgr = $true
                 }
             } catch { }
@@ -2041,13 +2109,15 @@ function Restore-BackupStageToProfile {
     }
 
     return @{
-        restoredManagerConfig  = $restoredMgr
-        restoredGameConfig     = $restoredGame
-        restoredGameSave       = $restoredSave
-        restoredBootAutoStart  = $restoredBootAutoStart
-        restoredBackupSettings = $restoredBackupSettings
-        mergedModProfiles      = $mergedModProfiles
-        portNote               = $portNote
+        restoredManagerConfig     = $restoredMgr
+        restoredGameConfig        = $restoredGame
+        restoredGameSave          = $restoredSave
+        restoredBootAutoStart     = $restoredBootAutoStart
+        restoredBackupSettings    = $restoredBackupSettings
+        restoredFirewallDesired   = $restoredFirewallDesired
+        restoredFirewallTailscale = $restoredFirewallTailscale
+        mergedModProfiles         = $mergedModProfiles
+        portNote                  = $portNote
     }
 }
 
@@ -2225,15 +2295,17 @@ function Import-LocalProfileZip {
         $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
         $safetyNote = if ($safetyBackup) { " Safety copy: $safetyBackup." } else { "" }
         return @{
-            ok                 = $true
-            profileId          = $profId
-            safetyBackup       = $safetyBackup
-            restoredSave       = [bool]$restoreRes.restoredGameSave
-            restoredConfigs    = [bool]($restoreRes.restoredManagerConfig -or $restoreRes.restoredGameConfig)
-            restoredCategories = @($restoredCats)
-            mergedModProfiles  = [int]$restoreRes.mergedModProfiles
-            detectedIncludes   = $inspect.includes
-            message            = "Imported profile '$profId' ($summary)!$($restoreRes.portNote)$safetyNote"
+            ok                        = $true
+            profileId                 = $profId
+            safetyBackup              = $safetyBackup
+            restoredSave              = [bool]$restoreRes.restoredGameSave
+            restoredConfigs           = [bool]($restoreRes.restoredManagerConfig -or $restoreRes.restoredGameConfig)
+            restoredCategories        = @($restoredCats)
+            restoredFirewallDesired   = [bool]$restoreRes.restoredFirewallDesired
+            restoredFirewallTailscale = [bool]$restoreRes.restoredFirewallTailscale
+            mergedModProfiles         = [int]$restoreRes.mergedModProfiles
+            detectedIncludes          = $inspect.includes
+            message                   = "Imported profile '$profId' ($summary)!$($restoreRes.portNote)$safetyNote"
         }
     }
     finally {
