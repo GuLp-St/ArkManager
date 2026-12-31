@@ -295,7 +295,10 @@
           <span class="pill" id="raResSaveHint">—</span>
         </label>
       </div>
-      <p class="muted" style="margin:0 0 12px; font-size:11.5px;">A safety backup is created automatically before restoring.</p>
+      <label style="display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:12px; color:var(--text); cursor:pointer;">
+        <input type="checkbox" id="raResSafety" checked style="width:15px;height:15px;">
+        <span>Create a safety backup before restoring</span>
+      </label>
       <div class="btn-row" style="justify-content:flex-end;">
         <button class="btn" onclick="closeRaRestoreModal()">Cancel</button>
         <button class="btn btn-amber" onclick="confirmRaRestore()">Restore Selected</button>

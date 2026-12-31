@@ -1733,7 +1733,7 @@
       </div>
 
       <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.32); border-radius:8px; padding:9px 11px; font-size:12px; color:#fde68a; margin-bottom:12px; line-height:1.4;">
-        A full safety backup of your current profile will be created automatically before restoring. Make sure this profile&rsquo;s server is stopped.
+        Make sure this profile&rsquo;s server is stopped before restoring.
       </div>
 
       <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">Select which detected items to restore into <strong id="rmTargetProfile" style="color:var(--text);">—</strong>:</div>
@@ -1769,6 +1769,11 @@
           </div>
           <div class="opt-desc"><code>SavedArks</code> world save (<code>.ark</code>), player profiles (<code>.arkprofile</code>) &amp; tribes (<code>.arktribe</code>). <span id="rmSaveDetails" style="color:#86efac;"></span></div>
         </div>
+      </label>
+
+      <label style="display:flex; align-items:center; gap:8px; margin-top:10px; padding:8px 11px; background:#12151e; border:1px solid var(--border); border-radius:8px; font-size:12.5px; color:var(--text); cursor:pointer;">
+        <input type="checkbox" id="rmCreateSafety" checked>
+        <span>Create a safety backup of the current profile before restoring</span>
       </label>
 
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
@@ -2848,6 +2853,7 @@ async function uploadLocalProfileZip(file, opts) {
   if (opts.includeManagerConfig !== undefined) qs.set('includeManagerConfig', opts.includeManagerConfig ? '1' : '0');
   if (opts.includeGameConfig !== undefined) qs.set('includeGameConfig', opts.includeGameConfig ? '1' : '0');
   if (opts.includeGameSave !== undefined) qs.set('includeGameSave', opts.includeGameSave ? '1' : '0');
+  if (opts.createSafetyBackup !== undefined) qs.set('createSafetyBackup', opts.createSafetyBackup ? '1' : '0');
   qs.set('autoResolvePorts', opts.autoResolvePorts !== false ? '1' : '0');
   const res = await fetch('/api/profiles/import-local?' + qs.toString(), { method: 'POST', body: file });
   return await res.json().catch(() => ({ ok: false, error: 'Invalid response from server' }));
@@ -2946,6 +2952,7 @@ async function importLocalIntoCurrentProfile() {
           includeManagerConfig: sel.includeManagerConfig,
           includeGameConfig: sel.includeGameConfig,
           includeGameSave: sel.includeGameSave,
+          createSafetyBackup: sel.createSafetyBackup,
           autoResolvePorts: true
         });
         if (data.ok) {
@@ -2993,6 +3000,7 @@ async function pullCloudIntoCurrentProfile() {
           includeManagerConfig: sel.includeManagerConfig,
           includeGameConfig: sel.includeGameConfig,
           includeGameSave: sel.includeGameSave,
+          createSafetyBackup: sel.createSafetyBackup,
           autoResolvePorts: true
         });
         if (data.ok) {
@@ -7588,6 +7596,8 @@ function openBackupRestoreModal({ title, sourceLabel, inspectData, confirmLabel,
       tag.className = 'opt-tag ' + (found ? 'found' : 'missing');
     }
   });
+  const safetyChk = document.getElementById('rmCreateSafety');
+  if (safetyChk) safetyChk.checked = true;
   const btn = document.getElementById('rmConfirmBtn');
   if (btn) btn.textContent = confirmLabel || 'Restore Selected';
   activeRestoreModalCb = onConfirm || null;
@@ -7616,7 +7626,8 @@ async function confirmBackupRestoreModal() {
   const sel = {
     includeManagerConfig: !!(document.getElementById('rmIncMgr') && !document.getElementById('rmIncMgr').disabled && document.getElementById('rmIncMgr').checked),
     includeGameConfig: !!(document.getElementById('rmIncGame') && !document.getElementById('rmIncGame').disabled && document.getElementById('rmIncGame').checked),
-    includeGameSave: !!(document.getElementById('rmIncSave') && !document.getElementById('rmIncSave').disabled && document.getElementById('rmIncSave').checked)
+    includeGameSave: !!(document.getElementById('rmIncSave') && !document.getElementById('rmIncSave').disabled && document.getElementById('rmIncSave').checked),
+    createSafetyBackup: !!(document.getElementById('rmCreateSafety') && document.getElementById('rmCreateSafety').checked)
   };
   if (!sel.includeManagerConfig && !sel.includeGameConfig && !sel.includeGameSave) return;
   closeBackupRestoreModal();
@@ -7658,14 +7669,15 @@ async function restoreCloudBackup(name) {
     inspectData,
     confirmLabel: 'Restore Selected',
     onConfirm: async (sel) => {
-      showTransferLoading('Restoring Cloud Backup...', `Applying selected items from ${name}...`);
+      showTransferLoading('Restoring Cloud Backup...', sel.createSafetyBackup ? `Creating safety backup and applying selected items from ${name}...` : `Applying selected items from ${name}...`);
       try {
         const { data } = await api('/api/cloud/backups/restore', 'POST', {
           profileId: activeProfileIdState,
           name,
           includeManagerConfig: sel.includeManagerConfig,
           includeGameConfig: sel.includeGameConfig,
-          includeGameSave: sel.includeGameSave
+          includeGameSave: sel.includeGameSave,
+          createSafetyBackup: sel.createSafetyBackup
         });
         toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
         if (data.ok) {
@@ -7783,14 +7795,15 @@ async function restoreBackup(kind, name) {
     inspectData,
     confirmLabel: 'Restore Selected',
     onConfirm: async (sel) => {
-      showTransferLoading('Restoring Backup...', `Creating safety backup and applying selected items from ${name}...`);
+      showTransferLoading('Restoring Backup...', sel.createSafetyBackup ? `Creating safety backup and applying selected items from ${name}...` : `Applying selected items from ${name}...`);
       try {
         const { data } = await api('/api/backups/restore', 'POST', {
           kind: 'zip',
           name,
           includeManagerConfig: sel.includeManagerConfig,
           includeGameConfig: sel.includeGameConfig,
-          includeGameSave: sel.includeGameSave
+          includeGameSave: sel.includeGameSave,
+          createSafetyBackup: sel.createSafetyBackup
         });
         toast(data.ok ? data.message : (data.error || 'Restore failed.'), data.ok ? 'ok' : 'err');
         if (data.ok) {

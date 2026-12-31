@@ -1877,7 +1877,8 @@ function Invoke-DownloadCloudProfile {
         [Nullable[bool]]$IncludeManagerConfig = $null,
         [Nullable[bool]]$IncludeGameConfig = $null,
         [Nullable[bool]]$IncludeGameSave = $null,
-        [bool]$AutoResolvePorts = $true
+        [bool]$AutoResolvePorts = $true,
+        [bool]$CreateSafetyBackup = $true
     )
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     Assert-CloudConfigReady -Config $Config
@@ -1901,7 +1902,7 @@ function Invoke-DownloadCloudProfile {
 
     $safetyBackup = $null
     $existedLocally = (Test-Path -LiteralPath $p.ProfileJson) -or (Test-Path -LiteralPath $p.ConfigBat)
-    if ($existedLocally -and (Test-Path -LiteralPath $p.SavesDir)) {
+    if ($CreateSafetyBackup -and $existedLocally -and (Test-Path -LiteralPath $p.SavesDir)) {
         $stage = $null
         try {
             $stamp = Get-Date -Format "yyyyMMdd-HHmmss"

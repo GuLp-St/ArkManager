@@ -205,6 +205,8 @@
     setCat('raResMgr', 'raResMgrHint', inc && inc.managerConfig);
     setCat('raResGame', 'raResGameHint', inc && inc.gameConfig);
     setCat('raResSave', 'raResSaveHint', inc && inc.gameSave);
+    const safetyChk = document.getElementById('raResSafety');
+    if (safetyChk) safetyChk.checked = true;
     if (modal) modal.classList.add('open');
   };
 
@@ -220,6 +222,7 @@
     const incMgr = !!(document.getElementById('raResMgr') || {}).checked;
     const incGame = !!(document.getElementById('raResGame') || {}).checked;
     const incSave = !!(document.getElementById('raResSave') || {}).checked;
+    const createSafetyBackup = !!(document.getElementById('raResSafety') || {}).checked;
     if (!incMgr && !incGame && !incSave) {
       _toast('Select at least one backup category to restore.', 'err');
       return;
@@ -228,8 +231,8 @@
     closeRaRestoreModal();
     sendRemoteCmd(
       'backup_restore',
-      { name, includeManagerConfig: incMgr, includeGameConfig: incGame, includeGameSave: incSave },
-      `Restore [${parts}] from ${name}?\n\nA safety backup is created first. Server must be stopped.`
+      { name, includeManagerConfig: incMgr, includeGameConfig: incGame, includeGameSave: incSave, createSafetyBackup },
+      `Restore [${parts}] from ${name}?\n\n${createSafetyBackup ? 'A safety backup will be created first.' : 'No safety backup will be created.'} Server must be stopped.`
     );
   };
 

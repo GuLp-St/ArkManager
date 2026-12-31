@@ -5133,6 +5133,7 @@ if (Test-Path -LiteralPath '$escScQs') {
             $overwrite = ($req.QueryString["overwrite"] -eq "1" -or $req.QueryString["overwrite"] -ieq "true")
             $applyConfigs = ($req.QueryString["applyConfigs"] -ne "0" -and $req.QueryString["applyConfigs"] -ine "false")
             $autoPorts = ($req.QueryString["autoResolvePorts"] -ne "0" -and $req.QueryString["autoResolvePorts"] -ine "false")
+            $createSafety = ($req.QueryString["createSafetyBackup"] -ne "0" -and $req.QueryString["createSafetyBackup"] -ine "false")
             [Nullable[bool]]$incMgrQ = if ($null -ne $req.QueryString["includeManagerConfig"]) { ($req.QueryString["includeManagerConfig"] -eq "1" -or $req.QueryString["includeManagerConfig"] -ieq "true") } else { $null }
             [Nullable[bool]]$incGameQ = if ($null -ne $req.QueryString["includeGameConfig"]) { ($req.QueryString["includeGameConfig"] -eq "1" -or $req.QueryString["includeGameConfig"] -ieq "true") } else { $null }
             [Nullable[bool]]$incSaveQ = if ($null -ne $req.QueryString["includeGameSave"]) { ($req.QueryString["includeGameSave"] -eq "1" -or $req.QueryString["includeGameSave"] -ieq "true") } else { $null }
@@ -5145,7 +5146,7 @@ if (Test-Path -LiteralPath '$escScQs') {
                     Send-Json -Response $res -Data @{ ok = $false; error = "Uploaded file is empty or not a valid ZIP archive." } -StatusCode 400
                     continue
                 }
-                $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgrQ -IncludeGameConfig $incGameQ -IncludeGameSave $incSaveQ -AutoResolvePorts $autoPorts
+                $impRes = Import-LocalProfileZip -RootDir $RootDir -ZipPath $tmpZip -TargetProfileId $targetPid -OverwriteExisting $overwrite -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgrQ -IncludeGameConfig $incGameQ -IncludeGameSave $incSaveQ -AutoResolvePorts $autoPorts -CreateSafetyBackup $createSafety
                 if ($impRes.ok -and $impRes.profileId) {
                     $didMgrImp = ($impRes.restoredCategories -and ($impRes.restoredCategories -contains "managerConfig"))
                     $didGameImp = ($impRes.restoredCategories -and ($impRes.restoredCategories -contains "gameConfig"))
@@ -7196,7 +7197,8 @@ if (Test-Path -LiteralPath '$escSc') {
                     Send-Json -Response $res -Data @{ ok = $false; error = "None of the selected categories are present in this backup archive." } -StatusCode 400
                     continue
                 }
-                $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
+                $createSafety = if ($body.ContainsKey("createSafetyBackup")) { [bool]$body["createSafetyBackup"] } else { $true }
+                $safety = if ($createSafety) { New-SafetyBackupZip -Prefix "ark-pre-restore" } else { $null }
                 $extDir = Join-Path $BackupDir ("_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
                 try {
                     New-Item -ItemType Directory -Force -Path $extDir | Out-Null
@@ -7232,8 +7234,10 @@ if (Test-Path -LiteralPath '$escSc') {
                     $syncRes = Invoke-PostRestoreSync -ProfileId $script:CurrentProfileId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig) -RestoredGameConfig ([bool]$rRes.restoredGameConfig) -FirewallDesired ([bool]$rRes.restoredFirewallDesired) -IncludeTailscale ([bool]$rRes.restoredFirewallTailscale)
                     $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
                     $syncNote = if ($syncRes -and $syncRes.note) { $syncRes.note } else { "" }
-                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary; safety: $safety)$syncNote"
-                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; osSync = $syncRes; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)! Safety copy saved as $safety$syncNote" }
+                    $safetyLogNote = if ($safety) { "; safety: $safety" } else { "; no safety backup" }
+                    $safetyMsgNote = if ($safety) { " Safety copy saved as $safety" } else { " (no safety backup)" }
+                    Write-MgrLog -Category "backups" -Level "ok" -Action "Restore Backup" -Detail "Restored $name ($summary$safetyLogNote)$syncNote"
+                    Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; osSync = $syncRes; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored $name ($summary)!$safetyMsgNote$syncNote" }
                 }
                 finally {
                     if (Test-Path $extDir) { Remove-Item -Path $extDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -7762,10 +7766,11 @@ if (Test-Path -LiteralPath '$escSc') {
             $backupName = if ($body.ContainsKey("backupName") -and $null -ne $body["backupName"]) { ([string]$body["backupName"]).Trim() } else { "__latest__" }
             $applyConfigs = if ($body.ContainsKey("applyConfigs")) { [bool]$body["applyConfigs"] } else { $true }
             $autoPorts = if ($body.ContainsKey("autoResolvePorts")) { [bool]$body["autoResolvePorts"] } else { $true }
+            $createSafety = if ($body.ContainsKey("createSafetyBackup")) { [bool]$body["createSafetyBackup"] } else { $true }
             [Nullable[bool]]$incMgr = if ($body.ContainsKey("includeManagerConfig")) { [bool]$body["includeManagerConfig"] } else { $null }
             [Nullable[bool]]$incGame = if ($body.ContainsKey("includeGameConfig")) { [bool]$body["includeGameConfig"] } else { $null }
             [Nullable[bool]]$incSave = if ($body.ContainsKey("includeGameSave")) { [bool]$body["includeGameSave"] } else { $null }
-            $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave -AutoResolvePorts $autoPorts
+            $dlRes = Invoke-DownloadCloudProfile -RootDir $RootDir -Config $cc -ProfileId $profId -TargetProfileId $targetPid -BackupName $backupName -ApplyConfigs $applyConfigs -IncludeManagerConfig $incMgr -IncludeGameConfig $incGame -IncludeGameSave $incSave -AutoResolvePorts $autoPorts -CreateSafetyBackup $createSafety
             if ($dlRes.ok -and $dlRes.profileId) {
                 Set-CloudStorageVerifiedIfNeeded -Config $cc
                 $didMgrDl = ($dlRes.restoredCategories -and ($dlRes.restoredCategories -contains "managerConfig"))
@@ -7950,7 +7955,8 @@ if (Test-Path -LiteralPath '$escSc') {
                 Send-Json -Response $res -Data @{ ok = $false; error = "None of the selected categories are present in this backup archive." } -StatusCode 400
                 continue
             }
-            $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
+            $createSafety = if ($body.ContainsKey("createSafetyBackup")) { [bool]$body["createSafetyBackup"] } else { $true }
+            $safety = if ($createSafety) { New-SafetyBackupZip -Prefix "ark-pre-restore" } else { $null }
             $extDir = Join-Path $pNow.BackupsDir ("_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
             try {
                 New-Item -ItemType Directory -Force -Path $extDir | Out-Null
@@ -7986,8 +7992,10 @@ if (Test-Path -LiteralPath '$escSc') {
                 $syncRes = Invoke-PostRestoreSync -ProfileId $profId -RestoredManagerConfig ([bool]$rRes.restoredManagerConfig) -RestoredGameConfig ([bool]$rRes.restoredGameConfig) -FirewallDesired ([bool]$rRes.restoredFirewallDesired) -IncludeTailscale ([bool]$rRes.restoredFirewallTailscale)
                 $summary = if ($parts.Count -gt 0) { $parts -join " + " } else { "files" }
                 $syncNote = if ($syncRes -and $syncRes.note) { $syncRes.note } else { "" }
-                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary; safety: $safety)$syncNote"
-                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; osSync = $syncRes; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)! Safety copy saved as $safety$syncNote" }
+                $safetyLogNote = if ($safety) { "; safety: $safety" } else { "; no safety backup" }
+                $safetyMsgNote = if ($safety) { " Safety copy saved as $safety" } else { " (no safety backup)" }
+                Write-MgrLog -Category "backups" -Level "ok" -ProfileId $profId -Action "Cloud Backup Restore" -Detail "Restored cloud backup $name ($summary$safetyLogNote)$syncNote"
+                Send-Json -Response $res -Data @{ ok = $true; safetyBackup = $safety; activeBackup = $activeBkpInfo; osSync = $syncRes; mergedModProfiles = [int]$rRes.mergedModProfiles; message = "Restored cloud backup $name ($summary)!$safetyMsgNote$syncNote" }
             }
             finally {
                 if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }

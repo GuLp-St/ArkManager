@@ -507,7 +507,9 @@ function Invoke-RemoteRelayCommand {
                 }
                 $zipPath = Join-Path $BackupDir $bName
                 if (-not (Test-Path -LiteralPath $zipPath)) { return @{ status = "error"; result = @{ ok = $false; error = "Backup zip not found locally." } } }
-                $safety = New-SafetyBackupZip -Prefix "ark-pre-restore"
+                $reqSafety = _GetP "createSafetyBackup" $null
+                $doSafety = if ($null -ne $reqSafety) { [bool]$reqSafety } else { $true }
+                $safety = if ($doSafety) { New-SafetyBackupZip -Prefix "ark-pre-restore" } else { $null }
                 $extDir = Join-Path $BackupDir ("_rem_restore_" + (Get-Date -Format "yyyyMMdd-HHmmss"))
                 try {
                     New-Item -ItemType Directory -Force -Path $extDir | Out-Null
@@ -530,7 +532,8 @@ function Invoke-RemoteRelayCommand {
                     if ($doMgr) { $restoredList += "Mgr" }
                     if ($doGame) { $restoredList += "Game" }
                     if ($doSave) { $restoredList += "Save" }
-                    return @{ status = "done"; result = @{ ok = $true; message = "Restored $bName [$($restoredList -join ', ')]! Safety copy: $safety" } }
+                    $sNote = if ($safety) { " Safety copy: $safety" } else { " (no safety backup)" }
+                    return @{ status = "done"; result = @{ ok = $true; message = "Restored $bName [$($restoredList -join ', ')]!$sNote" } }
                 } finally {
                     if (Test-Path -LiteralPath $extDir) { Remove-Item -LiteralPath $extDir -Recurse -Force -ErrorAction SilentlyContinue }
                 }

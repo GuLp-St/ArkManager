@@ -2351,7 +2351,8 @@ function Import-LocalProfileZip {
         [Nullable[bool]]$IncludeManagerConfig = $null,
         [Nullable[bool]]$IncludeGameConfig = $null,
         [Nullable[bool]]$IncludeGameSave = $null,
-        [bool]$AutoResolvePorts = $true
+        [bool]$AutoResolvePorts = $true,
+        [bool]$CreateSafetyBackup = $true
     )
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     if (-not (Test-Path -LiteralPath $ZipPath)) { throw "ZIP file not found." }
@@ -2415,7 +2416,7 @@ function Import-LocalProfileZip {
         $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $profId
         $existed = ($locals -contains $profId)
         $safetyBackup = $null
-        if ($existed -and $OverwriteExisting) {
+        if ($CreateSafetyBackup -and $existed -and $OverwriteExisting) {
             if (Get-ProfileServerProcess -RootDir $RootDir -ProfileId $profId) {
                 throw "Stop the server for profile '$profId' before overwriting it."
             }
