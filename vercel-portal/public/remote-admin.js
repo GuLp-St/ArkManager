@@ -141,7 +141,7 @@
   window.switchRemoteAdminTab = function switchRemoteAdminTab(tab) {
     if (typeof window.closeRaDrawer === 'function') window.closeRaDrawer();
     activeTab = tab;
-    document.querySelectorAll('#raTabs button').forEach(b => b.classList.toggle('active', b.dataset.ratab === tab));
+    document.querySelectorAll('[data-ratab]').forEach(b => b.classList.toggle('active', b.dataset.ratab === tab));
     window.scrollTo({ top: 0, behavior: 'instant' });
     renderRemoteAdmin(true);
   };
