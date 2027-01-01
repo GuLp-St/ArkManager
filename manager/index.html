@@ -3720,6 +3720,7 @@ async function deleteActiveProfile() {
 }
 
 let prevDashServerState = '';
+let netOnlineRecheckTimer = null;
 
 async function refreshStatus() {
   try {
@@ -3754,6 +3755,11 @@ async function refreshStatus() {
     if (prevDashServerState === 'starting' && srvState === 'online') {
       if (typeof loadMods === 'function') loadMods();
       setTimeout(() => { if (typeof loadBootBenchmark === 'function') loadBootBenchmark(true); }, 5000);
+      if (netOnlineRecheckTimer) clearTimeout(netOnlineRecheckTimer);
+      netOnlineRecheckTimer = setTimeout(() => {
+        netOnlineRecheckTimer = null;
+        if (typeof recheckNetworkAlert === 'function') recheckNetworkAlert();
+      }, 25000);
     }
     prevDashServerState = srvState;
     const setBadge = (id) => {

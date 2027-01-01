@@ -369,6 +369,31 @@ function Get-NetworkDiagnostics {
     $listenGame = if ($srvRunning) { Test-PortListening -Port $gPort -Protocol "UDP" } else { $null }
     $listenQuery = if ($srvRunning) { Test-PortListening -Port $qPort -Protocol "UDP" } else { $null }
 
+    $srvState = "offline"
+    if ($srvRunning) {
+        if (Get-Command -Name "Get-ServerReadinessState" -ErrorAction SilentlyContinue) {
+            $srvState = Get-ServerReadinessState -ProfileId $p.ProfileId -Proc $proc -QueryPort $qPort
+        }
+        else {
+            $srvState = if ($listenGame -and $listenQuery) { "online" } else { "starting" }
+        }
+    }
+    $srvBooting = ($srvRunning -and (($srvState -ne "online") -or (-not $listenGame) -or (-not $listenQuery)))
+
+    $onlineSecs = 999
+    if ($srvRunning -and -not $srvBooting) {
+        try {
+            $procPid = [int]$proc.Id
+            if ($script:ServerFirstOnlineAtByProfile -and $script:ServerFirstOnlineAtByProfile.ContainsKey($p.ProfileId) -and [int]$script:ServerFirstOnlineAtByProfile[$p.ProfileId].pid -eq $procPid) {
+                $onlineSecs = ((Get-Date) - $script:ServerFirstOnlineAtByProfile[$p.ProfileId].at).TotalSeconds
+            }
+            else {
+                $onlineSecs = ((Get-Date) - $proc.StartTime).TotalSeconds
+            }
+        }
+        catch { }
+    }
+
     # Resolve effective mode
     $effectiveMode = $configuredMode
     $autoReason = ""
@@ -441,6 +466,13 @@ function Get-NetworkDiagnostics {
                     detail = "Start server to verify external UDP $gPort-$gPort2 & $qPort"
                 })
         }
+        elseif ($srvBooting) {
+            $checks.Add(@{
+                    label  = "External Port Forward Test (Steam Master)"
+                    status = "warn"
+                    detail = "Waiting for server to finish starting (external check runs automatically once online)"
+                })
+        }
         elseif (-not $extCheckIp) {
             $checks.Add(@{
                     label  = "External Port Forward Test (Steam Master)"
@@ -473,13 +505,11 @@ function Get-NetworkDiagnostics {
                     })
             }
             else {
-                $upSecs = 999
-                try { $upSecs = ((Get-Date) - $proc.StartTime).TotalSeconds } catch { }
-                if ($upSecs -lt 120) {
+                if ($onlineSecs -lt 45) {
                     $checks.Add(@{
                             label  = "External Port Forward Test (Steam Master)"
                             status = "warn"
-                            detail = "Server booting (<2 min) - click Re-Verify once loaded"
+                            detail = "Server just came online - waiting for Steam Master registration (auto-checking)"
                         })
                 }
                 else {

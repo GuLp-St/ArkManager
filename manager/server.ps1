@@ -649,6 +649,7 @@ function Get-ProfileChatList {
 }
 
 $script:ServerReadyCache = @{}
+$script:ServerFirstOnlineAtByProfile = @{}
 
 function Get-ServerReadinessState {
     param(
@@ -662,6 +663,9 @@ function Get-ServerReadinessState {
         }
         if ($ProfileId -and $script:BootSawStartingPidByProfile -and $script:BootSawStartingPidByProfile.ContainsKey($ProfileId)) {
             [void]$script:BootSawStartingPidByProfile.Remove($ProfileId)
+        }
+        if ($ProfileId -and $script:ServerFirstOnlineAtByProfile -and $script:ServerFirstOnlineAtByProfile.ContainsKey($ProfileId)) {
+            [void]$script:ServerFirstOnlineAtByProfile.Remove($ProfileId)
         }
         return "offline"
     }
@@ -679,11 +683,32 @@ function Get-ServerReadinessState {
     }
     if ($ProfileId) {
         $script:ServerReadyCache[$ProfileId] = @{ at = $now; state = $state }
-        if ($state -eq "starting" -and $script:BootSawStartingPidByProfile) {
-            try { $script:BootSawStartingPidByProfile[$ProfileId] = [int]$Proc.Id } catch { }
+        if ($state -eq "starting") {
+            if ($script:BootSawStartingPidByProfile) {
+                try { $script:BootSawStartingPidByProfile[$ProfileId] = [int]$Proc.Id } catch { }
+            }
+            if ($script:ServerFirstOnlineAtByProfile -and $script:ServerFirstOnlineAtByProfile.ContainsKey($ProfileId)) {
+                try {
+                    if ([int]$script:ServerFirstOnlineAtByProfile[$ProfileId].pid -ne [int]$Proc.Id) {
+                        [void]$script:ServerFirstOnlineAtByProfile.Remove($ProfileId)
+                    }
+                }
+                catch { }
+            }
         }
-        elseif ($state -eq "online" -and (Get-Command -Name "Record-ProfileBootDuration" -ErrorAction SilentlyContinue)) {
-            [void](Record-ProfileBootDuration -RootDir $RootDir -ProfileId $ProfileId -Proc $Proc)
+        elseif ($state -eq "online") {
+            if ($script:ServerFirstOnlineAtByProfile) {
+                try {
+                    $procPid = [int]$Proc.Id
+                    if (-not $script:ServerFirstOnlineAtByProfile.ContainsKey($ProfileId) -or [int]$script:ServerFirstOnlineAtByProfile[$ProfileId].pid -ne $procPid) {
+                        $script:ServerFirstOnlineAtByProfile[$ProfileId] = @{ pid = $procPid; at = $now }
+                    }
+                }
+                catch { }
+            }
+            if (Get-Command -Name "Record-ProfileBootDuration" -ErrorAction SilentlyContinue) {
+                [void](Record-ProfileBootDuration -RootDir $RootDir -ProfileId $ProfileId -Proc $Proc)
+            }
         }
     }
     return $state
