@@ -385,6 +385,7 @@
       <div class="ss-subtabs" role="tablist">
         <button class="active" data-ptab="players" onclick="switchPlayersSubTab('players')"><span>Players</span></button>
         <button data-ptab="rcon" onclick="switchPlayersSubTab('rcon')"><span>RCON</span></button>
+        <button data-ptab="gamelog" onclick="switchPlayersSubTab('gamelog')"><span>Game &amp; Tribe Log</span></button>
         <button data-ptab="logs" onclick="switchPlayersSubTab('logs')"><span>Live Logs</span></button>
       </div>
 
@@ -510,15 +511,43 @@
         </div>
       </div>
 
-      <!-- SUB-TAB 3: LIVE LOGS -->
+      <!-- SUB-TAB 3: GAME & TRIBE LOG -->
+      <div class="p-panel" id="ppanel-gamelog">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+            <h3 style="margin:0;">Game &amp; Tribe Log <span class="muted" id="gameLogFileName" style="font-weight:400;"></span></h3>
+            <div class="btn-row">
+              <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="autoRefreshGameLog" checked> Auto-refresh (5s)</label>
+              <button class="btn btn-sm" onclick="downloadLogLines('game')">Download .log</button>
+              <button class="btn btn-sm" onclick="loadGameLog()">Refresh</button>
+            </div>
+          </div>
+          <div id="gameLogDisabledHint" class="alert warn" style="display:none; margin-bottom:10px; font-size:12px;">
+            <span><strong><code>-servergamelog</code> is currently OFF</strong> on this profile. Turn on <code>-servergamelog</code> and <code>-servergamelogincludetribelogs</code> in Launch Options and restart the server to record game &amp; tribe events.</span>
+            <button type="button" class="btn btn-sm btn-amber" onclick="switchTab('settings'); switchSettingsTab('launch');">Open Launch Options</button>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <div class="chip-list" id="gameLogCatBar" style="margin:0;"></div>
+            <input type="search" id="gameLogSearch" placeholder="Search game &amp; tribe logs..." oninput="renderGameLogFiltered()" style="background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:6px 10px; font-size:12.5px; min-width:210px;">
+          </div>
+          <div class="console-box tall" id="gameLogOutput">Open this tab to load Game &amp; Tribe logs...</div>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 4: LIVE LOGS -->
       <div class="p-panel" id="ppanel-logs">
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
-            <h3 style="margin:0;">Server Log <span class="muted" id="logFileName" style="font-weight:400;"></span></h3>
+            <h3 style="margin:0;">Server Console Log <span class="muted" id="logFileName" style="font-weight:400;"></span></h3>
             <div class="btn-row">
               <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"><input type="checkbox" id="autoRefreshLog" checked> Auto-refresh (5s)</label>
+              <button class="btn btn-sm" onclick="downloadLogLines('console')">Download .log</button>
               <button class="btn btn-sm" onclick="loadLogs()">Refresh</button>
             </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <div class="chip-list" id="consoleLogCatBar" style="margin:0;"></div>
+            <input type="search" id="consoleLogSearch" placeholder="Search server console..." oninput="renderConsoleLogFiltered()" style="background:#12151e; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:6px 10px; font-size:12.5px; min-width:210px;">
           </div>
           <div class="console-box tall" id="logOutput">Loading logs...</div>
         </div>
@@ -2184,11 +2213,13 @@ function switchPlayersSubTab(sub) {
   if (btn) btn.style.display = (sub === 'rcon') ? 'none' : 'inline-block';
   if (sub === 'players') loadPlayers();
   if (sub === 'rcon') { loadAutomation(); loadChat(); }
+  if (sub === 'gamelog') loadGameLog();
   if (sub === 'logs') loadLogs();
 }
 
 function refreshActivePlayersSubTab() {
   if (activePlayersSubTab === 'logs') return loadLogs();
+  if (activePlayersSubTab === 'gamelog') return loadGameLog();
   if (activePlayersSubTab === 'rcon') return loadAutomation();
   if (activePlayersSubTab === 'players') return loadPlayers();
 }
@@ -4770,14 +4801,140 @@ function sendBroadcast() { const i = document.getElementById('broadcastInput'); 
 function runCustomRcon() { const i = document.getElementById('rconInput'); if (!i.value.trim()) return; sendRcon(i.value.trim()); i.value = ''; }
 document.getElementById('rconInput').addEventListener('keydown', e => { if (e.key === 'Enter') runCustomRcon(); });
 document.getElementById('broadcastInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendBroadcast(); });
+let consoleLogLinesCache = [];
+let consoleLogCat = 'all';
+let gameLogLinesCache = [];
+let gameLogCat = 'all';
+
+function classifyConsoleLine(s) {
+  if (/fatal|assertion|exception|crash|\berror\b/i.test(s)) return 'errors';
+  if (/warning|\bwarn\b/i.test(s)) return 'warnings';
+  if (/full startup|has successfully started|rcon|server started|logworld/i.test(s)) return 'startup';
+  if (/mod|workshop|primalload|caballus|map/i.test(s)) return 'mods';
+  return 'other';
+}
+
+function classifyGameLogLine(s) {
+  if (/tribe log|tribe\b|demolished|destroyed your|claimed|unclaimed|promoted|demoted|invited|kicked from tribe/i.test(s)) return 'tribe';
+  if (/\btamed\b|criopod|cryopod|hatched|starved|was killed by|dino\b|baby\b|bred\b/i.test(s)) return 'tames';
+  if (/\bkilled\b|\bdied\b|\bdeath\b|\bslain\b|destroyed|auto-destroyed/i.test(s)) return 'deaths';
+  if (/admincmd|cheat |broadcast|giveitem|summon|destroywilddinos/i.test(s)) return 'joins';
+  if (/joined|left this ark|connected|disconnected|spawned/i.test(s)) return 'joins';
+  if (/:\s|\(chat\)|\[chat\]/i.test(s)) return 'chat';
+  return 'other';
+}
+
+function renderCategorizedLines(outEl, lines, cat, searchVal, classifier, colorFn, emptyMsg) {
+  if (!outEl) return;
+  const q = String(searchVal || '').trim().toLowerCase();
+  const shown = lines.filter(l => {
+    const s = String(l);
+    if (cat !== 'all' && classifier(s) !== cat) return false;
+    if (q && !s.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (!shown.length) {
+    outEl.innerHTML = `<span class="muted">${escHtml(lines.length ? 'No log lines match the current filter.' : emptyMsg)}</span>`;
+    return;
+  }
+  outEl.innerHTML = shown.map(l => {
+    const s = String(l);
+    const clr = colorFn(classifier(s));
+    return `<div style="color:${clr};line-height:1.45;word-break:break-word;">${escHtml(s)}</div>`;
+  }).join('');
+  outEl.scrollTop = outEl.scrollHeight;
+}
+
+function renderConsoleLogFiltered() {
+  const counts = { all: consoleLogLinesCache.length, errors: 0, warnings: 0, startup: 0, mods: 0 };
+  consoleLogLinesCache.forEach(l => {
+    const c = classifyConsoleLine(String(l));
+    if (counts[c] !== undefined) counts[c]++;
+  });
+  const bar = document.getElementById('consoleLogCatBar');
+  if (bar) {
+    const labels = { all: 'All', errors: 'Errors', warnings: 'Warnings', startup: 'Startup / RCON', mods: 'Mods / Map' };
+    bar.innerHTML = Object.keys(labels).map(k =>
+      `<span class="chip ${consoleLogCat === k ? 'active' : ''}" onclick="consoleLogCat='${k}'; renderConsoleLogFiltered();">${labels[k]} (${counts[k]})</span>`
+    ).join('');
+  }
+  const clr = c => c === 'errors' ? '#fca5a5' : (c === 'warnings' ? '#fde68a' : (c === 'startup' ? '#86efac' : (c === 'mods' ? '#7dd3fc' : '#cbd5e1')));
+  renderCategorizedLines(
+    document.getElementById('logOutput'),
+    consoleLogLinesCache,
+    consoleLogCat,
+    (document.getElementById('consoleLogSearch') || {}).value || '',
+    classifyConsoleLine,
+    clr,
+    '(log is empty)'
+  );
+}
+
+function renderGameLogFiltered() {
+  const counts = { all: gameLogLinesCache.length, tribe: 0, tames: 0, deaths: 0, chat: 0, joins: 0 };
+  gameLogLinesCache.forEach(l => {
+    const c = classifyGameLogLine(String(l));
+    if (counts[c] !== undefined) counts[c]++;
+  });
+  const bar = document.getElementById('gameLogCatBar');
+  if (bar) {
+    const labels = { all: 'All', tribe: 'Tribe', tames: 'Tames', deaths: 'Deaths & Kills', chat: 'Chat', joins: 'Joins / Admin' };
+    bar.innerHTML = Object.keys(labels).map(k =>
+      `<span class="chip ${gameLogCat === k ? 'active' : ''}" onclick="gameLogCat='${k}'; renderGameLogFiltered();">${labels[k]} (${counts[k]})</span>`
+    ).join('');
+  }
+  const clr = c => c === 'deaths' ? '#fca5a5' : (c === 'tribe' ? '#d8b4fe' : (c === 'tames' ? '#86efac' : (c === 'chat' ? '#7dd3fc' : (c === 'joins' ? '#fde68a' : '#cbd5e1'))));
+  renderCategorizedLines(
+    document.getElementById('gameLogOutput'),
+    gameLogLinesCache,
+    gameLogCat,
+    (document.getElementById('gameLogSearch') || {}).value || '',
+    classifyGameLogLine,
+    clr,
+    '(no game or tribe log events yet)'
+  );
+}
+
 async function loadLogs() {
-  const { data } = await api('/api/logs');
+  const { data } = await api('/api/logs?type=console');
   const out = document.getElementById('logOutput');
-  if (!data.ok) { out.textContent = 'Error: ' + data.error; return; }
+  if (!data.ok) { if (out) out.textContent = 'Error: ' + data.error; return; }
   document.getElementById('logFileName').textContent = data.file ? `(${data.file} • updated ${data.updated})` : '';
-  const lines = asArr(data.lines);
-  out.textContent = lines.length === 0 ? (data.note || '(log is empty)') : lines.join('\n');
-  out.scrollTop = out.scrollHeight;
+  consoleLogLinesCache = asArr(data.lines);
+  if (consoleLogLinesCache.length === 0 && data.note && out) {
+    out.innerHTML = `<span class="muted">${escHtml(data.note)}</span>`;
+    return;
+  }
+  renderConsoleLogFiltered();
+}
+
+async function loadGameLog() {
+  const { data } = await api('/api/logs?type=game');
+  const out = document.getElementById('gameLogOutput');
+  if (!data.ok) { if (out) out.textContent = 'Error: ' + data.error; return; }
+  document.getElementById('gameLogFileName').textContent = data.file ? `(${data.file} • updated ${data.updated})` : '';
+  const hint = document.getElementById('gameLogDisabledHint');
+  if (hint) hint.style.display = data.gameLogEnabled === false ? 'flex' : 'none';
+  gameLogLinesCache = asArr(data.lines);
+  if (gameLogLinesCache.length === 0 && data.note && out) {
+    out.innerHTML = `<span class="muted">${escHtml(data.note)}</span>`;
+    renderGameLogFiltered();
+    if (gameLogLinesCache.length === 0) out.innerHTML = `<span class="muted">${escHtml(data.note)}</span>`;
+    return;
+  }
+  renderGameLogFiltered();
+}
+
+function downloadLogLines(kind) {
+  const lines = kind === 'game' ? gameLogLinesCache : consoleLogLinesCache;
+  if (!lines.length) return toast('No log lines to download.', 'warn');
+  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${activeProfileIdState || 'server'}-${kind === 'game' ? 'ServerGame' : 'ShooterGame'}.log`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
 // --- UNIFIED SETTINGS (5 SUB-TABS + COLLAPSIBLE SECTIONS + PER-TAB PRESETS) ---
@@ -5083,7 +5240,7 @@ function applyLaunchPreset(name) {
     off.forEach(f => { if (launchState.flags[f]) launchState.flags[f].enabled = false; });
   };
   if (name === 'recommended') {
-    setFlags(['-server', '-log', '-usecache', '-automanagedmods', '-useallavailablecores'], ['-crossplay', '-NoBattlEye']);
+    setFlags(['-server', '-log', '-usecache', '-automanagedmods', '-useallavailablecores', '-servergamelog', '-servergamelogincludetribelogs'], ['-crossplay', '-NoBattlEye']);
     launchState.urlParams['RCONServerGameLogBuffer'] = { enabled: true, value: '600' };
   } else if (name === 'perf_logs') {
     setFlags(['-server', '-log', '-usecache', '-automanagedmods', '-useallavailablecores', '-servergamelog', '-servergamelogincludetribelogs', '-ServerRCONOutputTribeLogs', '-NoHangDetection'], ['-crossplay']);
@@ -5409,6 +5566,7 @@ refreshStatus().then(() => {
 setInterval(refreshStatus, 5000);
 setInterval(() => {
   if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'logs' && document.getElementById('autoRefreshLog').checked) loadLogs();
+  if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'gamelog' && document.getElementById('autoRefreshGameLog').checked) loadGameLog();
   if (document.getElementById('tab-players').classList.contains('active') && activePlayersSubTab === 'rcon') loadChat();
   if (document.getElementById('tab-manager-logs').classList.contains('active') && document.getElementById('mlAutoRefresh').checked) loadManagerLogs(true);
 }, 5000);

@@ -17,8 +17,11 @@
   let logFilterProf = 'all';
   let logSearch = '';
   let logPageLimit = 100;
-  let activeLogSubTab = 'manager'; // 'manager' | 'server'
+  let activeLogSubTab = 'manager'; // 'manager' | 'server' | 'gamelog'
   let serverLogSearch = '';
+  let serverLogCat = 'all';
+  let gameLogSearch = '';
+  let gameLogCat = 'all';
   let crashLogOpen = false;
   const RA_NOTIF_LS = 'ra_browserNotifs';
   let _raPrevState = {};
@@ -591,33 +594,116 @@
   };
 
   window.raSwitchLogSubTab = function raSwitchLogSubTab(sub) {
-    activeLogSubTab = sub === 'server' ? 'server' : 'manager';
+    activeLogSubTab = (sub === 'server' || sub === 'gamelog') ? sub : 'manager';
     renderRemoteAdmin(true);
   };
+
+  function _classifyRaConsoleLine(s) {
+    if (/fatal|assertion|exception|crash|\berror\b/i.test(s)) return 'errors';
+    if (/warning|\bwarn\b/i.test(s)) return 'warnings';
+    if (/full startup|has successfully started|rcon|server started|logworld/i.test(s)) return 'startup';
+    if (/mod|workshop|primalload|caballus|map/i.test(s)) return 'mods';
+    return 'other';
+  }
+
+  function _classifyRaGameLogLine(s) {
+    if (/tribe log|tribe\b|demolished|destroyed your|claimed|unclaimed|promoted|demoted|invited|kicked from tribe/i.test(s)) return 'tribe';
+    if (/\btamed\b|criopod|cryopod|hatched|starved|was killed by|dino\b|baby\b|bred\b/i.test(s)) return 'tames';
+    if (/\bkilled\b|\bdied\b|\bdeath\b|\bslain\b|destroyed|auto-destroyed/i.test(s)) return 'deaths';
+    if (/admincmd|cheat |broadcast|giveitem|summon|destroywilddinos|joined|left this ark|connected|disconnected|spawned/i.test(s)) return 'joins';
+    if (/:\s|\(chat\)|\[chat\]/i.test(s)) return 'chat';
+    return 'other';
+  }
 
   function _renderServerLogHtml(liveLog) {
     const lines = (liveLog && Array.isArray(liveLog.lines)) ? liveLog.lines : [];
     const q = serverLogSearch.trim().toLowerCase();
-    const shown = q ? lines.filter(l => String(l).toLowerCase().includes(q)) : lines;
+    const shown = lines.filter(l => {
+      const s = String(l);
+      if (serverLogCat !== 'all' && _classifyRaConsoleLine(s) !== serverLogCat) return false;
+      if (q && !s.toLowerCase().includes(q)) return false;
+      return true;
+    });
     if (!shown.length) {
-      return `<div class="muted" style="padding:10px 0;">${lines.length ? 'No lines match search filter.' : 'No ShooterGame.log lines reported yet.'}</div>`;
+      return `<div class="muted" style="padding:10px 0;">${lines.length ? 'No lines match current category/search filter.' : 'No ShooterGame.log lines reported yet.'}</div>`;
     }
     const htmlLines = shown.map(l => {
       const s = String(l);
-      let clr = '#cbd5e1';
-      if (/fatal|assertion|exception|crash|\berror\b/i.test(s)) clr = '#fca5a5';
-      else if (/warning|\bwarn\b/i.test(s)) clr = '#fde68a';
-      else if (/full startup|server started|logworld|rcon/i.test(s)) clr = '#86efac';
+      const c = _classifyRaConsoleLine(s);
+      const clr = c === 'errors' ? '#fca5a5' : (c === 'warnings' ? '#fde68a' : (c === 'startup' ? '#86efac' : (c === 'mods' ? '#7dd3fc' : '#cbd5e1')));
       return `<div style="color:${clr};padding:1px 0;word-break:break-word;">${_esc(s)}</div>`;
     }).join('');
     return `<pre class="mono" style="background:#0c1018;border:1px solid var(--border);border-radius:8px;padding:10px;max-height:460px;overflow:auto;font-size:11px;line-height:1.45;margin:0;white-space:pre-wrap;">${htmlLines}</pre>`;
   }
+
+  function _renderGameLogHtml(gLog) {
+    const lines = (gLog && Array.isArray(gLog.lines)) ? gLog.lines : [];
+    const q = gameLogSearch.trim().toLowerCase();
+    const shown = lines.filter(l => {
+      const s = String(l);
+      if (gameLogCat !== 'all' && _classifyRaGameLogLine(s) !== gameLogCat) return false;
+      if (q && !s.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (!shown.length) {
+      const emptyMsg = lines.length
+        ? 'No events match current category/search filter.'
+        : (gLog && gLog.enabled === false
+          ? '-servergamelog is disabled on this profile. Enable it in local Manager -> Server Settings -> Launch Options and restart.'
+          : 'No ServerGame.*.log events recorded yet.');
+      return `<div class="muted" style="padding:10px 0;">${_esc(emptyMsg)}</div>`;
+    }
+    const htmlLines = shown.map(l => {
+      const s = String(l);
+      const c = _classifyRaGameLogLine(s);
+      const clr = c === 'deaths' ? '#fca5a5' : (c === 'tribe' ? '#d8b4fe' : (c === 'tames' ? '#86efac' : (c === 'chat' ? '#7dd3fc' : (c === 'joins' ? '#fde68a' : '#cbd5e1'))));
+      return `<div style="color:${clr};padding:1px 0;word-break:break-word;">${_esc(s)}</div>`;
+    }).join('');
+    return `<pre class="mono" style="background:#0c1018;border:1px solid var(--border);border-radius:8px;padding:10px;max-height:460px;overflow:auto;font-size:11px;line-height:1.45;margin:0;white-space:pre-wrap;">${htmlLines}</pre>`;
+  }
+
+  window.raSetServerLogCat = function raSetServerLogCat(cat) {
+    serverLogCat = cat || 'all';
+    renderRemoteAdmin(true);
+  };
 
   window.raSetServerLogSearch = function raSetServerLogSearch(val) {
     serverLogSearch = String(val || '');
     const wrap = document.getElementById('raSrvLogWrap');
     const p = _getActiveProf();
     if (wrap) wrap.innerHTML = _renderServerLogHtml(p ? p.liveServerLog : null);
+  };
+
+  window.raSetGameLogCat = function raSetGameLogCat(cat) {
+    gameLogCat = cat || 'all';
+    renderRemoteAdmin(true);
+  };
+
+  window.raSetGameLogSearch = function raSetGameLogSearch(val) {
+    gameLogSearch = String(val || '');
+    const wrap = document.getElementById('raGameLogWrap');
+    const p = _getActiveProf();
+    if (wrap) wrap.innerHTML = _renderGameLogHtml(p ? p.gameLog : null);
+  };
+
+  window.raCopyGameLog = function raCopyGameLog() {
+    const p = _getActiveProf();
+    const lines = (p && p.gameLog && Array.isArray(p.gameLog.lines)) ? p.gameLog.lines : [];
+    if (!lines.length) return _toast('No game log lines yet.', 'err');
+    navigator.clipboard.writeText(lines.join('\n')).then(() => _toast('Game & Tribe log copied!', 'ok')).catch(() => _toast('Copy failed.', 'err'));
+  };
+
+  window.raDownloadGameLog = function raDownloadGameLog() {
+    const p = _getActiveProf();
+    const lines = (p && p.gameLog && Array.isArray(p.gameLog.lines)) ? p.gameLog.lines : [];
+    if (!lines.length) return _toast('No game log lines yet.', 'err');
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(p && p.profileId) || 'server'}-ServerGame.log`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   };
 
   window.raCopyServerLog = function raCopyServerLog() {
@@ -1148,21 +1234,54 @@
       return;
     }
 
-    // Logs tab (sub-tabs: Manager Activity | Live Server Console)
+    // Logs tab (sub-tabs: Manager Activity | Server Console | Game & Tribe Log)
     const subSwitcher = `<div class="chip-list" style="margin-top:0;margin-bottom:12px;">
       <span class="chip ${activeLogSubTab === 'manager' ? 'active' : ''}" onclick="raSwitchLogSubTab('manager')">Manager Activity</span>
-      <span class="chip ${activeLogSubTab === 'server' ? 'active' : ''}" onclick="raSwitchLogSubTab('server')">Live Server Log</span>
+      <span class="chip ${activeLogSubTab === 'server' ? 'active' : ''}" onclick="raSwitchLogSubTab('server')">Server Console</span>
+      <span class="chip ${activeLogSubTab === 'gamelog' ? 'active' : ''}" onclick="raSwitchLogSubTab('gamelog')">Game &amp; Tribe Log</span>
     </div>`;
 
-    if (activeLogSubTab === 'server') {
-      const liveLog = p.liveServerLog || null;
-      const lineCnt = (liveLog && Array.isArray(liveLog.lines)) ? liveLog.lines.length : 0;
+    if (activeLogSubTab === 'gamelog') {
+      const gLog = p.gameLog || null;
+      const gLines = (gLog && Array.isArray(gLog.lines)) ? gLog.lines : [];
+      const gCounts = { all: gLines.length, tribe: 0, tames: 0, deaths: 0, chat: 0, joins: 0 };
+      gLines.forEach(l => { const c = _classifyRaGameLogLine(String(l)); if (gCounts[c] !== undefined) gCounts[c]++; });
+      const gLabels = { all: 'All', tribe: 'Tribe', tames: 'Tames', deaths: 'Deaths & Kills', chat: 'Chat', joins: 'Joins / Admin' };
       body.innerHTML = cmdBanner + `
         <div class="card">
           ${subSwitcher}
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
             <div>
-              <h3 style="margin:0;">Live Server Log (${_esc(p.displayName || p.profileId)})</h3>
+              <h3 style="margin:0;">Game &amp; Tribe Log (${_esc(p.displayName || p.profileId)})</h3>
+              <div class="muted mono" style="font-size:11px;margin-top:2px;">${gLog && gLog.file ? `${_esc(gLog.file)} &bull; ${gLines.length} lines &bull; updated ${_esc(gLog.updated)}` : (gLog && gLog.enabled === false ? '-servergamelog is OFF on host' : 'No ServerGame.*.log yet')}</div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm" onclick="raCopyGameLog()">Copy</button>
+              <button class="btn btn-sm" onclick="raDownloadGameLog()">Download .log</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            ${Object.keys(gLabels).map(k => `<button class="btn btn-sm ${gameLogCat === k ? 'btn-primary' : ''}" style="padding:4px 9px;font-size:11.5px;" onclick="raSetGameLogCat('${k}')">${gLabels[k]} <span class="muted" style="margin-left:3px;${gameLogCat === k ? 'color:#e0f2fe;' : ''}">${gCounts[k]}</span></button>`).join('')}
+          </div>
+          <input id="raGameLogSearch" class="input" type="search" placeholder="Filter game &amp; tribe log lines..." value="${_esc(gameLogSearch)}" oninput="raSetGameLogSearch(this.value)" style="width:100%;margin-bottom:10px;">
+          <div id="raGameLogWrap">${_renderGameLogHtml(gLog)}</div>
+        </div>`;
+      return;
+    }
+
+    if (activeLogSubTab === 'server') {
+      const liveLog = p.liveServerLog || null;
+      const sLines = (liveLog && Array.isArray(liveLog.lines)) ? liveLog.lines : [];
+      const lineCnt = sLines.length;
+      const sCounts = { all: lineCnt, errors: 0, warnings: 0, startup: 0, mods: 0 };
+      sLines.forEach(l => { const c = _classifyRaConsoleLine(String(l)); if (sCounts[c] !== undefined) sCounts[c]++; });
+      const sLabels = { all: 'All', errors: 'Errors', warnings: 'Warnings', startup: 'Startup / RCON', mods: 'Mods / Map' };
+      body.innerHTML = cmdBanner + `
+        <div class="card">
+          ${subSwitcher}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;">Server Console (${_esc(p.displayName || p.profileId)})</h3>
               <div class="muted mono" style="font-size:11px;margin-top:2px;">${liveLog ? `${_esc(liveLog.file)} &bull; ${lineCnt} lines &bull; updated ${_esc(liveLog.updated)}` : 'No ShooterGame.log found for this profile.'}</div>
             </div>
             <div class="btn-row">
@@ -1170,7 +1289,10 @@
               <button class="btn btn-sm" onclick="raDownloadServerLog()">Download .log</button>
             </div>
           </div>
-          <input id="raSrvLogSearch" class="input" type="search" placeholder="Filter server log lines..." value="${_esc(serverLogSearch)}" oninput="raSetServerLogSearch(this.value)" style="width:100%;margin-bottom:10px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            ${Object.keys(sLabels).map(k => `<button class="btn btn-sm ${serverLogCat === k ? 'btn-primary' : ''}" style="padding:4px 9px;font-size:11.5px;" onclick="raSetServerLogCat('${k}')">${sLabels[k]} <span class="muted" style="margin-left:3px;${serverLogCat === k ? 'color:#e0f2fe;' : ''}">${sCounts[k]}</span></button>`).join('')}
+          </div>
+          <input id="raSrvLogSearch" class="input" type="search" placeholder="Filter server console lines..." value="${_esc(serverLogSearch)}" oninput="raSetServerLogSearch(this.value)" style="width:100%;margin-bottom:10px;">
           <div id="raSrvLogWrap">${_renderServerLogHtml(liveLog)}</div>
         </div>`;
       return;

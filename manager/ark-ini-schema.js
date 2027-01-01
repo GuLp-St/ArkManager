@@ -45,8 +45,8 @@
       { key: '-CustomDynamicConfigUrl', label: 'Custom Dynamic Config URL', category: 'Core & Performance', type: 'text', defaultVal: '', defaultEnabled: false, desc: 'URL for dynamic INI overrides when -UseDynamicConfig is enabled.' },
 
       // Logging & Admin
-      { key: '-servergamelog', label: 'Enable Server Game Log', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: false, desc: 'Writes detailed game & chat events to server log files and RCON.' },
-      { key: '-servergamelogincludetribelogs', label: 'Include Tribe Logs in Game Log', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: false, desc: 'Includes all tribe log events inside the server game log.' },
+      { key: '-servergamelog', label: 'Enable Server Game Log', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: true, desc: 'Writes detailed game & chat events to server log files and RCON.' },
+      { key: '-servergamelogincludetribelogs', label: 'Include Tribe Logs in Game Log', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: true, desc: 'Includes all tribe log events inside the server game log.' },
       { key: '-ServerRCONOutputTribeLogs', label: 'Output Tribe Logs to RCON', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: false, desc: 'Sends tribe logs through RCON GetGameLog command.' },
       { key: '-EnableIdlePlayerKick', label: 'Enable Idle Player Kick', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: false, desc: 'Enables kicking AFK players after KickIdlePlayersPeriod seconds.' },
       { key: '-exclusivejoin', label: 'Exclusive Join (Whitelist Only)', category: 'Logging & Admin', type: 'flag', defaultVal: '', defaultEnabled: false, desc: 'Only Steam64 IDs in PlayersExclusiveJoinList.txt may join.' },

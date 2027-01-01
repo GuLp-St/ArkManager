@@ -1491,9 +1491,11 @@ function Read-LaunchOptions {
         flags           = [ordered]@{
             "-server"               = @{ enabled = $true; value = "" }
             "-log"                  = @{ enabled = $true; value = "" }
-            "-usecache"             = @{ enabled = $true; value = "" }
-            "-automanagedmods"      = @{ enabled = $true; value = "" }
-            "-useallavailablecores" = @{ enabled = $true; value = "" }
+            "-usecache"                      = @{ enabled = $true; value = "" }
+            "-automanagedmods"               = @{ enabled = $true; value = "" }
+            "-useallavailablecores"          = @{ enabled = $true; value = "" }
+            "-servergamelog"                 = @{ enabled = $true; value = "" }
+            "-servergamelogincludetribelogs" = @{ enabled = $true; value = "" }
         }
         urlParams       = [ordered]@{}
         customFlags     = @()
@@ -5131,31 +5133,75 @@ if (Test-Path -LiteralPath '$escSc') {
             continue
         }
 
-        # --- Logs ---
+        # --- Logs (Server Console vs Game & Tribe Log) ---
         if ($method -eq "GET" -and $path -eq "/api/logs") {
+            $logType = if ($req.QueryString["type"]) { ([string]$req.QueryString["type"]).Trim().ToLowerInvariant() } else { "console" }
+            $lo = Read-LaunchOptions
+            $gameLogEnabled = [bool]($lo.flags -and $lo.flags.Contains("-servergamelog") -and $lo.flags["-servergamelog"].enabled)
+            $tribeLogEnabled = [bool]($lo.flags -and $lo.flags.Contains("-servergamelogincludetribelogs") -and $lo.flags["-servergamelogincludetribelogs"].enabled)
+
             if (-not (Test-Path $LogsDir)) {
-                Send-Json -Response $res -Data @{ ok = $true; file = $null; lines = @(); note = "No log folder yet." }
+                Send-Json -Response $res -Data @{
+                    ok = $true; type = $logType; file = $null; lines = @()
+                    gameLogEnabled = $gameLogEnabled; tribeLogEnabled = $tribeLogEnabled
+                    note = "No log folder yet."
+                }
                 continue
             }
-            $latest = Get-ChildItem -Path $LogsDir -Filter "*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if (-not $latest) {
-                Send-Json -Response $res -Data @{ ok = $true; file = $null; lines = @(); note = "No .log files found yet." }
-                continue
+
+            if ($logType -eq "game") {
+                $latest = Get-ChildItem -Path $LogsDir -Filter "ServerGame*.log" -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notlike "ServerGameStasis*" } |
+                    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                if (-not $latest) {
+                    $gNote = if (-not $gameLogEnabled) {
+                        "Enable -servergamelog (and -servergamelogincludetribelogs) in Server Settings -> Launch Options and restart the server."
+                    } else {
+                        "No ServerGame.*.log file created yet. Restart the server or wait for the first game/tribe event."
+                    }
+                    Send-Json -Response $res -Data @{
+                        ok = $true; type = "game"; file = $null; lines = @()
+                        gameLogEnabled = $gameLogEnabled; tribeLogEnabled = $tribeLogEnabled
+                        note = $gNote
+                    }
+                    continue
+                }
+                $maxLines = 400
+            } else {
+                $latest = Get-ChildItem -Path $LogsDir -Filter "ShooterGame.log" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                if (-not $latest) {
+                    $latest = Get-ChildItem -Path $LogsDir -Filter "ShooterGame*.log" -File -ErrorAction SilentlyContinue |
+                        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                }
+                if (-not $latest) {
+                    Send-Json -Response $res -Data @{
+                        ok = $true; type = "console"; file = $null; lines = @()
+                        gameLogEnabled = $gameLogEnabled; tribeLogEnabled = $tribeLogEnabled
+                        note = "No ShooterGame.log found yet."
+                    }
+                    continue
+                }
+                $maxLines = 250
             }
+
             $tail = @()
             try {
-                $tail = @(Get-Content -Path $latest.FullName -Tail 200 -ErrorAction Stop)
+                $tail = @(Get-Content -Path $latest.FullName -Tail $maxLines -ErrorAction Stop)
             }
             catch {
                 $fs = New-Object System.IO.FileStream($latest.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
                 $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
                 $all = $sr.ReadToEnd() -split "\r?\n"
                 $sr.Close(); $fs.Close()
-                $start = [math]::Max(0, $all.Length - 200)
+                $start = [math]::Max(0, $all.Length - $maxLines)
                 $tail = @($all[$start..($all.Length - 1)])
             }
             Send-Json -Response $res -Data @{
-                ok = $true; file = $latest.Name; updated = $latest.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"); lines = $tail
+                ok = $true; type = $logType; file = $latest.Name
+                updated = $latest.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                lines = $tail
+                gameLogEnabled = $gameLogEnabled
+                tribeLogEnabled = $tribeLogEnabled
             }
             continue
         }

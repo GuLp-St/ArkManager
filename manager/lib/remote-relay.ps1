@@ -281,6 +281,57 @@ function Build-RemoteHostSnapshot {
                 } catch { }
             }
 
+            $gameLog = $null
+            $gameLogFlagOn = $false
+            $tribeLogFlagOn = $false
+            try {
+                if (Test-Path -LiteralPath $p.LaunchJson) {
+                    $loRawG = ([System.IO.File]::ReadAllText($p.LaunchJson, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+                    if (-not [string]::IsNullOrWhiteSpace($loRawG)) {
+                        $loObjG = $loRawG | ConvertFrom-Json
+                        if ($loObjG -and $loObjG.flags) {
+                            $fG = $loObjG.flags.PSObject.Properties["-servergamelog"]
+                            $fT = $loObjG.flags.PSObject.Properties["-servergamelogincludetribelogs"]
+                            if ($fG -and $fG.Value -and [bool]$fG.Value.enabled) { $gameLogFlagOn = $true }
+                            if ($fT -and $fT.Value -and [bool]$fT.Value.enabled) { $tribeLogFlagOn = $true }
+                        }
+                    }
+                }
+            } catch { }
+            if ((Test-Path -LiteralPath $p.LogsDir) -and (Get-Command -Name "Read-TailLinesShared" -ErrorAction SilentlyContinue)) {
+                try {
+                    $gLogFile = Get-ChildItem -LiteralPath $p.LogsDir -Filter "ServerGame*.log" -File -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Name -notlike "ServerGameStasis*" } |
+                        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                    if ($gLogFile) {
+                        $rawGLines = @(Read-TailLinesShared -FilePath $gLogFile.FullName -MaxLines 150)
+                        $keptGLines = [System.Collections.Generic.List[string]]::new()
+                        $runGChars = 0
+                        for ($gi = $rawGLines.Count - 1; $gi -ge 0; $gi--) {
+                            $gStr = [string]$rawGLines[$gi]
+                            if (($runGChars + $gStr.Length + 1) -gt 18000) { break }
+                            $keptGLines.Insert(0, $gStr)
+                            $runGChars += ($gStr.Length + 1)
+                        }
+                        $gameLog = @{
+                            file            = $gLogFile.Name
+                            updated         = $gLogFile.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                            enabled         = $gameLogFlagOn
+                            tribeLogEnabled = $tribeLogFlagOn
+                            lines           = @($keptGLines)
+                        }
+                    } else {
+                        $gameLog = @{
+                            file            = $null
+                            updated         = $null
+                            enabled         = $gameLogFlagOn
+                            tribeLogEnabled = $tribeLogFlagOn
+                            lines           = @()
+                        }
+                    }
+                } catch { }
+            }
+
             $lastCrashLog = $null
             if ($null -ne $meta.lastCrash -and -not [bool]$meta.lastCrash.dismissed -and (Get-Command -Name "Read-LastCrashLogText" -ErrorAction SilentlyContinue)) {
                 try {
@@ -365,6 +416,7 @@ function Build-RemoteHostSnapshot {
                 crashLoopPaused       = $(if (Get-Command -Name "Get-ProfileCrashLoopState" -ErrorAction SilentlyContinue) { Get-ProfileCrashLoopState -ProfileId $profId } else { $null })
                 lastCrashLog          = $lastCrashLog
                 liveServerLog         = $liveServerLog
+                gameLog               = $gameLog
             })
         }
     } finally {

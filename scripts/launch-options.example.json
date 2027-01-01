@@ -3,7 +3,9 @@
     "-server": { "enabled": true, "value": "" },
     "-log": { "enabled": true, "value": "" },
     "-usecache": { "enabled": true, "value": "" },
-    "-useallavailablecores": { "enabled": true, "value": "" }
+    "-useallavailablecores": { "enabled": true, "value": "" },
+    "-servergamelog": { "enabled": true, "value": "" },
+    "-servergamelogincludetribelogs": { "enabled": true, "value": "" }
   },
   "urlParams": {},
   "customFlags": [],
