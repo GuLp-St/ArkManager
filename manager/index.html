@@ -194,6 +194,64 @@
         </div>
       </div>
 
+      <!-- GLOBAL BOOT BENCHMARK & RANKING -->
+      <div class="card mb" id="dashBootBenchCard">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h3 style="margin:0;">Global Boot Benchmark</h3>
+            <span class="badge online" id="bbRankBadge" style="display:none; padding:2px 9px; font-size:11px;">#&mdash;</span>
+            <span class="badge warn" id="bbTierBadge" style="display:none; padding:2px 9px; font-size:11px;">&mdash;</span>
+          </div>
+          <div class="btn-row">
+            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--muted); cursor:pointer;" title="Anonymously share CPU/RAM/storage type, map, mod IDs, and boot time (no IPs, names, or passwords)">
+              <input type="checkbox" id="bbShareToggle" checked onchange="toggleBootBenchmarkShare(this.checked)" style="accent-color:var(--accent);"> Share Stats
+            </label>
+            <button type="button" class="btn btn-sm btn-primary" id="bbSubmitBtn" onclick="submitBootBenchmarkNow()" style="display:none;">Submit Boot</button>
+            <button type="button" class="btn btn-sm" onclick="loadBootBenchmark(true)">Refresh</button>
+          </div>
+        </div>
+        <div class="grid grid-3" style="margin-bottom:10px;">
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div class="stat-label">Your Boot Time</div>
+            <div style="font-size:17px; font-weight:700;" id="bbMyBoot">&mdash;</div>
+            <div class="stat-sub" id="bbMyBootSub">Boot server once to measure</div>
+          </div>
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div class="stat-label">Expected (Similar Specs)</div>
+            <div style="font-size:17px; font-weight:700;" id="bbExpected">&mdash;</div>
+            <div class="stat-sub" id="bbDeltaSub">Waiting for global data...</div>
+          </div>
+          <div style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:10px 12px;">
+            <div class="stat-label">Your Host Specs</div>
+            <div style="font-size:13.5px; font-weight:700;" id="bbSpecs">&mdash;</div>
+            <div class="stat-sub" id="bbSpecsSub">Detecting hardware...</div>
+          </div>
+        </div>
+        <div id="bbInsightsBox" style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:9px 12px; font-size:12px; line-height:1.55; color:#cbd5e1; margin-bottom:10px;">
+          Loading global boot comparisons...
+        </div>
+        <details id="bbLeaderDetails" style="background:#12151e; border:1px solid var(--border); border-radius:8px; padding:8px 12px;">
+          <summary style="cursor:pointer; font-size:12.5px; font-weight:600; color:var(--accent); user-select:none;">Global Ranking Leaderboard <span class="muted" id="bbPoolSummary" style="font-weight:400; font-size:11px; margin-left:6px;"></span></summary>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0 8px;">
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm btn-primary" id="bbScopeAll" onclick="setBootBenchScope('all')">All Maps</button>
+              <button type="button" class="btn btn-sm" id="bbScopeMap" onclick="setBootBenchScope('map')">This Map Only</button>
+            </div>
+            <span class="muted" style="font-size:11px;">Anonymous hashes only &bull; zero IPs, names, or passwords</span>
+          </div>
+          <div style="max-height:240px; overflow-y:auto; border:1px solid var(--border); border-radius:7px;">
+            <table style="font-size:12px;">
+              <thead class="sticky-thead"><tr><th style="width:52px;">Rank</th><th>Host</th><th>Map</th><th style="width:55px;">Mods</th><th>Specs</th><th style="width:82px;">Avg Boot</th></tr></thead>
+              <tbody id="bbLeaderBody"><tr><td colspan="6" class="muted">No rankings yet.</td></tr></tbody>
+            </table>
+          </div>
+          <div id="bbHeavyModsWrap" style="display:none; margin-top:10px;">
+            <div class="stat-label" style="margin-bottom:5px;">Heaviest Mods Globally (2+ hosts)</div>
+            <div class="chip-list" id="bbHeavyModsList" style="margin-top:0;"></div>
+          </div>
+        </details>
+      </div>
+
       <!-- UNIFIED VERCEL WEB PORTAL (LAYERED: PLAYER PORTAL + REMOTE PHONE MANAGER) -->
       <div class="card mb" id="dashVercelPortalCard" style="padding:14px 18px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -2255,7 +2313,7 @@ async function switchTab(tab) {
   }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
-  if (tab === 'dashboard') { loadSaveHistory(); loadChat(); }
+  if (tab === 'dashboard') { loadSaveHistory(); loadChat(); loadBootBenchmark(false); }
   if (tab === 'players') refreshActivePlayersSubTab();
   if (tab === 'updates') { loadAutomation(); loadRemoteControl(); checkUpdates(true); checkManagerUpdate(true); }
   if (tab === 'network') { loadNetwork(); loadPortalSync(); loadAutomation(); }
@@ -3249,7 +3307,7 @@ async function switchLocalProfile(profileId) {
   toast(data.message, 'ok');
   await refreshStatus();
   const tab = getActiveTabId();
-  if (tab === 'dashboard') { loadSaveHistory(); loadChat(); }
+  if (tab === 'dashboard') { loadSaveHistory(); loadChat(); loadBootBenchmark(true); }
   else if (tab === 'settings') loadUnifiedSettings();
   else if (tab === 'mods') loadMods();
   else if (tab === 'backups') loadBackups();
@@ -3696,8 +3754,9 @@ async function refreshStatus() {
     document.getElementById('dashSession').textContent = c.sessionName || 'ARK Server';
     document.getElementById('dashSubtitle').textContent = `Map: ${c.mapName} • ${c.modCount} Mod(s) • Max ${c.maxPlayers} Players • RCON ${c.rconEnabled ? 'On' : 'Off'}`;
     const srvState = s.state || (s.running ? 'online' : 'offline');
-    if (prevDashServerState === 'starting' && srvState === 'online' && typeof loadMods === 'function') {
-      loadMods();
+    if (prevDashServerState === 'starting' && srvState === 'online') {
+      if (typeof loadMods === 'function') loadMods();
+      setTimeout(() => { if (typeof loadBootBenchmark === 'function') loadBootBenchmark(true); }, 5000);
     }
     prevDashServerState = srvState;
     const setBadge = (id) => {
@@ -5858,10 +5917,210 @@ function copyLaunchPreview() {
 populateMapDropdown('cfgMapSelect', 'TheIsland');
 populateMapDropdown('welMapSelect', 'TheIsland');
 populateMapDropdown('npmMapSelect', 'Fjordur');
+// --- GLOBAL BOOT BENCHMARK & RANKING ---
+let bbLastData = null;
+let bbScope = 'all';
+let bbLastFetchAt = 0;
+
+function fmtBbSec(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`;
+}
+
+function setBootBenchScope(scope) {
+  bbScope = scope === 'map' ? 'map' : 'all';
+  const aBtn = document.getElementById('bbScopeAll');
+  const mBtn = document.getElementById('bbScopeMap');
+  if (aBtn) aBtn.className = bbScope === 'all' ? 'btn btn-sm btn-primary' : 'btn btn-sm';
+  if (mBtn) mBtn.className = bbScope === 'map' ? 'btn btn-sm btn-primary' : 'btn btn-sm';
+  renderBootBenchmarkCard(bbLastData);
+}
+
+function renderBootBenchmarkCard(data) {
+  if (!data) return;
+  const shareEl = document.getElementById('bbShareToggle');
+  if (shareEl && typeof data.shareEnabled === 'boolean') shareEl.checked = data.shareEnabled;
+
+  const sp = data.specs || {};
+  const lb = data.localBoot || {};
+  const bm = data.benchmark || null;
+
+  const myBootEl = document.getElementById('bbMyBoot');
+  const myBootSub = document.getElementById('bbMyBootSub');
+  const expEl = document.getElementById('bbExpected');
+  const deltaSub = document.getElementById('bbDeltaSub');
+  const specsEl = document.getElementById('bbSpecs');
+  const specsSub = document.getElementById('bbSpecsSub');
+  const rankBadge = document.getElementById('bbRankBadge');
+  const tierBadge = document.getElementById('bbTierBadge');
+  const subBtn = document.getElementById('bbSubmitBtn');
+  const insBox = document.getElementById('bbInsightsBox');
+  const poolSum = document.getElementById('bbPoolSummary');
+  const leaderBody = document.getElementById('bbLeaderBody');
+  const heavyWrap = document.getElementById('bbHeavyModsWrap');
+  const heavyList = document.getElementById('bbHeavyModsList');
+
+  const shortCpu = String(sp.cpuModel || '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/gi, '').replace(/\s+/g, ' ').trim() || (sp.cpuCores ? `${sp.cpuCores}C CPU` : 'Unknown CPU');
+  if (specsEl) specsEl.textContent = `${shortCpu.slice(0, 26)}`;
+  if (specsSub) {
+    const bits = [];
+    if (sp.cpuCores) bits.push(`${sp.cpuCores}C/${sp.cpuThreads || sp.cpuCores}T`);
+    if (sp.ramGb) bits.push(`${sp.ramGb} GB RAM`);
+    if (sp.storageType) bits.push(sp.storageType);
+    if (sp.useCache) bits.push('-usecache');
+    specsSub.textContent = bits.join(' • ') || '—';
+  }
+
+  const hasLocal = Number(lb.avgSec || 0) > 0;
+  if (myBootEl) myBootEl.textContent = hasLocal ? fmtBbSec(lb.avgSec) : 'No boot yet';
+  if (myBootSub) {
+    myBootSub.textContent = hasLocal
+      ? `${sp.mapName || '—'} • ${sp.modCount || 0} mod(s) • ${lb.samples || 1} local run(s)`
+      : `${sp.mapName || '—'} • ${sp.modCount || 0} mod(s) • start server to measure`;
+  }
+  if (subBtn) {
+    subBtn.style.display = (hasLocal && (!bm || !bm.mySubmitted)) ? 'inline-flex' : 'none';
+  }
+
+  if (!bm) {
+    if (rankBadge) rankBadge.style.display = 'none';
+    if (tierBadge) tierBadge.style.display = 'none';
+    if (expEl) expEl.textContent = 'Offline';
+    if (deltaSub) deltaSub.textContent = data.error ? `Portal unreachable` : 'Waiting for Vercel deployment';
+    if (insBox) insBox.innerHTML = `<span class="muted">Global comparison unavailable right now${data.error ? ': ' + escHtml(data.error) : ''}. Local boot time tracking still works!</span>`;
+    if (poolSum) poolSum.textContent = '';
+    if (leaderBody) leaderBody.innerHTML = '<tr><td colspan="6" class="muted">Offline — try Refresh later.</td></tr>';
+    if (heavyWrap) heavyWrap.style.display = 'none';
+    return;
+  }
+
+  if (bm.globalRank && bm.globalTotal) {
+    if (rankBadge) {
+      rankBadge.style.display = 'inline-flex';
+      rankBadge.className = 'badge ' + ((bm.percentile || 100) <= 40 ? 'online' : 'warn');
+      rankBadge.innerHTML = `<span class="dot"></span>Rank #${bm.globalRank} / ${bm.globalTotal} (Top ${bm.percentile || 100}%)`;
+    }
+  } else if (rankBadge) rankBadge.style.display = 'none';
+
+  if (bm.tier && bm.tier.label) {
+    if (tierBadge) {
+      tierBadge.style.display = 'inline-flex';
+      const cls = (bm.tier.id === 'lightning' || bm.tier.id === 'fast') ? 'online' : (bm.tier.id === 'solid' ? 'warn' : 'offline');
+      tierBadge.className = 'badge ' + cls;
+      tierBadge.textContent = bm.tier.label;
+    }
+  } else if (tierBadge) tierBadge.style.display = 'none';
+
+  if (expEl) expEl.textContent = bm.expectedSec ? fmtBbSec(bm.expectedSec) : (bm.globalAvgSec ? fmtBbSec(bm.globalAvgSec) : '—');
+  if (deltaSub) {
+    if (bm.deltaSec !== null && bm.deltaSec !== undefined) {
+      const absTxt = fmtBbSec(Math.abs(bm.deltaSec));
+      if (bm.deltaSec <= -5) {
+        deltaSub.innerHTML = `<span style="color:var(--green); font-weight:600;">${absTxt} faster</span> than ${bm.similarPeerCount > 0 ? 'similar specs' : 'global avg'}`;
+      } else if (bm.deltaSec >= 5) {
+        deltaSub.innerHTML = `<span style="color:#fcd34d; font-weight:600;">${absTxt} slower</span> than ${bm.similarPeerCount > 0 ? 'similar specs' : 'global avg'}`;
+      } else {
+        deltaSub.innerHTML = `<span style="color:var(--accent); font-weight:600;">On target</span> for similar specs`;
+      }
+    } else {
+      deltaSub.textContent = bm.globalTotal ? `${bm.globalTotal} setup(s) • ${bm.totalRuns || 0} run(s)` : 'Be the first benchmark!';
+    }
+  }
+
+  if (insBox) {
+    const insList = asArr(bm.insights);
+    if (!insList.length) {
+      insBox.innerHTML = '<span class="muted">No comparison notes yet.</span>';
+    } else {
+      insBox.innerHTML = insList.map(it => {
+        const icon = it.kind === 'good' ? '&#9889;' : (it.kind === 'slow' ? '&#9888;&#65039;' : (it.kind === 'mod' ? '&#129513;' : (it.kind === 'spec' ? '&#128187;' : (it.kind === 'flag' ? '&#128640;' : '&#8505;&#65039;'))));
+        const col = it.kind === 'good' ? '#86efac' : (it.kind === 'slow' ? '#fcd34d' : (it.kind === 'mod' ? '#bae6fd' : '#cbd5e1'));
+        return `<div style="color:${col};">${icon} ${escHtml(it.text)}</div>`;
+      }).join('');
+    }
+  }
+
+  if (poolSum) {
+    poolSum.textContent = `(${bm.globalTotal || 0} setup(s), ${bm.totalRuns || 0} run(s)${bm.sameMapRank ? ` • Map #${bm.sameMapRank}/${bm.sameMapTotal}` : ''})`;
+  }
+  const board = bbScope === 'map' ? asArr(bm.sameMapLeaderboard) : asArr(bm.leaderboard);
+  if (leaderBody) {
+    if (!board.length) {
+      leaderBody.innerHTML = '<tr><td colspan="6" class="muted">No entries for this filter yet.</td></tr>';
+    } else {
+      leaderBody.innerHTML = board.map(r => {
+        const bg = r.isYou ? 'background:rgba(56,189,248,0.12);' : '';
+        const medal = r.rank === 1 ? '&#129351; ' : (r.rank === 2 ? '&#129352; ' : (r.rank === 3 ? '&#129353; ' : ''));
+        const youTag = r.isYou ? ' <span class="nav-pill ok" style="font-size:9.5px; padding:1px 6px;">YOU</span>' : '';
+        const spTxt = [r.cpuShort, r.ramGb ? `${r.ramGb}G` : '', r.storageType !== 'Unknown' ? r.storageType : ''].filter(Boolean).join(' • ');
+        return `<tr style="${bg}">
+          <td class="mono" style="font-weight:700;">${medal}#${r.rank}</td>
+          <td>${escHtml(r.tag)}${youTag}</td>
+          <td class="muted">${escHtml(r.mapName || '—')}</td>
+          <td class="mono">${r.modCount || 0}</td>
+          <td class="muted" style="font-size:11px;">${escHtml(spTxt || '—')}</td>
+          <td class="mono" style="font-weight:700;">${fmtBbSec(r.avgBootSec)}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+
+  const hms = asArr(bm.heavyMods);
+  if (heavyWrap && heavyList) {
+    if (hms.length) {
+      heavyWrap.style.display = 'block';
+      heavyList.innerHTML = hms.map(m => {
+        const sign = m.deltaSec >= 0 ? `+${fmtBbSec(m.deltaSec)}` : `-${fmtBbSec(Math.abs(m.deltaSec))}`;
+        return `<span class="chip" title="${m.hostCount} host(s) • avg boot ${fmtBbSec(m.avgBootSec)}">${escHtml(m.modName)} <strong style="color:${m.deltaSec > 10 ? '#fcd34d' : 'var(--muted)'};">${sign}</strong></span>`;
+      }).join('');
+    } else {
+      heavyWrap.style.display = 'none';
+    }
+  }
+}
+
+async function loadBootBenchmark(force = false) {
+  if (!force && (Date.now() - bbLastFetchAt) < 45000 && bbLastData) return;
+  bbLastFetchAt = Date.now();
+  try {
+    const { data } = await api('/api/boot-benchmark');
+    if (data && data.ok) {
+      bbLastData = data;
+      renderBootBenchmarkCard(data);
+    }
+  } catch (e) { }
+}
+
+async function submitBootBenchmarkNow() {
+  const btn = document.getElementById('bbSubmitBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const { data } = await api('/api/boot-benchmark/submit', 'POST', {});
+    if (data && data.ok) {
+      bbLastData = data;
+      renderBootBenchmarkCard(data);
+      const sr = data.submitResult || {};
+      if (sr.ok) toast(sr.deduplicated ? 'Already synced to global ranking!' : 'Boot time submitted to Global Ranking!', 'ok');
+      else toast(sr.error || 'Could not submit boot time.', 'warn');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function toggleBootBenchmarkShare(enabled) {
+  const { data } = await api('/api/boot-benchmark/toggle', 'POST', { enabled: !!enabled });
+  if (data && data.ok) {
+    toast(enabled ? 'Anonymous boot benchmark sharing ON.' : 'Boot benchmark sharing OFF.', 'ok');
+  }
+}
+
 if (typeof initUnsavedAndShortcuts === 'function') initUnsavedAndShortcuts();
 refreshStatus().then(() => {
   if (onboardingState && onboardingState.hasProfiles) {
-    loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation();
+    loadPortalSync(); loadRemoteControl(); loadSaveHistory(); loadChat(); loadAutomation(); loadBootBenchmark(true);
   }
 });
 setInterval(refreshStatus, 5000);

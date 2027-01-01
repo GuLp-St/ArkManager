@@ -179,6 +179,9 @@ function Record-ProfileBootDuration {
             $avgStr = Format-BootDurationShort -Seconds $avgSec
             Write-MgrLog -Category "server" -Level "ok" -ProfileId $ProfileId -Action "Server Ready" -Detail "Server became joinable in $durStr (local avg: $avgStr across $($samples.Count) boot(s), excluding updates)."
         }
+        try {
+            [void](Submit-GlobalBootBenchmark -RootDir $RootDir -ProfileId $ProfileId -BootSec $sec -Async)
+        } catch { }
         return $newStats
     } catch {
         return $null
@@ -594,5 +597,382 @@ function Set-BootAutoStartTask {
         } else {
             "Windows Boot Auto-Start disabled."
         }
+    }
+}
+
+# --- Global Boot-Time Benchmark, Hardware Specs & Anonymous Ranking ---
+$script:CachedHostHardwareSpecs = $null
+
+function Get-BootSha256Hex {
+    param([string]$Text)
+    if (Get-Command -Name "Get-Sha256Hex" -ErrorAction SilentlyContinue) {
+        return (Get-Sha256Hex -Text $Text)
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Text)
+        return (($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") }) -join "")
+    } finally { $sha.Dispose() }
+}
+
+function Get-HostHardwareSpecs {
+    param([string]$RootDir = "")
+    if ($null -ne $script:CachedHostHardwareSpecs) {
+        return $script:CachedHostHardwareSpecs
+    }
+    $cpuModel = ""
+    $cpuCores = 0
+    $cpuThreads = 0
+    $cpuGhz = 0.0
+    $ramGb = 0
+    $storageType = "Unknown"
+
+    try {
+        $cpu = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cpu) {
+            $cpuModel = ([string]$cpu.Name -replace '\s+', ' ').Trim()
+            if ($cpuModel.Length -gt 80) { $cpuModel = $cpuModel.Substring(0, 80).Trim() }
+            if ($cpu.NumberOfCores) { $cpuCores = [int]$cpu.NumberOfCores }
+            if ($cpu.NumberOfLogicalProcessors) { $cpuThreads = [int]$cpu.NumberOfLogicalProcessors }
+            if ($cpu.MaxClockSpeed) { $cpuGhz = [math]::Round(([double]$cpu.MaxClockSpeed / 1000.0), 2) }
+        }
+    } catch { }
+
+    try {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cs -and $cs.TotalPhysicalMemory) {
+            $ramGb = [int][math]::Round(([double]$cs.TotalPhysicalMemory / 1GB))
+        }
+    } catch { }
+
+    try {
+        $probePath = if (-not [string]::IsNullOrWhiteSpace($RootDir)) { $RootDir } else { $env:SystemDrive }
+        $driveLetter = ""
+        if ($probePath -match '^([A-Za-z]):') { $driveLetter = $Matches[1].ToUpperInvariant() }
+        if ($driveLetter) {
+            $part = Get-Partition -DriveLetter $driveLetter -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($part) {
+                $disk = Get-Disk -Number $part.DiskNumber -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($disk) {
+                    $bus = [string]$disk.BusType
+                    if ($bus -ieq "NVMe") {
+                        $storageType = "NVMe"
+                    } else {
+                        $pd = Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { [string]$_.DeviceId -eq [string]$disk.Number } | Select-Object -First 1
+                        if ($pd) {
+                            $mt = [string]$pd.MediaType
+                            if ([string]$pd.BusType -ieq "NVMe") { $storageType = "NVMe" }
+                            elseif ($mt -ieq "SSD") { $storageType = "SSD" }
+                            elseif ($mt -ieq "HDD") { $storageType = "HDD" }
+                        } elseif ($bus -ieq "SATA" -or $bus -ieq "RAID" -or $bus -ieq "SAS") {
+                            $storageType = "SSD"
+                        }
+                    }
+                }
+            }
+        }
+    } catch { }
+
+    $machine = if ($env:COMPUTERNAME) { [string]$env:COMPUTERNAME } else { "local" }
+    $hostHash = Get-BootSha256Hex -Text "$machine|$cpuModel|$ramGb|arkmgr-boot-v1"
+
+    $script:CachedHostHardwareSpecs = @{
+        cpuModel    = $cpuModel
+        cpuCores    = $cpuCores
+        cpuThreads  = $cpuThreads
+        cpuGhz      = $cpuGhz
+        ramGb       = $ramGb
+        storageType = $storageType
+        hostHash    = $hostHash
+    }
+    return $script:CachedHostHardwareSpecs
+}
+
+function Get-BootBenchmarkPortalUrl {
+    $defaultUrl = "https://arkmanager-vercel-portal.vercel.app"
+    try {
+        if (Get-Command -Name "Read-PortalSyncSettings" -ErrorAction SilentlyContinue) {
+            $ps = Read-PortalSyncSettings
+            if ($ps -and $ps.portalUrl) {
+                $u = ([string]$ps.portalUrl).Trim().TrimEnd('/')
+                if ($u -match '^https?://') { return $u }
+            }
+        }
+    } catch { }
+    return $defaultUrl
+}
+
+function Get-BootBenchmarkShareEnabled {
+    param([string]$RootDir)
+    try {
+        if (Get-Command -Name "Read-ManagerState" -ErrorAction SilentlyContinue) {
+            $st = Read-ManagerState -RootDir $RootDir
+            if ($null -ne $st -and $st.ContainsKey("bootBenchmarkShare") -and $null -ne $st["bootBenchmarkShare"]) {
+                return [bool]$st["bootBenchmarkShare"]
+            }
+        }
+    } catch { }
+    return $true
+}
+
+function Set-BootBenchmarkShareEnabled {
+    param([string]$RootDir, [bool]$Enabled)
+    $st = if (Get-Command -Name "Read-ManagerState" -ErrorAction SilentlyContinue) { Read-ManagerState -RootDir $RootDir } else { @{} }
+    if ($null -eq $st) { $st = @{} }
+    $st["bootBenchmarkShare"] = $Enabled
+    if (Get-Command -Name "Write-ManagerState" -ErrorAction SilentlyContinue) {
+        [void](Write-ManagerState -RootDir $RootDir -State $st)
+    }
+    return $Enabled
+}
+
+function Get-ProfileBootBenchmarkContext {
+    param([string]$RootDir, [string]$ProfileId)
+    $hw = Get-HostHardwareSpecs -RootDir $RootDir
+    $fp = Get-ProfileBootFingerprint -RootDir $RootDir -ProfileId $ProfileId
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+    $mapModId = if ($cfg["MAP_MOD_ID"]) { ([string]$cfg["MAP_MOD_ID"] -replace '[^\d]', '') } else { "" }
+    $modArr = if ($fp.modSignature) { @($fp.modSignature -split ',' | Where-Object { $_ }) } else { @() }
+
+    $useCache = $false
+    $useAllCores = $false
+    if (Test-Path -LiteralPath $p.LaunchJson) {
+        try {
+            $lRaw = ([System.IO.File]::ReadAllText($p.LaunchJson, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+            $lObj = $lRaw | ConvertFrom-Json
+            if ($lObj -and $lObj.flags) {
+                $ucProp = $lObj.flags.PSObject.Properties["-usecache"]
+                if ($ucProp -and $ucProp.Value -and $ucProp.Value.enabled) { $useCache = $true }
+                $uaProp = $lObj.flags.PSObject.Properties["-useallavailablecores"]
+                if ($uaProp -and $uaProp.Value -and $uaProp.Value.enabled) { $useAllCores = $true }
+            }
+        } catch { }
+    }
+
+    $localStats = Read-LocalBootStats -RootDir $RootDir -ProfileId $ProfileId
+    $profileHash = Get-BootSha256Hex -Text "$($hw.hostHash)|$ProfileId|$($fp.mapName)|$($fp.modSignature)"
+    return @{
+        hw          = $hw
+        fp          = $fp
+        mapModId    = $mapModId
+        modIds      = $modArr
+        useCache    = $useCache
+        useAllCores = $useAllCores
+        localStats  = $localStats
+        profileHash = $profileHash
+    }
+}
+
+function Resolve-LocalBootModTitleMap {
+    param([string]$RootDir)
+    $map = @{}
+    try {
+        if ($script:SteamModTitleCache) {
+            foreach ($k in $script:SteamModTitleCache.Keys) {
+                $v = ([string]$script:SteamModTitleCache[$k]).Trim()
+                if ($v -and $v -ne ("Workshop Mod " + $k)) { $map[[string]$k] = $v }
+            }
+        }
+    } catch { }
+    try {
+        $cachePath = Join-Path $RootDir "mods-store\mod-titles.json"
+        if (Test-Path -LiteralPath $cachePath) {
+            $raw = ([System.IO.File]::ReadAllText($cachePath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+            $obj = $raw | ConvertFrom-Json
+            if ($obj) {
+                foreach ($pr in $obj.PSObject.Properties) {
+                    $v = ([string]$pr.Value).Trim()
+                    if ($v -and $v -ne ("Workshop Mod " + $pr.Name)) { $map[[string]$pr.Name] = $v }
+                }
+            }
+        }
+    } catch { }
+    try {
+        if (Get-Command -Name "Get-PopularModCatalog" -ErrorAction SilentlyContinue) {
+            foreach ($pm in @(Get-PopularModCatalog)) {
+                if ($pm.id -and $pm.name -and -not $map.ContainsKey([string]$pm.id)) {
+                    $map[[string]$pm.id] = [string]$pm.name
+                }
+            }
+        }
+    } catch { }
+    return $map
+}
+
+function Submit-GlobalBootBenchmark {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId,
+        [int]$BootSec = 0,
+        [switch]$Force,
+        [switch]$Async
+    )
+    if (-not $Force -and -not (Get-BootBenchmarkShareEnabled -RootDir $RootDir)) {
+        return @{ ok = $false; skipped = $true; reason = "Sharing disabled" }
+    }
+    $ctx = Get-ProfileBootBenchmarkContext -RootDir $RootDir -ProfileId $ProfileId
+    $secToSend = if ($BootSec -ge 8 -and $BootSec -le 1800) {
+        $BootSec
+    } elseif ($ctx.localStats -and [int]$ctx.localStats.lastSec -ge 8) {
+        [int]$ctx.localStats.lastSec
+    } else {
+        0
+    }
+    if ($secToSend -lt 8 -or [string]::IsNullOrWhiteSpace($ctx.fp.mapName)) {
+        return @{ ok = $false; error = "No recorded boot time for current map/mod setup yet." }
+    }
+
+    $portalUrl = Get-BootBenchmarkPortalUrl
+    $endpoint = "$portalUrl/api/boot-benchmarks"
+    $payload = @{
+        hostHash    = $ctx.hw.hostHash
+        profileHash = $ctx.profileHash
+        bootSec     = $secToSend
+        mapName     = $ctx.fp.mapName
+        mapModId    = $ctx.mapModId
+        modIds      = @($ctx.modIds)
+        cpuModel    = $ctx.hw.cpuModel
+        cpuCores    = [int]$ctx.hw.cpuCores
+        cpuThreads  = [int]$ctx.hw.cpuThreads
+        cpuGhz      = [double]$ctx.hw.cpuGhz
+        ramGb       = [int]$ctx.hw.ramGb
+        storageType = $ctx.hw.storageType
+        useCache    = [bool]$ctx.useCache
+        useAllCores = [bool]$ctx.useAllCores
+    }
+    $jsonBody = $payload | ConvertTo-Json -Depth 4 -Compress
+
+    if ($Async) {
+        try {
+            $ps = [PowerShell]::Create()
+            [void]$ps.AddScript({
+                param($url, $body)
+                try {
+                    Invoke-RestMethod -Uri $url -Method Post -ContentType "application/json" -Body $body -TimeoutSec 6 | Out-Null
+                } catch { }
+            }).AddArgument($endpoint).AddArgument($jsonBody)
+            [void]$ps.BeginInvoke()
+            return @{ ok = $true; async = $true }
+        } catch {
+            return @{ ok = $false; error = $_.Exception.Message }
+        }
+    }
+
+    try {
+        $resp = Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body $jsonBody -TimeoutSec 8
+        return @{ ok = [bool]$resp.ok; id = $resp.id; deduplicated = [bool]$resp.deduplicated; error = $resp.error }
+    } catch {
+        return @{ ok = $false; error = $_.Exception.Message }
+    }
+}
+
+function Get-GlobalBootBenchmarkReport {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId
+    )
+    $shareEnabled = Get-BootBenchmarkShareEnabled -RootDir $RootDir
+    $portalUrl = Get-BootBenchmarkPortalUrl
+    $ctx = Get-ProfileBootBenchmarkContext -RootDir $RootDir -ProfileId $ProfileId
+    $localBootSec = if ($ctx.localStats -and [int]$ctx.localStats.avgSec -gt 0) { [int]$ctx.localStats.avgSec } else { 0 }
+    $localLastSec = if ($ctx.localStats -and [int]$ctx.localStats.lastSec -gt 0) { [int]$ctx.localStats.lastSec } else { 0 }
+    $localSamples = if ($ctx.localStats -and $ctx.localStats.samples) { @($ctx.localStats.samples).Count } else { 0 }
+
+    $qs = @(
+        "hostHash=$([Uri]::EscapeDataString($ctx.hw.hostHash))",
+        "profileHash=$([Uri]::EscapeDataString($ctx.profileHash))",
+        "bootSec=$localBootSec",
+        "mapName=$([Uri]::EscapeDataString($ctx.fp.mapName))",
+        "modIds=$([Uri]::EscapeDataString(($ctx.modIds -join ',')))",
+        "cpuModel=$([Uri]::EscapeDataString($ctx.hw.cpuModel))",
+        "cpuCores=$([int]$ctx.hw.cpuCores)",
+        "cpuThreads=$([int]$ctx.hw.cpuThreads)",
+        "cpuGhz=$([double]$ctx.hw.cpuGhz)",
+        "ramGb=$([int]$ctx.hw.ramGb)",
+        "storageType=$([Uri]::EscapeDataString($ctx.hw.storageType))",
+        "useCache=$(if($ctx.useCache){'1'}else{'0'})"
+    ) -join "&"
+
+    $titleMap = Resolve-LocalBootModTitleMap -RootDir $RootDir
+    $remote = $null
+    $remoteErr = ""
+    try {
+        $resp = Invoke-RestMethod -Uri "$portalUrl/api/boot-benchmarks?$qs" -Method Get -TimeoutSec 7
+        if ($resp -and $resp.ok) { $remote = $resp }
+    } catch {
+        $remoteErr = $_.Exception.Message
+    }
+
+    $insights = [System.Collections.Generic.List[object]]::new()
+    $heavyMods = [System.Collections.Generic.List[object]]::new()
+    if ($remote) {
+        foreach ($ins in @($remote.insights)) {
+            $txt = [string]$ins.text
+            $mid = if ($ins.PSObject.Properties["modId"] -and $ins.modId) { [string]$ins.modId } else { "" }
+            $mName = if ($mid -and $titleMap.ContainsKey($mid)) { $titleMap[$mid] } else { "" }
+            if ($mid -and $mName) {
+                $txt = $txt.Replace("Mod $mid", "$mName ($mid)")
+            }
+            $insights.Add(@{ kind = [string]$ins.kind; modId = $mid; modName = $mName; extraSec = $ins.extraSec; text = $txt })
+        }
+        foreach ($hm in @($remote.heavyMods)) {
+            $mid = [string]$hm.modId
+            $mName = if ($titleMap.ContainsKey($mid)) { $titleMap[$mid] } else { "Mod $mid" }
+            $heavyMods.Add(@{
+                modId      = $mid
+                modName    = $mName
+                avgBootSec = [int]$hm.avgBootSec
+                deltaSec   = [int]$hm.deltaSec
+                hostCount  = [int]$hm.hostCount
+            })
+        }
+    }
+
+    return @{
+        ok           = $true
+        online       = ($null -ne $remote)
+        error        = $remoteErr
+        shareEnabled = $shareEnabled
+        portalUrl    = $portalUrl
+        specs        = @{
+            cpuModel    = $ctx.hw.cpuModel
+            cpuCores    = [int]$ctx.hw.cpuCores
+            cpuThreads  = [int]$ctx.hw.cpuThreads
+            cpuGhz      = [double]$ctx.hw.cpuGhz
+            ramGb       = [int]$ctx.hw.ramGb
+            storageType = $ctx.hw.storageType
+            useCache    = [bool]$ctx.useCache
+            useAllCores = [bool]$ctx.useAllCores
+            mapName     = $ctx.fp.mapName
+            modCount    = [int]$ctx.modIds.Count
+        }
+        localBoot    = @{
+            avgSec  = $localBootSec
+            lastSec = $localLastSec
+            samples = $localSamples
+        }
+        benchmark    = if ($remote) {
+            @{
+                globalRank         = $remote.globalRank
+                globalTotal        = [int]$remote.globalTotal
+                totalRuns          = [int]$remote.totalRuns
+                globalAvgSec       = $remote.globalAvgSec
+                percentile         = $remote.percentile
+                sameMapRank        = $remote.sameMapRank
+                sameMapTotal       = [int]$remote.sameMapTotal
+                sameMapAvgSec      = $remote.sameMapAvgSec
+                expectedSec        = $remote.expectedSec
+                deltaSec           = $remote.deltaSec
+                similarPeerCount   = [int]$remote.similarPeerCount
+                myBootSec          = $remote.myBootSec
+                mySubmitted        = [bool]$remote.mySubmitted
+                tier               = $remote.tier
+                insights           = @($insights)
+                heavyMods          = @($heavyMods)
+                leaderboard        = @($remote.leaderboard)
+                sameMapLeaderboard = @($remote.sameMapLeaderboard)
+            }
+        } else { $null }
     }
 }

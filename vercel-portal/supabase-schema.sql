@@ -66,3 +66,36 @@ create index if not exists rate_limits_reset_at_idx
 
 alter table public.rate_limits enable row level security;
 revoke all on table public.rate_limits from anon, authenticated;
+
+-- Anonymous global boot-time benchmarks (hardware specs + mod IDs + map, zero PII)
+create table if not exists public.boot_benchmarks (
+  id bigint generated always as identity primary key,
+  host_hash text not null check (host_hash ~ '^[a-f0-9]{64}$'),
+  profile_hash text not null check (profile_hash ~ '^[a-f0-9]{64}$'),
+  boot_sec integer not null check (boot_sec between 8 and 1800),
+  map_name text not null,
+  map_mod_id text not null default '',
+  mod_ids text[] not null default '{}',
+  mod_count integer not null default 0 check (mod_count between 0 and 200),
+  cpu_model text not null default '',
+  cpu_cores smallint not null default 0 check (cpu_cores between 0 and 256),
+  cpu_threads smallint not null default 0 check (cpu_threads between 0 and 512),
+  cpu_ghz numeric(4,2) not null default 0,
+  ram_gb smallint not null default 0 check (ram_gb between 0 and 4096),
+  storage_type text not null default 'Unknown' check (storage_type in ('NVMe','SSD','HDD','Unknown')),
+  use_cache boolean not null default false,
+  use_all_cores boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists boot_benchmarks_created_at_idx
+  on public.boot_benchmarks (created_at desc);
+
+create index if not exists boot_benchmarks_map_boot_idx
+  on public.boot_benchmarks (map_name, boot_sec asc);
+
+create index if not exists boot_benchmarks_host_profile_idx
+  on public.boot_benchmarks (host_hash, profile_hash, created_at desc);
+
+alter table public.boot_benchmarks enable row level security;
+revoke all on table public.boot_benchmarks from anon, authenticated;
