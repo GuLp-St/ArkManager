@@ -458,7 +458,7 @@ function Get-NetworkDiagnostics {
         else {
             $sm = Test-SteamMasterReachable -PublicIp $extCheckIp -QueryPort $qPort -GamePort $gPort -ForceFresh:$ForceFresh
             if ($sm.reachable) {
-                $okDetail = if ($sm.via -eq "a2s") { "OPEN & VERIFIED (Direct UDP query OK at $($sm.matchedAddr))" } else { "OPEN & VERIFIED (Visible on Steam at $($sm.matchedAddr))" }
+                $okDetail = if ($sm.via -eq "a2s") { "OPEN & VERIFIED (Query UDP $qPort OK at $($sm.matchedAddr) - also ensure Game UDP $gPort-$gPort2 is forwarded)" } else { "OPEN & VERIFIED (Visible on Steam at $($sm.matchedAddr) - also ensure Game UDP $gPort-$gPort2 is forwarded)" }
                 $checks.Add(@{
                         label  = "External Port Forward Test (Steam Master)"
                         status = "ok"

@@ -361,6 +361,25 @@ if ($allModsList.Count -gt 0) {
         exit 1
     }
 
+    # c) Ensure generous client join/load timeouts in Engine.ini for modded servers (never overwrites custom values)
+    if (Test-Path -LiteralPath $p.EnginePath) {
+        try {
+            $curEng = [System.IO.File]::ReadAllText($p.EnginePath, [System.Text.Encoding]::UTF8) -replace "^\uFEFF", ""
+            $addedTimeouts = @()
+            if ($curEng -notmatch '(?mi)^\s*InitialConnectTimeout\s*=') {
+                Set-SimpleIniKey -Path $p.EnginePath -Section "/script/onlinesubsystemutils.ipnetdriver" -Key "InitialConnectTimeout" -Value "300.0"
+                $addedTimeouts += "InitialConnectTimeout=300.0"
+            }
+            if ($curEng -notmatch '(?mi)^\s*ConnectionTimeout\s*=') {
+                Set-SimpleIniKey -Path $p.EnginePath -Section "/script/onlinesubsystemutils.ipnetdriver" -Key "ConnectionTimeout" -Value "180.0"
+                $addedTimeouts += "ConnectionTimeout=180.0"
+            }
+            if ($addedTimeouts.Count -gt 0) {
+                Write-Host ("[INFO] Applied modded join timeout defaults to Engine.ini: " + ($addedTimeouts -join ", ")) -ForegroundColor Cyan
+            }
+        } catch { }
+    }
+
     # All mods passed final verification - strip -automanagedmods so ARK skips its slow 260-char extractor
     if ($seenFlags.ContainsKey("-automanagedmods")) {
         $filteredFlags2 = [System.Collections.Generic.List[string]]::new()

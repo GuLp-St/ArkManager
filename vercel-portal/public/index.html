@@ -424,10 +424,24 @@
               <div id="ovSteamEpicOnlyWarn" style="display:none;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);color:#fde68a;border-radius:8px;padding:9px 11px;font-size:12px;margin-bottom:10px;">
                 This server is configured with <strong><code>-epiconly</code></strong>. Switch to the <strong>Epic Games</strong> tab to join.
               </div>
-              <div class="btn-row" id="ovQuickJoinRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+              <div class="btn-row" id="ovQuickJoinRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <a class="btn" id="ovSteamSubModsBtn" href="#" style="display:none;text-decoration:none;flex:1;min-width:165px;justify-content:center;border-color:rgba(56,189,248,0.45);color:#bae6fd;">1. Subscribe Mods</a>
                 <a class="btn btn-green" id="ovSteamJoinBtn" href="#" onclick="onSteamJoinClick(event)" style="text-decoration:none;flex:1;min-width:170px;justify-content:center;">Join Server via Steam</a>
                 <button type="button" class="btn btn-primary" id="ovSteamFavBtn" onclick="addToSteamFavorites()" style="flex:1;min-width:170px;justify-content:center;">Add to Steam Favorites</button>
               </div>
+              <details id="ovJoinTroubleshoot" style="background:#0e131d;border:1px solid var(--border);border-radius:8px;padding:8px 11px;margin-bottom:12px;font-size:11.5px;line-height:1.5;">
+                <summary style="cursor:pointer;color:#fcd34d;font-weight:600;user-select:none;">Timed out / "Host Pending Connection Timeout"? Quick Fixes</summary>
+                <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;color:var(--muted);">
+                  <div><strong>1. Mods still downloading?</strong> Wait until Steam finishes downloading every mod in the <strong>Mods &amp; Workshop</strong> tab before joining.</div>
+                  <div><strong>2. Try direct in-game console (bypasses Steam query):</strong> Click Copy below, open ARK (or Single Player), press <strong>Tab</strong>, paste (<code>Ctrl+V</code>), and press <strong>Enter</strong>.</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                    <button type="button" class="btn btn-sm btn-primary" onclick="copyText('ovConsoleCmd')">Copy Console Command</button>
+                    <a class="btn btn-sm" id="ovSteamAltJoinBtn" href="#" onclick="onSteamJoinClick(event)" style="text-decoration:none;">Try Alternate Steam URI</a>
+                  </div>
+                  <div><strong>3. Same Wi-Fi / Host PC?</strong> If you share the host's router and Public IP times out, connect using the host's <strong>LAN IP</strong> (<code>192.168.x.x</code>) or <code>127.0.0.1</code> (host PC) instead.</div>
+                  <div><strong>4. Router Ports:</strong> Ask the host to verify both <strong>Game UDP 7777&ndash;7778</strong> and <strong>Query UDP 27015</strong> are forwarded (Steam Master test checks 27015 only).</div>
+                </div>
+              </details>
               <div class="stat-label" id="ovJoinHostLabel">Steam Favorites (Server Address)</div>
               <div class="copy-box"><span id="ovJoinHost">—</span><button class="btn btn-sm" onclick="copyText('ovJoinHost')">Copy</button></div>
               <div class="stat-label" style="margin-top:10px;">In-Game Console (press Tab in ARK)</div>
@@ -981,24 +995,52 @@ function updateJoinLinks() {
   // Build console command (shared for Steam fallback & Epic direct join)
   const consoleCmd = ipOnly ? (usePwInJoin ? `open ${ipOnly}:${gamePort}?password=${savedPw}` : `open ${ipOnly}:${gamePort}`) : '—';
 
-  // 1-Click Steam Join & Add to Favorites controls
+  // 1-Click Steam Join (native steam://connect handler), Pre-Join Mods step & Add to Favorites
+  const subModsBtn = document.getElementById('ovSteamSubModsBtn');
   const steamBtn = document.getElementById('ovSteamJoinBtn');
+  const altSteamBtn = document.getElementById('ovSteamAltJoinBtn');
   const favBtn = document.getElementById('ovSteamFavBtn');
   const gs = s.gameState || (s.gameOnline ? 'online' : 'offline');
+  const colId = String(s.modCollectionId || '').replace(/[^\d]/g, '');
+  if (subModsBtn) {
+    if (colId) {
+      subModsBtn.style.display = 'inline-flex';
+      subModsBtn.setAttribute('href', `steam://url/CommunityFilePage/${colId}`);
+    } else {
+      subModsBtn.style.display = 'none';
+      subModsBtn.setAttribute('href', '#');
+    }
+  }
+  const joinLabelBase = colId ? '2. Join via Steam' : 'Join Server via Steam';
   if (steamBtn) {
     if (validHostPort) {
       const steamUrl = usePwInJoin
+        ? `steam://connect/${validHostPort}/${encodeURIComponent(savedPw)}`
+        : `steam://connect/${validHostPort}`;
+      const altUrl = usePwInJoin
         ? `steam://run/346110//+connect%20${validHostPort}%20+password%20${encodeURIComponent(savedPw)}`
         : `steam://run/346110//+connect%20${validHostPort}`;
       steamBtn.setAttribute('href', steamUrl);
+      if (altSteamBtn) {
+        altSteamBtn.setAttribute('href', altUrl);
+        altSteamBtn.style.pointerEvents = 'auto';
+        altSteamBtn.style.opacity = '1';
+      }
       steamBtn.style.opacity = gs === 'offline' ? '0.78' : '1';
       steamBtn.style.pointerEvents = 'auto';
-      steamBtn.textContent = gs === 'offline' ? 'Join via Steam (Offline)' : 'Join Server via Steam';
+      steamBtn.textContent = gs === 'offline'
+        ? `${joinLabelBase} (Offline)`
+        : (gs === 'starting' ? `${joinLabelBase} (Starting...)` : joinLabelBase);
     } else {
       steamBtn.setAttribute('href', '#');
       steamBtn.style.opacity = '0.5';
       steamBtn.style.pointerEvents = 'none';
-      steamBtn.textContent = 'Join Server via Steam';
+      steamBtn.textContent = joinLabelBase;
+      if (altSteamBtn) {
+        altSteamBtn.setAttribute('href', '#');
+        altSteamBtn.style.pointerEvents = 'none';
+        altSteamBtn.style.opacity = '0.5';
+      }
     }
   }
   if (favBtn) favBtn.disabled = !validHostPort;
@@ -1083,7 +1125,22 @@ function onSteamJoinClick(e) {
     toast('Server address is not ready yet.', 'warn');
     return;
   }
-  toast('Launching ARK via Steam... (Allow "Open Steam" if prompted by your browser.)', 'ok');
+  const gs = activeServer.gameState || (activeServer.gameOnline ? 'online' : 'offline');
+  if (gs === 'starting') {
+    const etaInfo = activeServer.bootStage ? fmtBootEta(activeServer.bootStage) : null;
+    const waitMsg = etaInfo && etaInfo.shortEta
+      ? `Server is still starting (${etaInfo.shortEta}).\n\nWait until ONLINE to avoid a connection timeout, or launch anyway?`
+      : 'Server is still starting up.\n\nWait until ONLINE to avoid a connection timeout, or launch anyway?';
+    if (!window.confirm(waitMsg)) {
+      if (e && e.preventDefault) e.preventDefault();
+      return;
+    }
+  }
+  const conText = (document.getElementById('ovConsoleCmd') || {}).textContent || '';
+  if (conText && conText.startsWith('open ')) {
+    copyStringSafe(conText).catch(() => {});
+  }
+  toast('Opening Steam to join! (Backup console command copied — see Quick Fixes if it times out.)', 'ok');
 }
 
 async function addToSteamFavorites() {
