@@ -257,15 +257,8 @@ function Test-SteamMasterReachable {
         }
     }
 
-    # Try direct UDP A2S_INFO first (instant, zero rate limits)
-    $a2s = Test-A2SInfoQuery -Ip $PublicIp -Port $QueryPort -TimeoutMs 2000
-    if ($a2s.ok) {
-        $a2sRes = @{ reachable = $true; matchedAddr = $a2s.addr; serverCount = 1; via = "a2s"; rateLimited = $false; error = $null }
-        $script:SteamMasterCache[$key] = @{ at = $now; result = $a2sRes }
-        return $a2sRes
-    }
-
-    # Respect Steam Master API's 1-request-per-minute per-IP limit
+    # Always check Steam's external Master Server API first (true outside-in check;
+    # host-to-self UDP A2S can falsely pass via NAT loopback on Azure NSG / router firewalls)
     if ($script:SteamMasterLastCallByIp.ContainsKey($PublicIp)) {
         $sinceLast = ($now - $script:SteamMasterLastCallByIp[$PublicIp]).TotalSeconds
         if ($sinceLast -lt 65) {
@@ -458,7 +451,7 @@ function Get-NetworkDiagnostics {
         else {
             $sm = Test-SteamMasterReachable -PublicIp $extCheckIp -QueryPort $qPort -GamePort $gPort -ForceFresh:$ForceFresh
             if ($sm.reachable) {
-                $okDetail = if ($sm.via -eq "a2s") { "OPEN & VERIFIED (Query UDP $qPort OK at $($sm.matchedAddr) - also ensure Game UDP $gPort-$gPort2 is forwarded)" } else { "OPEN & VERIFIED (Visible on Steam at $($sm.matchedAddr) - also ensure Game UDP $gPort-$gPort2 is forwarded)" }
+                $okDetail = "OPEN & VERIFIED (Visible externally on Steam at $($sm.matchedAddr) - also ensure Game UDP $gPort-$gPort2 is open)"
                 $checks.Add(@{
                         label  = "External Port Forward Test (Steam Master)"
                         status = "ok"

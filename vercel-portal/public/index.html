@@ -436,7 +436,7 @@
                   <div><strong>2. Try direct in-game console (bypasses Steam query):</strong> Click Copy below, open ARK (or Single Player), press <strong>Tab</strong>, paste (<code>Ctrl+V</code>), and press <strong>Enter</strong>.</div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
                     <button type="button" class="btn btn-sm btn-primary" onclick="copyText('ovConsoleCmd')">Copy Console Command</button>
-                    <a class="btn btn-sm" id="ovSteamAltJoinBtn" href="#" onclick="onSteamJoinClick(event)" style="text-decoration:none;">Try Alternate Steam URI</a>
+                    <a class="btn btn-sm" id="ovSteamAltJoinBtn" href="#" onclick="onSteamJoinClick(event)" style="text-decoration:none;">Try Steam Game Info Dialog</a>
                   </div>
                   <div><strong>3. Same Wi-Fi / Host PC?</strong> If you share the host's router and Public IP times out, connect using the host's <strong>LAN IP</strong> (<code>192.168.x.x</code>) or <code>127.0.0.1</code> (host PC) instead.</div>
                   <div><strong>4. Router Ports:</strong> Ask the host to verify both <strong>Game UDP 7777&ndash;7778</strong> and <strong>Query UDP 27015</strong> are forwarded (Steam Master test checks 27015 only).</div>
@@ -1015,11 +1015,11 @@ function updateJoinLinks() {
   if (steamBtn) {
     if (validHostPort) {
       const steamUrl = usePwInJoin
-        ? `steam://connect/${validHostPort}/${encodeURIComponent(savedPw)}`
-        : `steam://connect/${validHostPort}`;
-      const altUrl = usePwInJoin
         ? `steam://run/346110//+connect%20${validHostPort}%20+password%20${encodeURIComponent(savedPw)}`
         : `steam://run/346110//+connect%20${validHostPort}`;
+      const altUrl = usePwInJoin
+        ? `steam://connect/${validHostPort}/${encodeURIComponent(savedPw)}`
+        : `steam://connect/${validHostPort}`;
       steamBtn.setAttribute('href', steamUrl);
       if (altSteamBtn) {
         altSteamBtn.setAttribute('href', altUrl);

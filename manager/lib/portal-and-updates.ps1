@@ -156,7 +156,7 @@ function Build-PortalSnapshot {
     $qPort = if ($cfg["QUERY_PORT"]) { $cfg["QUERY_PORT"] } else { "27015" }
     $gPort = if ($cfg["GAME_PORT"]) { $cfg["GAME_PORT"] } else { "7777" }
     $joinHost = if ($conn.ip) { "$($conn.ip):$qPort" } else { "" }
-    $steamUrl = if ($conn.ip) { "steam://connect/$($conn.ip):$qPort" } else { "" }
+    $steamUrl = if ($conn.ip) { "steam://run/346110//+connect%20$($conn.ip):$qPort" } else { "" }
     $hasPw = (-not [string]::IsNullOrWhiteSpace($cfg["SERVER_PASSWORD"]))
     $pwHash = if ($hasPw) { Get-Sha256Hex -Text $cfg["SERVER_PASSWORD"] } else { "" }
 
