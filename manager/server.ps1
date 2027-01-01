@@ -1016,21 +1016,148 @@ function Get-AllConfiguredModIds {
     return @($all)
 }
 
+$script:LogPlayerNameCacheByDir = @{}
+$script:SteamProfileNameCache = @{}
+
+function Get-LogSteamPlayerNameMap {
+    param([string]$LogsDir)
+    $map = @{}
+    if ([string]::IsNullOrWhiteSpace($LogsDir) -or -not (Test-Path -LiteralPath $LogsDir)) {
+        return $map
+    }
+    $logPath = Join-Path $LogsDir "ShooterGame.log"
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        return $map
+    }
+    try {
+        $fi = Get-Item -LiteralPath $logPath -ErrorAction Stop
+        $sig = "$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+        if ($script:LogPlayerNameCacheByDir.ContainsKey($LogsDir)) {
+            $cached = $script:LogPlayerNameCacheByDir[$LogsDir]
+            if ($cached.sig -eq $sig) {
+                return $cached.map
+            }
+        }
+
+        $files = [System.Collections.Generic.List[string]]::new()
+        $baks = Get-ChildItem -LiteralPath $LogsDir -Filter "ShooterGame-backup-*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        foreach ($bk in @($baks)) {
+            if ($bk -and $bk.FullName) { $files.Add($bk.FullName) }
+        }
+        $files.Add($logPath)
+
+        $reJoin = [regex]'^(?:\[[^\]]*\])*\s*(?:\d+\])?\s*(?:\d{4}\.\d{2}\.\d{2}[_-]\d{2}\.\d{2}\.\d{2}:\s*)?(.+?)\s+joined this ARK!\s*\((\d{17})\)'
+        foreach ($fp in $files) {
+            try {
+                $fs = [System.IO.FileStream]::new($fp, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                $sr = $null
+                try {
+                    $maxBytes = 524288
+                    $seeked = $false
+                    if ($fs.Length -gt $maxBytes) {
+                        [void]$fs.Seek($fs.Length - $maxBytes, [System.IO.SeekOrigin]::Begin)
+                        $seeked = $true
+                    }
+                    $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8, $true)
+                    if ($seeked) { [void]$sr.ReadLine() }
+                    $text = $sr.ReadToEnd()
+                }
+                finally {
+                    if ($sr) { $sr.Dispose() }
+                    $fs.Dispose()
+                }
+                foreach ($line in ($text -split "\r?\n")) {
+                    if (-not $line -or $line.IndexOf("joined this ARK!") -lt 0) { continue }
+                    $m = $reJoin.Match($line)
+                    if (-not $m.Success) { continue }
+                    $cand = $m.Groups[1].Value.Trim()
+                    $cand = $cand -replace '^[^\s\]]*\]\s*', ''
+                    $cand = $cand.Trim()
+                    $sid = $m.Groups[2].Value
+                    if ($cand -and ($cand -notmatch '^\?+$') -and $sid -match '^\d{17}$') {
+                        $map[$sid] = $cand
+                    }
+                }
+            }
+            catch { }
+        }
+        $script:LogPlayerNameCacheByDir[$LogsDir] = @{ sig = $sig; map = $map }
+    }
+    catch { }
+    return $map
+}
+
+function Resolve-SteamCommunityDisplayName {
+    param([string]$SteamId)
+    if ([string]::IsNullOrWhiteSpace($SteamId) -or $SteamId -notmatch '^\d{17}$') { return "" }
+    $now = Get-Date
+    if ($script:SteamProfileNameCache.ContainsKey($SteamId)) {
+        $entry = $script:SteamProfileNameCache[$SteamId]
+        $ttl = if ($entry.name) { 1800 } else { 300 }
+        if (($now - $entry.at).TotalSeconds -lt $ttl) {
+            return [string]$entry.name
+        }
+    }
+    $resolved = ""
+    try {
+        $req = [System.Net.HttpWebRequest]::Create("https://steamcommunity.com/profiles/$SteamId/?xml=1")
+        $req.Timeout = 3000
+        $req.ReadWriteTimeout = 3000
+        $req.UserAgent = "ArkManager/1.0"
+        $resp = $req.GetResponse()
+        try {
+            $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8, $true)
+            try { $xmlText = $sr.ReadToEnd() } finally { $sr.Dispose() }
+        }
+        finally {
+            $resp.Close()
+        }
+        $m = [regex]::Match($xmlText, '<steamID>(?:<!\[CDATA\[(.*?)\]\]>|([^<]*))</steamID>')
+        if ($m.Success) {
+            $val = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+            $val = [System.Net.WebUtility]::HtmlDecode($val).Trim()
+            if ($val -and ($val -notmatch '^\?+$')) { $resolved = $val }
+        }
+    }
+    catch { }
+    $script:SteamProfileNameCache[$SteamId] = @{ name = $resolved; at = $now }
+    return $resolved
+}
+
 function Get-OnlinePlayersViaRcon {
-    param([hashtable]$Cfg)
+    param(
+        [hashtable]$Cfg,
+        [string]$LogsDirOverride = ""
+    )
     $proc = Get-CurrentServerProc
     if (-not $proc -or $Cfg["ENABLE_RCON"] -ine "true") {
         return @{ rconOnline = $false; players = @() }
     }
+    $useLogsDir = if (-not [string]::IsNullOrWhiteSpace($LogsDirOverride)) { $LogsDirOverride } else { $LogsDir }
     try {
         $raw = [ArkRconClient]::Send("127.0.0.1", [int]$Cfg["RCON_PORT"], $Cfg["ADMIN_PASSWORD"], "ListPlayers")
         $list = [System.Collections.Generic.List[object]]::new()
+        $logNameMap = $null
         foreach ($line in ($raw -split "\r?\n")) {
             if ($line -match '^\s*(\d+)\.\s*(.+?),\s*(\d{17})\s*$') {
                 $sid = $Matches[3]
+                $pName = $Matches[2].Trim()
+                # ARK Source RCON ListPlayers mangles CJK/Unicode Steam names into ASCII '?'
+                if ($pName -match '\?') {
+                    if ($null -eq $logNameMap) {
+                        $logNameMap = Get-LogSteamPlayerNameMap -LogsDir $useLogsDir
+                    }
+                    if ($logNameMap -and $logNameMap.ContainsKey($sid) -and $logNameMap[$sid]) {
+                        $pName = [string]$logNameMap[$sid]
+                    }
+                    else {
+                        $scName = Resolve-SteamCommunityDisplayName -SteamId $sid
+                        if ($scName) { $pName = $scName }
+                    }
+                }
                 $list.Add(@{
                         index      = [int]$Matches[1]
-                        name       = $Matches[2].Trim()
+                        name       = $pName
                         steamId    = $sid
                         profileUrl = "https://steamcommunity.com/profiles/$sid"
                     })
@@ -2436,7 +2563,7 @@ function Invoke-Watchdog {
                             $pNamesFast = @($prFast.players | ForEach-Object { [string]$_.name })
                             $script:CachedPlayerCountByProfile[$profId] = $pNamesFast.Count
                             if (Get-Command -Name "Update-PlayerActivityHistory" -ErrorAction SilentlyContinue) {
-                                Update-PlayerActivityHistory -ProfileId $profId -PlayerNames $pNamesFast
+                                Update-PlayerActivityHistory -ProfileId $profId -PlayerNames $pNamesFast -LogsDir $LogsDir
                             }
                             if ($autoFast.autoKickPhantomPlayers -and (Get-Command -Name "Invoke-PhantomPlayerCheck" -ErrorAction SilentlyContinue)) {
                                 [void](Invoke-PhantomPlayerCheck -ProfileId $profId -Cfg $cfgP -LogsDir $LogsDir -OnlinePlayers @($prFast.players))

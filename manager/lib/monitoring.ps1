@@ -473,19 +473,91 @@ function Get-ProfileMetricsHistory {
     return @($script:MetricsHistoryByProfile[$ProfileId])
 }
 
+$script:PlayerActivitySeededByProfile = @{}
+
+function Seed-PlayerActivityFromLog {
+    param(
+        [string]$ProfileId,
+        [string]$LogsDir
+    )
+    if ([string]::IsNullOrWhiteSpace($ProfileId) -or [string]::IsNullOrWhiteSpace($LogsDir)) { return }
+    if ($script:PlayerActivitySeededByProfile.ContainsKey($ProfileId)) { return }
+    $script:PlayerActivitySeededByProfile[$ProfileId] = $true
+    if (-not $script:PlayerActivityByProfile.ContainsKey($ProfileId)) {
+        $script:PlayerActivityByProfile[$ProfileId] = [System.Collections.Generic.List[object]]::new()
+    }
+    $list = $script:PlayerActivityByProfile[$ProfileId]
+    if ($list.Count -gt 0) { return }
+    $logPath = Join-Path $LogsDir "ShooterGame.log"
+    if (-not (Test-Path -LiteralPath $logPath)) { return }
+    try {
+        $fs = [System.IO.FileStream]::new($logPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $sr = $null
+        try {
+            $maxBytes = 262144
+            $seeked = $false
+            if ($fs.Length -gt $maxBytes) {
+                [void]$fs.Seek($fs.Length - $maxBytes, [System.IO.SeekOrigin]::Begin)
+                $seeked = $true
+            }
+            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8, $true)
+            if ($seeked) { [void]$sr.ReadLine() }
+            $text = $sr.ReadToEnd()
+        }
+        finally {
+            if ($sr) { $sr.Dispose() }
+            $fs.Dispose()
+        }
+        $re = [regex]'(\d{4})\.(\d{2})\.(\d{2})_(\d{2})\.(\d{2})\.(\d{2}):\s*(.+?)\s+(joined|left)\s+this ARK!'
+        $events = [System.Collections.Generic.List[object]]::new()
+        $lastKeyAt = @{}
+        foreach ($line in ($text -split "\r?\n")) {
+            if (-not $line -or $line.IndexOf("this ARK!") -lt 0) { continue }
+            $m = $re.Match($line)
+            if (-not $m.Success) { continue }
+            $pName = $m.Groups[7].Value.Trim()
+            if (-not $pName -or ($pName -match '\(\d{17}\)')) { continue }
+            $evType = $m.Groups[8].Value.ToLowerInvariant()
+            $dt = [datetime]::new(
+                [int]$m.Groups[1].Value,
+                [int]$m.Groups[2].Value,
+                [int]$m.Groups[3].Value,
+                [int]$m.Groups[4].Value,
+                [int]$m.Groups[5].Value,
+                [int]$m.Groups[6].Value,
+                [System.DateTimeKind]::Utc
+            )
+            $dedupKey = "$evType|$pName"
+            if ($lastKeyAt.ContainsKey($dedupKey) -and ([math]::Abs(($dt - $lastKeyAt[$dedupKey]).TotalSeconds) -lt 10)) {
+                continue
+            }
+            $lastKeyAt[$dedupKey] = $dt
+            $events.Add(@{ type = $evType; player = $pName; at = $dt.ToString("yyyy-MM-ddTHH:mm:ssZ") })
+        }
+        for ($i = $events.Count - 1; $i -ge 0 -and $list.Count -lt 20; $i--) {
+            $list.Add($events[$i])
+        }
+    }
+    catch { }
+}
+
 function Update-PlayerActivityHistory {
     param(
         [string]$ProfileId,
-        [string[]]$PlayerNames
+        [string[]]$PlayerNames,
+        [string]$LogsDir = ""
     )
     if ([string]::IsNullOrWhiteSpace($ProfileId)) { return }
+    if (-not $script:PlayerActivityByProfile.ContainsKey($ProfileId)) {
+        $script:PlayerActivityByProfile[$ProfileId] = [System.Collections.Generic.List[object]]::new()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($LogsDir)) {
+        Seed-PlayerActivityFromLog -ProfileId $ProfileId -LogsDir $LogsDir
+    }
     $curClean = @($PlayerNames | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { ([string]$_).Trim() } | Select-Object -Unique)
     $curSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($n in $curClean) { [void]$curSet.Add($n) }
 
-    if (-not $script:PlayerActivityByProfile.ContainsKey($ProfileId)) {
-        $script:PlayerActivityByProfile[$ProfileId] = [System.Collections.Generic.List[object]]::new()
-    }
     if (-not $script:PrevPlayersByProfile.ContainsKey($ProfileId)) {
         $script:PrevPlayersByProfile[$ProfileId] = $curSet
         return
@@ -816,7 +888,7 @@ function Submit-GlobalBootBenchmark {
     $jsonBody = $payload | ConvertTo-Json -Depth 4 -Compress
 
     try {
-        $resp = Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body $jsonBody -TimeoutSec 8
+        $resp = Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($jsonBody)) -TimeoutSec 8
         return @{ ok = [bool]$resp.ok; id = $resp.id; overwritten = [bool]$resp.overwritten; updatedAt = $resp.updatedAt; error = $resp.error }
     } catch {
         return @{ ok = $false; error = $_.Exception.Message }

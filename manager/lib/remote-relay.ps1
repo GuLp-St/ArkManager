@@ -1114,7 +1114,7 @@ function Invoke-RemoteRelayTick {
     $headers = @{ Authorization = "Bearer $($rc.remoteKey)" }
     try {
         $jsonBody = ConvertTo-Json -InputObject $bodyObj -Depth 8 -Compress
-        $resp = Invoke-RestMethod -Uri $uri -Method POST -Headers $headers -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 10
+        $resp = Invoke-RestMethod -Uri $uri -Method POST -Headers $headers -Body ([System.Text.Encoding]::UTF8.GetBytes($jsonBody)) -ContentType "application/json; charset=utf-8" -TimeoutSec 10
         $script:RemotePendingResults.Clear()
         $script:RemoteLastStatus = "ok"
         $script:RemoteLastError = $null

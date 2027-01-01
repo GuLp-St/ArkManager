@@ -317,7 +317,7 @@ function Invoke-PortalSync {
             }
             $hbBody = (@{ serverId = $ps.serverId; heartbeat = $true } | ConvertTo-Json -Compress)
             try {
-                $hbResp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers $headers -ContentType "application/json; charset=utf-8" -Body $hbBody -TimeoutSec 8
+                $hbResp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($hbBody)) -TimeoutSec 8
                 $script:LastPortalSyncAttemptByProfile[$id] = $now
                 $script:LastPortalSyncAtByProfile[$id] = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
                 $script:LastPortalSyncStatusByProfile[$id] = "ok"
@@ -333,7 +333,7 @@ function Invoke-PortalSync {
         }
 
         $json = $snap | ConvertTo-Json -Depth 8 -Compress
-        $resp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers $headers -ContentType "application/json; charset=utf-8" -Body $json -TimeoutSec 8
+        $resp = Invoke-RestMethod -Uri $endpoint -Method POST -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 8
         $script:LastPortalSnapshotHashByProfile[$id] = $stateHash
         $script:LastPortalFullSyncAtByProfile[$id] = $now
         $script:LastPortalSyncAttemptByProfile[$id] = $now
