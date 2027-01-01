@@ -813,8 +813,26 @@ async function loadDirectory() {
   }
 }
 
+function portalStoreGet(key) {
+  try {
+    const v = localStorage.getItem(key);
+    if (v !== null) return v;
+    const sv = sessionStorage.getItem(key);
+    if (sv !== null) { localStorage.setItem(key, sv); return sv; }
+  } catch (e) { }
+  try { return sessionStorage.getItem(key); } catch (e) { return null; }
+}
+function portalStoreSet(key, val) {
+  try { localStorage.setItem(key, val); } catch (e) { }
+  try { sessionStorage.setItem(key, val); } catch (e) { }
+}
+function portalStoreRemove(key) {
+  try { localStorage.removeItem(key); } catch (e) { }
+  try { sessionStorage.removeItem(key); } catch (e) { }
+}
+
 async function selectDirectoryServer(serverId, hasPassword, name) {
-  const savedTok = sessionStorage.getItem('ark_tok_' + serverId) || '';
+  const savedTok = portalStoreGet('ark_tok_' + serverId) || '';
   try {
     const res = await fetch('/api/server?id=' + encodeURIComponent(serverId), {
       headers: savedTok ? { 'X-Portal-Token': savedTok } : {}
@@ -828,6 +846,24 @@ async function selectDirectoryServer(serverId, hasPassword, name) {
     const res = await fetch('/api/unlock', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverId, password: '' }) });
     const data = await res.json();
     if (data.ok) { enterPortal(data.server); return; }
+  } else {
+    const cachedPw = portalStoreGet('ark_pw_' + serverId) || '';
+    if (cachedPw) {
+      try {
+        const res = await fetch('/api/unlock', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverId, password: cachedPw }) });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.ok) {
+            if (data.token) portalStoreSet('ark_tok_' + serverId, data.token);
+            enterPortal(data.server);
+            return;
+          }
+        } else if (res.status === 401) {
+          portalStoreRemove('ark_pw_' + serverId);
+          portalStoreRemove('ark_tok_' + serverId);
+        }
+      } catch (e) { }
+    }
   }
   pendingUnlockId = serverId;
   document.getElementById('pwModalTitle').textContent = 'Join ' + name;
@@ -848,8 +884,8 @@ async function submitUnlock() {
     err.style.display = 'block';
     return;
   }
-  if (data.token) sessionStorage.setItem('ark_tok_' + pendingUnlockId, data.token);
-  if (pw) sessionStorage.setItem('ark_pw_' + pendingUnlockId, pw);
+  if (data.token) portalStoreSet('ark_tok_' + pendingUnlockId, data.token);
+  if (pw) portalStoreSet('ark_pw_' + pendingUnlockId, pw);
   closePwModal();
   enterPortal(data.server);
 }
@@ -857,7 +893,7 @@ document.getElementById('pwInput').addEventListener('keydown', e => { if (e.key 
 
 function enterPortal(srv) {
   activeServer = srv;
-  sessionStorage.setItem('ark_active_server', srv.serverId);
+  portalStoreSet('ark_active_server', srv.serverId);
   document.getElementById('landingView').style.display = 'none';
   document.getElementById('portalShell').style.display = 'block';
   populatePortal();
@@ -905,7 +941,7 @@ window.addEventListener('resize', () => {
 function switchToDirectory() {
   closePortalDrawer();
   activeServer = null;
-  sessionStorage.removeItem('ark_active_server');
+  portalStoreRemove('ark_active_server');
   document.getElementById('portalShell').style.display = 'none';
   document.getElementById('landingView').style.display = 'block';
   loadDirectory();
@@ -961,7 +997,7 @@ function updateJoinLinks() {
   const validHostPort = /^[0-9a-zA-Z.\-]+:\d+$/.test(rawHostPort) ? rawHostPort : '';
   const ipOnly = (validHostPort || rawHostPort || '').split(':')[0];
   const gamePort = s.gamePort || '7777';
-  const savedPw = sessionStorage.getItem('ark_pw_' + s.serverId) || '';
+  const savedPw = portalStoreGet('ark_pw_' + s.serverId) || '';
   const showPwControls = !!(s.hasPassword && savedPw);
   const pwWrap = document.getElementById('ovAutoPwWrap');
   if (pwWrap) pwWrap.style.display = showPwControls ? 'flex' : 'none';
@@ -1120,7 +1156,7 @@ function saveInlineServerPw() {
   const inp = document.getElementById('ovInlinePwInput');
   const pw = inp ? inp.value.trim() : '';
   if (!pw) return toast('Enter the server password first.', 'warn');
-  sessionStorage.setItem('ark_pw_' + activeServer.serverId, pw);
+  portalStoreSet('ark_pw_' + activeServer.serverId, pw);
   if (inp) inp.value = '';
   const chk = document.getElementById('ovAutoPw');
   if (chk) chk.checked = true;
@@ -1150,7 +1186,7 @@ function onSteamJoinClick(e) {
   if (conText && conText.startsWith('open ')) {
     copyStringSafe(conText).catch(() => {});
   }
-  const hasActivePw = !!(document.getElementById('ovAutoPw')?.checked && sessionStorage.getItem('ark_pw_' + activeServer.serverId));
+  const hasActivePw = !!(document.getElementById('ovAutoPw')?.checked && portalStoreGet('ark_pw_' + activeServer.serverId));
   if (activeServer.hasPassword && !hasActivePw) {
     toast('Tip: Enter & check the server password below so ARK doesn\'t time out on password-protected auto-join.', 'warn');
   } else {
@@ -1354,7 +1390,7 @@ function populatePortal() {
 
 async function refreshActiveServer() {
   if (!activeServer) return;
-  const tok = sessionStorage.getItem('ark_tok_' + activeServer.serverId) || '';
+  const tok = portalStoreGet('ark_tok_' + activeServer.serverId) || '';
   const res = await fetch('/api/server?id=' + encodeURIComponent(activeServer.serverId), {
     headers: tok ? { 'X-Portal-Token': tok } : {}
   });
@@ -2751,14 +2787,30 @@ function renderCodex() {
 // Boot
 (async function boot() {
   if (/^#admin=[A-Za-z0-9_-]{16,128}$/.test(window.location.hash || '')) return;
-  const saved = sessionStorage.getItem('ark_active_server');
+  const saved = portalStoreGet('ark_active_server');
   if (saved) {
-    const tok = sessionStorage.getItem('ark_tok_' + saved) || '';
+    const tok = portalStoreGet('ark_tok_' + saved) || '';
     try {
       const res = await fetch('/api/server?id=' + encodeURIComponent(saved), { headers: tok ? { 'X-Portal-Token': tok } : {} });
       if (res.ok) {
         const data = await res.json();
         if (data.ok) { enterPortal(data.server); return; }
+      } else if (res.status === 401) {
+        const cachedPw = portalStoreGet('ark_pw_' + saved) || '';
+        if (cachedPw) {
+          const uRes = await fetch('/api/unlock', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverId: saved, password: cachedPw }) });
+          if (uRes.ok) {
+            const uData = await uRes.json();
+            if (uData.ok) {
+              if (uData.token) portalStoreSet('ark_tok_' + saved, uData.token);
+              enterPortal(uData.server);
+              return;
+            }
+          } else if (uRes.status === 401) {
+            portalStoreRemove('ark_pw_' + saved);
+            portalStoreRemove('ark_tok_' + saved);
+          }
+        }
       }
     } catch (e) { }
   }
