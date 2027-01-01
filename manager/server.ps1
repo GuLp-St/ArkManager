@@ -3491,7 +3491,7 @@ function Get-OnboardingStatus {
                 modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $activeId)
                 modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $activeId } else { $null })
                 lastCrash             = $activeMeta.lastCrash
-                bootStats             = $activeMeta.bootStats
+                bootStats             = $(if (Get-Command -Name "Read-LocalBootStats" -ErrorAction SilentlyContinue) { Read-LocalBootStats -RootDir $RootDir -ProfileId $activeId } else { $null })
                 crashLoopPaused       = $(if (Get-Command -Name "Get-ProfileCrashLoopState" -ErrorAction SilentlyContinue) { Get-ProfileCrashLoopState -ProfileId $activeId } else { $null })
                 backupStorageWarnings = @(try {
                     $bsStat = Read-BackupSettings

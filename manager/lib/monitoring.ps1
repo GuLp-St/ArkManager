@@ -24,6 +24,101 @@ function Format-BootDurationShort {
     return ("{0}s" -f $s)
 }
 
+function Get-ProfileBootFingerprint {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId
+    )
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+    $curMap = if ($cfg["MAP_NAME"]) { ([string]$cfg["MAP_NAME"]).Trim() } else { "" }
+    $modIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($rv in @($cfg["MAP_MOD_ID"], $cfg["MOD_IDS"])) {
+        if ([string]::IsNullOrWhiteSpace($rv)) { continue }
+        foreach ($tok in @($rv -split ',')) {
+            $t = ($tok.Trim() -replace '[^\d]', '')
+            if ($t -and $t -ne "111111111") { [void]$modIds.Add($t) }
+        }
+    }
+    $sortedMods = @($modIds | Sort-Object)
+    $machine = if ($env:COMPUTERNAME) { [string]$env:COMPUTERNAME } else { "local" }
+    return @{
+        mapName      = $curMap
+        modSignature = ($sortedMods -join ",")
+        modCount     = $sortedMods.Count
+        machineName  = $machine
+    }
+}
+
+function Read-LocalBootStats {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId
+    )
+    if ([string]::IsNullOrWhiteSpace($RootDir) -or [string]::IsNullOrWhiteSpace($ProfileId)) { return $null }
+    try {
+        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+        $statsPath = Join-Path $p.ProfileDir "boot-stats.local.json"
+        if (-not (Test-Path -LiteralPath $statsPath)) { return $null }
+        $raw = ([System.IO.File]::ReadAllText($statsPath, [System.Text.Encoding]::UTF8)) -replace "^\uFEFF", ""
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+        $obj = $raw | ConvertFrom-Json
+        if ($null -eq $obj) { return $null }
+
+        $fp = Get-ProfileBootFingerprint -RootDir $RootDir -ProfileId $ProfileId
+        $recMap = if ($null -ne $obj.PSObject.Properties["mapName"]) { [string]$obj.mapName } else { "" }
+        $recModSig = if ($null -ne $obj.PSObject.Properties["modSignature"]) { [string]$obj.modSignature } else { "" }
+        $recMachine = if ($null -ne $obj.PSObject.Properties["machineName"]) { [string]$obj.machineName } else { "" }
+
+        # Invalidate cleanly whenever map, loaded mod set, or host machine changes
+        if ($recMap -ine $fp.mapName) { return $null }
+        if ($recModSig -ne $fp.modSignature) { return $null }
+        if ($recMachine -ine $fp.machineName) { return $null }
+
+        $samples = @()
+        if ($null -ne $obj.PSObject.Properties["samples"] -and $obj.samples) {
+            $samples = @(@($obj.samples) | ForEach-Object { try { [int]$_ } catch { 0 } } | Where-Object { $_ -ge 8 -and $_ -le 1800 })
+        }
+        $avgSec = if ($null -ne $obj.PSObject.Properties["avgSec"]) { [int]$obj.avgSec } else { 0 }
+        $lastSec = if ($null -ne $obj.PSObject.Properties["lastSec"]) { [int]$obj.lastSec } else { 0 }
+        if ($avgSec -le 0 -and $lastSec -le 0) { return $null }
+        return @{
+            lastSec      = $lastSec
+            avgSec       = if ($avgSec -gt 0) { $avgSec } else { $lastSec }
+            samples      = @($samples)
+            mapName      = $recMap
+            modSignature = $recModSig
+            modCount     = [int]$fp.modCount
+            machineName  = $recMachine
+            updatedAt    = if ($null -ne $obj.PSObject.Properties["updatedAt"]) { [string]$obj.updatedAt } else { "" }
+        }
+    } catch {
+        return $null
+    }
+}
+
+function Write-LocalBootStats {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId,
+        [hashtable]$Stats
+    )
+    $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+    if (-not (Test-Path -LiteralPath $p.ProfileDir)) {
+        New-Item -ItemType Directory -Force -Path $p.ProfileDir | Out-Null
+    }
+    $statsPath = Join-Path $p.ProfileDir "boot-stats.local.json"
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $json = ($Stats | ConvertTo-Json -Depth 4) + "`r`n"
+    $tmp = $statsPath + ".tmp." + [guid]::NewGuid().ToString("N").Substring(0, 6)
+    [System.IO.File]::WriteAllText($tmp, $json, $utf8)
+    if (Test-Path -LiteralPath $statsPath) {
+        try { [System.IO.File]::Replace($tmp, $statsPath, $null); return }
+        catch { Move-Item -LiteralPath $tmp -Destination $statsPath -Force; return }
+    }
+    Move-Item -LiteralPath $tmp -Destination $statsPath -Force
+}
+
 function Record-ProfileBootDuration {
     param(
         [string]$RootDir,
@@ -52,23 +147,10 @@ function Record-ProfileBootDuration {
     }
 
     try {
-        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
-        $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId
-        $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
-        $curMap = if ($cfg["MAP_NAME"]) { ([string]$cfg["MAP_NAME"]).Trim() } else { "" }
-        $modIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        foreach ($rv in @($cfg["MAP_MOD_ID"], $cfg["MOD_IDS"])) {
-            if ([string]::IsNullOrWhiteSpace($rv)) { continue }
-            foreach ($tok in @($rv -split ',')) {
-                $t = ($tok.Trim() -replace '[^\d]', '')
-                if ($t -and $t -ne "111111111") { [void]$modIds.Add($t) }
-            }
-        }
-        $curModCount = $modIds.Count
-
+        $fp = Get-ProfileBootFingerprint -RootDir $RootDir -ProfileId $ProfileId
+        $prev = Read-LocalBootStats -RootDir $RootDir -ProfileId $ProfileId
         $samples = [System.Collections.Generic.List[int]]::new()
-        $prev = $meta.bootStats
-        if ($null -ne $prev -and $prev.samples -and (-not $prev.mapName -or ([string]$prev.mapName -ieq $curMap))) {
+        if ($null -ne $prev -and $prev.samples) {
             foreach ($sv in @($prev.samples)) {
                 $si = [int]$sv
                 if ($si -ge 8 -and $si -le 1800) { $samples.Add($si) }
@@ -82,18 +164,20 @@ function Record-ProfileBootDuration {
         $avgSec = [int][math]::Round([double]$sum / [double]$samples.Count)
 
         $newStats = @{
-            lastSec   = $sec
-            avgSec    = $avgSec
-            samples   = @($samples)
-            mapName   = $curMap
-            modCount  = $curModCount
-            updatedAt = (Get-Date).ToUniversalTime().ToString("o")
+            lastSec      = $sec
+            avgSec       = $avgSec
+            samples      = @($samples)
+            mapName      = $fp.mapName
+            modSignature = $fp.modSignature
+            modCount     = $fp.modCount
+            machineName  = $fp.machineName
+            updatedAt    = (Get-Date).ToUniversalTime().ToString("o")
         }
-        [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId -Meta @{ bootStats = $newStats })
+        Write-LocalBootStats -RootDir $RootDir -ProfileId $ProfileId -Stats $newStats
         if (Get-Command -Name "Write-MgrLog" -ErrorAction SilentlyContinue) {
             $durStr = Format-BootDurationShort -Seconds $sec
             $avgStr = Format-BootDurationShort -Seconds $avgSec
-            Write-MgrLog -Category "server" -Level "ok" -ProfileId $ProfileId -Action "Server Ready" -Detail "Server became joinable in $durStr (typical avg: $avgStr across $($samples.Count) boot(s), excluding updates)."
+            Write-MgrLog -Category "server" -Level "ok" -ProfileId $ProfileId -Action "Server Ready" -Detail "Server became joinable in $durStr (local avg: $avgStr across $($samples.Count) boot(s), excluding updates)."
         }
         return $newStats
     } catch {
@@ -233,18 +317,12 @@ function Get-ServerBootStage {
     $lastBootSec = $null
     $bootSamples = 0
     try {
-        if ($ProfileId -and (Get-Command -Name "Read-ProfileMeta" -ErrorAction SilentlyContinue) -and $RootDir) {
-            $metaBs = Read-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId
-            if ($metaBs -and $metaBs.bootStats) {
-                $bsData = $metaBs.bootStats
-                $pBs = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
-                $cfgBs = Read-ProfileConfigBatMap -ConfigBatPath $pBs.ConfigBat
-                $curMapBs = if ($cfgBs["MAP_NAME"]) { ([string]$cfgBs["MAP_NAME"]).Trim() } else { "" }
-                if (-not $bsData.mapName -or -not $curMapBs -or ([string]$bsData.mapName -ieq $curMapBs)) {
-                    if ([int]$bsData.avgSec -gt 0) { $estSec = [int]$bsData.avgSec }
-                    if ([int]$bsData.lastSec -gt 0) { $lastBootSec = [int]$bsData.lastSec }
-                    if ($bsData.samples) { $bootSamples = @($bsData.samples).Count }
-                }
+        if ($ProfileId -and $RootDir) {
+            $bsData = Read-LocalBootStats -RootDir $RootDir -ProfileId $ProfileId
+            if ($null -ne $bsData) {
+                if ([int]$bsData.avgSec -gt 0) { $estSec = [int]$bsData.avgSec }
+                if ([int]$bsData.lastSec -gt 0) { $lastBootSec = [int]$bsData.lastSec }
+                if ($bsData.samples) { $bootSamples = @($bsData.samples).Count }
             }
         }
     } catch { }

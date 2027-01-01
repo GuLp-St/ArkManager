@@ -211,7 +211,8 @@ function Build-PortalSnapshot {
     if ($gameState -eq "starting" -and $proc -and (Get-Command -Name "Get-ServerBootStage" -ErrorAction SilentlyContinue)) {
         $bootStage = Get-ServerBootStage -ProfileId $script:CurrentProfileId -Proc $proc -LogsDir $LogsDir
     }
-    $avgBootSec = if ($profMeta.bootStats -and [int]$profMeta.bootStats.avgSec -gt 0) { [int]$profMeta.bootStats.avgSec } else { $null }
+    $localBs = if (Get-Command -Name "Read-LocalBootStats" -ErrorAction SilentlyContinue) { Read-LocalBootStats -RootDir $RootDir -ProfileId $script:CurrentProfileId } else { $null }
+    $avgBootSec = if ($localBs -and [int]$localBs.avgSec -gt 0) { [int]$localBs.avgSec } else { $null }
     return @{
         serverId        = $ServerId
         sessionName     = $cfg["SESSION_NAME"]
