@@ -12,6 +12,94 @@ $script:BootAutoStartTaskName      = "ARK Server Manager Auto-Start"
 $script:PhantomLogOffsetByProfile  = @{}
 $script:PhantomTimeoutSeenByProfile = @{}
 $script:PhantomKickCooldownByProfile = @{}
+$script:BootSawStartingPidByProfile = @{}
+$script:BootRecordedPidByProfile    = @{}
+
+function Format-BootDurationShort {
+    param([int]$Seconds)
+    if ($Seconds -lt 0) { $Seconds = 0 }
+    $m = [int][math]::Floor($Seconds / 60)
+    $s = $Seconds % 60
+    if ($m -gt 0) { return ("{0}m {1:D2}s" -f $m, $s) }
+    return ("{0}s" -f $s)
+}
+
+function Record-ProfileBootDuration {
+    param(
+        [string]$RootDir,
+        [string]$ProfileId,
+        $Proc
+    )
+    if ([string]::IsNullOrWhiteSpace($ProfileId) -or $null -eq $Proc) { return $null }
+    $procId = 0
+    try { $procId = [int]$Proc.Id } catch { return $null }
+    if ($procId -le 0) { return $null }
+    if ($script:BootRecordedPidByProfile.ContainsKey($ProfileId) -and [int]$script:BootRecordedPidByProfile[$ProfileId] -eq $procId) {
+        return $null
+    }
+    # Only record if we actually saw this PID in "starting" state (never pollute on manager UI restart!)
+    if (-not $script:BootSawStartingPidByProfile.ContainsKey($ProfileId) -or [int]$script:BootSawStartingPidByProfile[$ProfileId] -ne $procId) {
+        return $null
+    }
+    $script:BootRecordedPidByProfile[$ProfileId] = $procId
+
+    $sec = 0
+    try {
+        $sec = [int][math]::Round(((Get-Date) - $Proc.StartTime).TotalSeconds)
+    } catch { return $null }
+    if ($sec -lt 8 -or $sec -gt 1800) {
+        return $null
+    }
+
+    try {
+        $p = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+        $meta = Read-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId
+        $cfg = Read-ProfileConfigBatMap -ConfigBatPath $p.ConfigBat
+        $curMap = if ($cfg["MAP_NAME"]) { ([string]$cfg["MAP_NAME"]).Trim() } else { "" }
+        $modIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($rv in @($cfg["MAP_MOD_ID"], $cfg["MOD_IDS"])) {
+            if ([string]::IsNullOrWhiteSpace($rv)) { continue }
+            foreach ($tok in @($rv -split ',')) {
+                $t = ($tok.Trim() -replace '[^\d]', '')
+                if ($t -and $t -ne "111111111") { [void]$modIds.Add($t) }
+            }
+        }
+        $curModCount = $modIds.Count
+
+        $samples = [System.Collections.Generic.List[int]]::new()
+        $prev = $meta.bootStats
+        if ($null -ne $prev -and $prev.samples -and (-not $prev.mapName -or ([string]$prev.mapName -ieq $curMap))) {
+            foreach ($sv in @($prev.samples)) {
+                $si = [int]$sv
+                if ($si -ge 8 -and $si -le 1800) { $samples.Add($si) }
+            }
+        }
+        $samples.Add($sec)
+        while ($samples.Count -gt 5) { $samples.RemoveAt(0) }
+
+        $sum = 0
+        foreach ($sv in $samples) { $sum += $sv }
+        $avgSec = [int][math]::Round([double]$sum / [double]$samples.Count)
+
+        $newStats = @{
+            lastSec   = $sec
+            avgSec    = $avgSec
+            samples   = @($samples)
+            mapName   = $curMap
+            modCount  = $curModCount
+            updatedAt = (Get-Date).ToUniversalTime().ToString("o")
+        }
+        [void](Write-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId -Meta @{ bootStats = $newStats })
+        if (Get-Command -Name "Write-MgrLog" -ErrorAction SilentlyContinue) {
+            $durStr = Format-BootDurationShort -Seconds $sec
+            $avgStr = Format-BootDurationShort -Seconds $avgSec
+            Write-MgrLog -Category "server" -Level "ok" -ProfileId $ProfileId -Action "Server Ready" -Detail "Server became joinable in $durStr (typical avg: $avgStr across $($samples.Count) boot(s), excluding updates)."
+        }
+        return $newStats
+    } catch {
+        return $null
+    }
+}
 
 function Invoke-PhantomPlayerCheck {
     param(
@@ -141,26 +229,63 @@ function Get-ServerBootStage {
     $step = 2
     $totalSteps = 5
 
+    $estSec = $null
+    $lastBootSec = $null
+    $bootSamples = 0
+    try {
+        if ($ProfileId -and (Get-Command -Name "Read-ProfileMeta" -ErrorAction SilentlyContinue) -and $RootDir) {
+            $metaBs = Read-ProfileMeta -RootDir $RootDir -ProfileId $ProfileId
+            if ($metaBs -and $metaBs.bootStats) {
+                $bsData = $metaBs.bootStats
+                $pBs = Get-ProfilePaths -RootDir $RootDir -ProfileId $ProfileId
+                $cfgBs = Read-ProfileConfigBatMap -ConfigBatPath $pBs.ConfigBat
+                $curMapBs = if ($cfgBs["MAP_NAME"]) { ([string]$cfgBs["MAP_NAME"]).Trim() } else { "" }
+                if (-not $bsData.mapName -or -not $curMapBs -or ([string]$bsData.mapName -ieq $curMapBs)) {
+                    if ([int]$bsData.avgSec -gt 0) { $estSec = [int]$bsData.avgSec }
+                    if ([int]$bsData.lastSec -gt 0) { $lastBootSec = [int]$bsData.lastSec }
+                    if ($bsData.samples) { $bootSamples = @($bsData.samples).Count }
+                }
+            }
+        }
+    } catch { }
+
+    $startedAtUtc = $procStart.ToUniversalTime().ToString("o")
+    $remSec = if ($null -ne $estSec -and $estSec -gt 0) { [math]::Max(0, $estSec - $elapsedSec) } else { $null }
+
     $logPath = if ($LogsDir) { Join-Path $LogsDir "ShooterGame.log" } else { "" }
     if (-not $logPath -or -not (Test-Path -LiteralPath $logPath)) {
+        $pctPrep = if ($null -ne $estSec -and $estSec -gt 0) { [math]::Min(95, [math]::Max(4, [int][math]::Round(($elapsedSec / [double]$estSec) * 100.0))) } else { 20 }
         return @{
-            stageKey   = "preparing"
-            stageLabel = "Updating mods & preparing launch..."
-            step       = 1
-            totalSteps = $totalSteps
-            elapsedSec = $elapsedSec
+            stageKey         = "preparing"
+            stageLabel       = "Preparing server launch..."
+            step             = 1
+            totalSteps       = $totalSteps
+            elapsedSec       = $elapsedSec
+            startedAtUtc     = $startedAtUtc
+            estimatedBootSec = $estSec
+            lastBootSec      = $lastBootSec
+            bootSamples      = $bootSamples
+            remainingSec     = $remSec
+            progressPct      = $pctPrep
         }
     }
 
     try {
         $fi = Get-Item -LiteralPath $logPath -ErrorAction Stop
         if ($fi.LastWriteTime -lt $procStart.AddSeconds(-5)) {
+            $pctPrep2 = if ($null -ne $estSec -and $estSec -gt 0) { [math]::Min(95, [math]::Max(4, [int][math]::Round(($elapsedSec / [double]$estSec) * 100.0))) } else { 20 }
             return @{
-                stageKey   = "preparing"
-                stageLabel = "Updating mods & preparing launch..."
-                step       = 1
-                totalSteps = $totalSteps
-                elapsedSec = $elapsedSec
+                stageKey         = "preparing"
+                stageLabel       = "Preparing server launch..."
+                step             = 1
+                totalSteps       = $totalSteps
+                elapsedSec       = $elapsedSec
+                startedAtUtc     = $startedAtUtc
+                estimatedBootSec = $estSec
+                lastBootSec      = $lastBootSec
+                bootSamples      = $bootSamples
+                remainingSec     = $remSec
+                progressPct      = $pctPrep2
             }
         }
         $fs = [System.IO.FileStream]::new($logPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
@@ -191,12 +316,25 @@ function Get-ServerBootStage {
         }
     } catch { }
 
+    $progressPct = if ($null -ne $estSec -and $estSec -gt 0) {
+        $pCalc = [math]::Min(98, [math]::Max(4, [int][math]::Round(($elapsedSec / [double]$estSec) * 100.0)))
+        if ($step -ge 5 -and $pCalc -lt 92) { 92 } else { $pCalc }
+    } else {
+        [int][math]::Round(($step / [double]$totalSteps) * 100.0)
+    }
+
     return @{
-        stageKey   = $stageKey
-        stageLabel = $stageLabel
-        step       = $step
-        totalSteps = $totalSteps
-        elapsedSec = $elapsedSec
+        stageKey         = $stageKey
+        stageLabel       = $stageLabel
+        step             = $step
+        totalSteps       = $totalSteps
+        elapsedSec       = $elapsedSec
+        startedAtUtc     = $startedAtUtc
+        estimatedBootSec = $estSec
+        lastBootSec      = $lastBootSec
+        bootSamples      = $bootSamples
+        remainingSec     = $remSec
+        progressPct      = $progressPct
     }
 }
 

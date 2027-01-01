@@ -390,6 +390,17 @@
           </div>
         </div>
 
+        <div id="ovBootCard" class="card mb" style="display:none; border-color:rgba(56,189,248,0.45); background:rgba(14,165,233,0.07); padding:13px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong id="ovBootLabel" style="font-size:13.5px; color:#e0f2fe;">Server starting...</strong>
+            <span id="ovBootMeta" class="muted mono" style="font-size:11.5px;">Preparing...</span>
+          </div>
+          <div style="height:8px; border-radius:999px; background:#0e131d; overflow:hidden; margin-top:9px; border:1px solid var(--border);">
+            <div id="ovBootFill" style="height:100%; width:15%; background:linear-gradient(90deg,#38bdf8,#22c55e); transition:width 0.4s ease;"></div>
+          </div>
+          <div id="ovBootHint" class="muted" style="font-size:11px; margin-top:6px;">Estimated time is learned from previous boots (excluding updates).</div>
+        </div>
+
         <div class="grid grid-4 mb">
           <div class="card"><div class="stat-label">Players Online</div><div class="stat-value" id="ovPlayers">0 / 20</div><div class="stat-sub" id="ovManager">Manager synced</div></div>
           <div class="card"><div class="stat-label">Rates</div><div class="stat-value" id="ovRatesMain" style="font-size:17px;">2x / 2.5x / 4x</div><div class="stat-sub">XP / Harvest / Taming</div></div>
@@ -755,7 +766,12 @@ async function loadDirectory() {
     grid.innerHTML = list.map(s => {
       const gs = s.gameState || (s.gameOnline ? 'online' : 'offline');
       const gCls = gs === 'online' ? 'online' : (gs === 'starting' ? 'warn' : 'offline');
-      const gTxt = gs === 'online' ? 'SERVER ONLINE' : (gs === 'starting' ? 'STARTING...' : 'OFFLINE');
+      const bootMetaDir = (gs === 'starting' && s.bootStage) ? fmtBootEta(s.bootStage) : null;
+      const gTxt = gs === 'online'
+        ? 'SERVER ONLINE'
+        : (gs === 'starting'
+          ? (bootMetaDir && bootMetaDir.shortEta ? `STARTING • ${bootMetaDir.shortEta}` : 'STARTING...')
+          : 'OFFLINE');
       return `
       <div class="srv-card" onclick="selectDirectoryServer('${s.serverId}', ${s.hasPassword}, '${s.sessionName.replace(/'/g,"\\'")}')">
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1105,6 +1121,69 @@ async function joinViaEpic() {
     : 'Launching ARK (Epic)! Copy the console command, load Single Player → press Tab → Paste.', 'ok');
 }
 
+let _portalBootTimer = null;
+
+function fmtBootDurShort(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`;
+}
+
+function fmtBootEta(bs) {
+  if (!bs) return null;
+  const total = bs.totalSteps || 5;
+  const step = Math.min(total, Math.max(1, parseInt(bs.step, 10) || 1));
+  let elSec = Math.max(0, parseInt(bs.elapsedSec, 10) || 0);
+  if (bs.startedAtUtc) {
+    const startMs = Date.parse(bs.startedAtUtc);
+    if (Number.isFinite(startMs)) {
+      elSec = Math.max(elSec, Math.floor((Date.now() - startMs) / 1000));
+    }
+  }
+  const estSec = Number(bs.estimatedBootSec || 0);
+  let pct = Math.round((step / total) * 100);
+  let etaTxt = 'Learning boot time...';
+  let shortEta = '';
+  if (estSec > 0) {
+    const avgTxt = fmtBootDurShort(estSec);
+    if (elSec < estSec) {
+      const rem = estSec - elSec;
+      const remTxt = fmtBootDurShort(rem);
+      etaTxt = `Est. ~${remTxt} until joinable (avg ${avgTxt})`;
+      shortEta = rem >= 60 ? `~${Math.ceil(rem / 60)}m left` : `~${rem}s left`;
+      pct = Math.min(98, Math.max(4, Math.round((elSec / estSec) * 100)));
+      if (step >= 5 && pct < 92) pct = 92;
+    } else {
+      etaTxt = `Almost ready (avg ${avgTxt})`;
+      shortEta = 'almost ready';
+      pct = 96;
+    }
+  }
+  return { step, total, elapsedSec: elSec, elapsedTxt: fmtBootDurShort(elSec), etaTxt, shortEta, pct };
+}
+
+function paintPortalBootCard() {
+  const card = document.getElementById('ovBootCard');
+  if (!card) return false;
+  if (!activeServer) { card.style.display = 'none'; return false; }
+  const gs = activeServer.gameState || (activeServer.gameOnline ? 'online' : 'offline');
+  if (gs !== 'starting' || !activeServer.bootStage) {
+    card.style.display = 'none';
+    return false;
+  }
+  const info = fmtBootEta(activeServer.bootStage);
+  if (!info) { card.style.display = 'none'; return false; }
+  card.style.display = 'block';
+  const lbl = document.getElementById('ovBootLabel');
+  const meta = document.getElementById('ovBootMeta');
+  const fill = document.getElementById('ovBootFill');
+  if (lbl) lbl.textContent = activeServer.bootStage.stageLabel || 'Server starting...';
+  if (meta) meta.textContent = `Step ${info.step}/${info.total} • ${info.elapsedTxt} elapsed • ${info.etaTxt}`;
+  if (fill) fill.style.width = `${info.pct}%`;
+  return true;
+}
+
 function populatePortal() {
   if (!activeServer) return;
   const s = activeServer, r = s.rates || {};
@@ -1121,6 +1200,18 @@ function populatePortal() {
     el.innerHTML = `<span class="dot"></span>${gs === 'online' ? 'ONLINE' : (gs === 'starting' ? 'STARTING...' : 'OFFLINE')}`;
   };
   setB('sideBadge'); setB('ovBadge');
+  const showBoot = paintPortalBootCard();
+  if (showBoot && !_portalBootTimer) {
+    _portalBootTimer = setInterval(() => {
+      if (!paintPortalBootCard()) {
+        clearInterval(_portalBootTimer);
+        _portalBootTimer = null;
+      }
+    }, 1000);
+  } else if (!showBoot && _portalBootTimer) {
+    clearInterval(_portalBootTimer);
+    _portalBootTimer = null;
+  }
 
   document.getElementById('ovPlayers').textContent = `${s.playersOnline} / ${s.maxPlayers}`;
   document.getElementById('ovManager').textContent = s.managerOnline ? 'Manager live' : 'Manager offline (cached)';

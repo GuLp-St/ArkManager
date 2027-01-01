@@ -520,6 +520,7 @@ function Read-ProfileMeta {
         disabledMods         = @()
         lastRestoredBackup   = $null
         lastCrash            = $null
+        bootStats            = $null
     }
     if (-not (Test-Path $p.ProfileJson)) { return $defaults }
     try {
@@ -597,6 +598,25 @@ function Read-ProfileMeta {
                     logFile         = if ($null -ne $lc.PSObject.Properties["logFile"]) { [string]$lc.logFile } else { "" }
                     crashStackFound = if ($null -ne $lc.PSObject.Properties["crashStackFound"]) { [bool]$lc.crashStackFound } else { $false }
                     dismissed       = if ($null -ne $lc.PSObject.Properties["dismissed"]) { [bool]$lc.dismissed } else { $false }
+                }
+            }
+        }
+        if ($null -ne $obj.PSObject.Properties["bootStats"] -and $null -ne $obj.bootStats) {
+            $bsObj = $obj.bootStats
+            $bsSamples = @()
+            if ($null -ne $bsObj.PSObject.Properties["samples"] -and $bsObj.samples) {
+                $bsSamples = @(@($bsObj.samples) | ForEach-Object { try { [int]$_ } catch { 0 } } | Where-Object { $_ -gt 0 })
+            }
+            $bsAvg = if ($null -ne $bsObj.PSObject.Properties["avgSec"]) { [int]$bsObj.avgSec } else { 0 }
+            $bsLast = if ($null -ne $bsObj.PSObject.Properties["lastSec"]) { [int]$bsObj.lastSec } else { 0 }
+            if ($bsAvg -gt 0 -or $bsLast -gt 0) {
+                $defaults.bootStats = @{
+                    lastSec   = $bsLast
+                    avgSec    = if ($bsAvg -gt 0) { $bsAvg } else { $bsLast }
+                    samples   = @($bsSamples)
+                    mapName   = if ($null -ne $bsObj.PSObject.Properties["mapName"]) { [string]$bsObj.mapName } else { "" }
+                    modCount  = if ($null -ne $bsObj.PSObject.Properties["modCount"]) { [int]$bsObj.modCount } else { 0 }
+                    updatedAt = if ($null -ne $bsObj.PSObject.Properties["updatedAt"]) { [string]$bsObj.updatedAt } else { "" }
                 }
             }
         }
@@ -695,7 +715,7 @@ function Write-ProfileMeta {
         if ($k -eq "disabledMods" -and $null -ne $Meta[$k]) {
             $cur[$k] = @($Meta[$k])
         }
-        elseif ($k -eq "lastCrash") {
+        elseif ($k -eq "lastCrash" -or $k -eq "bootStats") {
             $cur[$k] = $Meta[$k]
         }
         elseif ($null -ne $Meta[$k]) {

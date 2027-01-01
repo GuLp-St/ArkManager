@@ -660,6 +660,9 @@ function Get-ServerReadinessState {
         if ($ProfileId -and $script:ServerReadyCache.ContainsKey($ProfileId)) {
             $script:ServerReadyCache.Remove($ProfileId)
         }
+        if ($ProfileId -and $script:BootSawStartingPidByProfile -and $script:BootSawStartingPidByProfile.ContainsKey($ProfileId)) {
+            [void]$script:BootSawStartingPidByProfile.Remove($ProfileId)
+        }
         return "offline"
     }
     $now = Get-Date
@@ -676,6 +679,12 @@ function Get-ServerReadinessState {
     }
     if ($ProfileId) {
         $script:ServerReadyCache[$ProfileId] = @{ at = $now; state = $state }
+        if ($state -eq "starting" -and $script:BootSawStartingPidByProfile) {
+            try { $script:BootSawStartingPidByProfile[$ProfileId] = [int]$Proc.Id } catch { }
+        }
+        elseif ($state -eq "online" -and (Get-Command -Name "Record-ProfileBootDuration" -ErrorAction SilentlyContinue)) {
+            [void](Record-ProfileBootDuration -RootDir $RootDir -ProfileId $ProfileId -Proc $Proc)
+        }
     }
     return $state
 }
@@ -3482,6 +3491,7 @@ function Get-OnboardingStatus {
                 modSyncRunning        = (Test-ProfileModSyncRunning -ProfileId $activeId)
                 modSyncProgress       = $(if (Get-Command -Name "Read-ModSyncProgress" -ErrorAction SilentlyContinue) { Read-ModSyncProgress -RootDir $RootDir -ProfileId $activeId } else { $null })
                 lastCrash             = $activeMeta.lastCrash
+                bootStats             = $activeMeta.bootStats
                 crashLoopPaused       = $(if (Get-Command -Name "Get-ProfileCrashLoopState" -ErrorAction SilentlyContinue) { Get-ProfileCrashLoopState -ProfileId $activeId } else { $null })
                 backupStorageWarnings = @(try {
                     $bsStat = Read-BackupSettings

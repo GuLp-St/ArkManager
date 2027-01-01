@@ -207,6 +207,11 @@ function Build-PortalSnapshot {
     $profMeta = Read-ProfileMeta -RootDir $RootDir -ProfileId $script:CurrentProfileId
     $clusterEnabled = [bool]$profMeta.clusterEnabled
     $clusterId = if ($clusterEnabled -and $profMeta.clusterId) { [string]$profMeta.clusterId } else { "" }
+    $bootStage = $null
+    if ($gameState -eq "starting" -and $proc -and (Get-Command -Name "Get-ServerBootStage" -ErrorAction SilentlyContinue)) {
+        $bootStage = Get-ServerBootStage -ProfileId $script:CurrentProfileId -Proc $proc -LogsDir $LogsDir
+    }
+    $avgBootSec = if ($profMeta.bootStats -and [int]$profMeta.bootStats.avgSec -gt 0) { [int]$profMeta.bootStats.avgSec } else { $null }
     return @{
         serverId        = $ServerId
         sessionName     = $cfg["SESSION_NAME"]
@@ -214,6 +219,8 @@ function Build-PortalSnapshot {
         mapModId        = (Sanitize-ModId $cfg["MAP_MOD_ID"])
         gameOnline      = $gameOnline
         gameState       = $gameState
+        bootStage       = $bootStage
+        avgBootSec      = $avgBootSec
         uptime          = $uptimeStr
         playersOnline   = $playerNames.Count
         maxPlayers      = [int]($(if ($cfg["MAX_PLAYERS"] -match '^\d+$') { $cfg["MAX_PLAYERS"] } else { 20 }))
@@ -281,6 +288,17 @@ function Invoke-PortalSync {
         $hashObj = @{}
         foreach ($k in $snap.Keys) {
             if ($k -eq "uptime") { continue }
+            if ($k -eq "bootStage") {
+                if ($snap[$k]) {
+                    $hashObj[$k] = @{
+                        stageKey         = [string]$snap[$k].stageKey
+                        step             = [int]$snap[$k].step
+                        startedAtUtc     = [string]$snap[$k].startedAtUtc
+                        estimatedBootSec = $snap[$k].estimatedBootSec
+                    }
+                }
+                continue
+            }
             $hashObj[$k] = $snap[$k]
         }
         $stateJson = $hashObj | ConvertTo-Json -Depth 8 -Compress

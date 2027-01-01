@@ -105,20 +105,48 @@
     });
   };
 
-  window.renderBootProgressBar = function renderBootProgressBar(serverObj) {
+  let _bootTickTimer = null;
+  let _lastBootServerObj = null;
+
+  function _fmtBootDur(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return m > 0 ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`;
+  }
+
+  function _paintBootBar(serverObj) {
     const card = document.getElementById('dashBootProgressCard');
-    if (!card) return;
+    if (!card) return false;
     if (!serverObj || serverObj.state !== 'starting' || !serverObj.bootStage) {
       card.style.display = 'none';
-      return;
+      return false;
     }
     const bs = serverObj.bootStage;
-    const step = Math.min(bs.totalSteps || 5, Math.max(1, parseInt(bs.step, 10) || 1));
     const total = bs.totalSteps || 5;
-    const pct = Math.round((step / total) * 100);
-    const elSec = Math.max(0, parseInt(bs.elapsedSec, 10) || 0);
-    const mm = Math.floor(elSec / 60);
-    const ss = String(elSec % 60).padStart(2, '0');
+    const step = Math.min(total, Math.max(1, parseInt(bs.step, 10) || 1));
+    let elSec = Math.max(0, parseInt(bs.elapsedSec, 10) || 0);
+    if (bs.startedAtUtc) {
+      const startMs = Date.parse(bs.startedAtUtc);
+      if (Number.isFinite(startMs)) {
+        elSec = Math.max(elSec, Math.floor((Date.now() - startMs) / 1000));
+      }
+    }
+    const estSec = Number(bs.estimatedBootSec || 0);
+    let pct = Math.round((step / total) * 100);
+    let etaPart = 'Learning boot time...';
+    if (estSec > 0) {
+      const avgTxt = _fmtBootDur(estSec);
+      if (elSec < estSec) {
+        const remTxt = _fmtBootDur(estSec - elSec);
+        etaPart = `Est. ~${remTxt} left (avg ${avgTxt})`;
+        pct = Math.min(98, Math.max(4, Math.round((elSec / estSec) * 100)));
+        if (step >= 5 && pct < 92) pct = 92;
+      } else {
+        etaPart = `Almost ready (avg ${avgTxt})`;
+        pct = 96;
+      }
+    }
 
     card.style.display = 'block';
     const lbl = document.getElementById('bootStageLabel');
@@ -126,7 +154,7 @@
     const fill = document.getElementById('bootStageFill');
     const stepsEl = document.getElementById('bootStageSteps');
     if (lbl) lbl.textContent = bs.stageLabel || 'Starting server...';
-    if (meta) meta.textContent = `Step ${step}/${total} • Elapsed ${mm}m ${ss}s`;
+    if (meta) meta.textContent = `Step ${step}/${total} • Elapsed ${_fmtBootDur(elSec)} • ${etaPart}`;
     if (fill) fill.style.width = `${pct}%`;
     if (stepsEl) {
       const names = ['Prepare', 'Init', 'Map Data', 'BattlEye', 'Query'];
@@ -136,6 +164,23 @@
         const prefix = idx < step ? '&#10003; ' : '';
         return `<span class="${cls}">${prefix}${nm}</span>`;
       }).join('');
+    }
+    return true;
+  }
+
+  window.renderBootProgressBar = function renderBootProgressBar(serverObj) {
+    _lastBootServerObj = serverObj;
+    const active = _paintBootBar(serverObj);
+    if (active && !_bootTickTimer) {
+      _bootTickTimer = setInterval(() => {
+        if (!_paintBootBar(_lastBootServerObj)) {
+          clearInterval(_bootTickTimer);
+          _bootTickTimer = null;
+        }
+      }, 1000);
+    } else if (!active && _bootTickTimer) {
+      clearInterval(_bootTickTimer);
+      _bootTickTimer = null;
     }
   };
 

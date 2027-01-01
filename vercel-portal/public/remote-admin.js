@@ -723,17 +723,43 @@
 
     if (activeTab === 'control') {
       const bs = p.bootStage;
-      const bootHtml = (st === 'starting' && bs)
-        ? `<div class="card mb" style="border-color:rgba(56,189,248,0.42);">
+      const bootHtml = (() => {
+        if (st !== 'starting' || !bs) return '';
+        const total = bs.totalSteps || 5;
+        const step = Math.min(total, Math.max(1, parseInt(bs.step, 10) || 1));
+        let elSec = Math.max(0, parseInt(bs.elapsedSec, 10) || 0);
+        if (bs.startedAtUtc) {
+          const startMs = Date.parse(bs.startedAtUtc);
+          if (Number.isFinite(startMs)) elSec = Math.max(elSec, Math.floor((Date.now() - startMs) / 1000));
+        }
+        const fmtD = s => {
+          const n = Math.max(0, Math.floor(s));
+          const m = Math.floor(n / 60);
+          return m > 0 ? `${m}m ${String(n % 60).padStart(2, '0')}s` : `${n}s`;
+        };
+        const estSec = Number(bs.estimatedBootSec || 0);
+        let pct = Math.round((step / total) * 100);
+        let etaTxt = 'Learning boot time...';
+        if (estSec > 0) {
+          if (elSec < estSec) {
+            etaTxt = `Est. ~${fmtD(estSec - elSec)} left (avg ${fmtD(estSec)})`;
+            pct = Math.min(98, Math.max(4, Math.round((elSec / estSec) * 100)));
+            if (step >= 5 && pct < 92) pct = 92;
+          } else {
+            etaTxt = `Almost ready (avg ${fmtD(estSec)})`;
+            pct = 96;
+          }
+        }
+        return `<div class="card mb" style="border-color:rgba(56,189,248,0.42);">
             <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;">
               <strong>${_esc(bs.stageLabel || 'Starting...')}</strong>
-              <span class="muted">Step ${bs.step || 1}/${bs.totalSteps || 5} &bull; ${Math.floor((bs.elapsedSec || 0) / 60)}m ${String((bs.elapsedSec || 0) % 60).padStart(2, '0')}s</span>
+              <span class="muted">Step ${step}/${total} &bull; ${fmtD(elSec)} &bull; ${_esc(etaTxt)}</span>
             </div>
             <div style="height:8px;border-radius:999px;background:#10141d;margin-top:8px;overflow:hidden;">
-              <div style="height:100%;width:${Math.round(((bs.step || 1) / (bs.totalSteps || 5)) * 100)}%;background:linear-gradient(90deg,#38bdf8,#22c55e);"></div>
+              <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width 0.4s ease;"></div>
             </div>
-          </div>`
-        : '';
+          </div>`;
+      })();
       const metrics = Array.isArray(p.metrics) ? p.metrics : [];
       const rams = metrics.map(m => Number(m.ramMB || 0));
       const cpus = metrics.map(m => Number(m.cpuPct || 0));
