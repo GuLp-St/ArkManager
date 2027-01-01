@@ -253,6 +253,11 @@
   .ss-subtabs button.active { background: rgba(56,189,248,0.16); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(56,189,248,0.4); }
   .ss-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px var(--amber); }
   .ss-subtabs button.has-dirty .ss-dot { display: inline-block; }
+  .acc-title-wrap { display: inline-flex; align-items: center; gap: 7px; }
+  .acc-dirty-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px var(--amber); flex-shrink: 0; }
+  .acc-dirty-pill { display: none; padding: 1px 6px; border-radius: 999px; background: rgba(245,158,11,0.22); color: #fcd34d; font-size: 10px; font-weight: 700; line-height: 1.4; }
+  details.has-dirty > summary .acc-dirty-dot { display: inline-block; }
+  details.has-dirty > summary .acc-dirty-pill { display: inline-flex; align-items: center; }
   .ss-panel, .p-panel { display: none; }
   .ss-panel.active, .p-panel.active { display: block; }
   .bmode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }

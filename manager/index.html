@@ -1015,7 +1015,7 @@
           </div>
 
           <details class="settings-acc" id="acc-profile" open>
-            <summary><span class="acc-left"><span class="acc-chev">&#9654;</span><span>Profile Identity &amp; Cross-ARK Cluster</span></span><span class="muted" style="font-size:11.5px; font-weight:500;">profile.json</span></summary>
+            <summary><span class="acc-left"><span class="acc-chev">&#9654;</span><span class="acc-title-wrap"><span>Profile Identity &amp; Cross-ARK Cluster</span><span class="acc-dirty-dot"></span><span class="acc-dirty-pill"></span></span></span><span class="muted" style="font-size:11.5px; font-weight:500;">profile.json</span></summary>
             <div class="acc-body">
               <div class="grid grid-3" style="margin-bottom:12px;">
                 <div class="field" style="margin-bottom:0;"><label>Profile Display Name</label><input id="pmDisplayName" placeholder="My Server" oninput="markSettingsDirty('profile')"></div>
@@ -1030,7 +1030,7 @@
           </details>
 
           <details class="settings-acc" id="acc-config-map" open>
-            <summary><span class="acc-left"><span class="acc-chev">&#9654;</span><span>General Server, Map &amp; Passwords</span></span><span class="muted" style="font-size:11.5px; font-weight:500;">config.bat</span></summary>
+            <summary><span class="acc-left"><span class="acc-chev">&#9654;</span><span class="acc-title-wrap"><span>General Server, Map &amp; Passwords</span><span class="acc-dirty-dot"></span><span class="acc-dirty-pill"></span></span></span><span class="muted" style="font-size:11.5px; font-weight:500;">config.bat</span></summary>
             <div class="acc-body">
               <div class="grid grid-2">
                 <div class="field"><label>Session Name</label><input id="cfg_SESSION_NAME" oninput="markSettingsDirty('config')"></div>
@@ -1048,7 +1048,7 @@
           </details>
 
           <details class="settings-acc" id="acc-config-ports" open>
-            <summary><span class="acc-left"><span class="acc-chev">&#9654;</span><span>Ports, RCON &amp; Steam Branch</span></span><span class="muted" style="font-size:11.5px; font-weight:500;">config.bat</span></summary>
+            <summary><span class="acc-left"><span class="acc-chev">&#9654;</span><span class="acc-title-wrap"><span>Ports, RCON &amp; Steam Branch</span><span class="acc-dirty-dot"></span><span class="acc-dirty-pill"></span></span></span><span class="muted" style="font-size:11.5px; font-weight:500;">config.bat</span></summary>
             <div class="acc-body">
               <div class="grid grid-2">
                 <div class="field"><label>Game Port (UDP, +1 also used)</label><input id="cfg_GAME_PORT" type="number" oninput="markSettingsDirty('config')"></div>
@@ -2225,6 +2225,18 @@ function refreshActivePlayersSubTab() {
   if (activePlayersSubTab === 'players') return loadPlayers();
 }
 
+function discardTabChanges(tab) {
+  if (tab === 'settings' && typeof discardUnsavedSettings === 'function') {
+    discardUnsavedSettings();
+  } else if (tab === 'mods') {
+    if (typeof modsDirtyState !== 'undefined') modsDirtyState = false;
+    if (typeof updateModsSaveBtn === 'function') updateModsSaveBtn();
+  } else if (tab === 'backups') {
+    window.backupScheduleDirtyCount = 0;
+    if (typeof loadBackupSchedule === 'function') loadBackupSchedule();
+  }
+}
+
 async function switchTab(tab) {
   const curActive = document.querySelector('.nav button.active');
   const curTab = curActive ? curActive.dataset.tab : '';
@@ -2233,11 +2245,12 @@ async function switchTab(tab) {
     if (dirtyLabel) {
       const ok = await uiConfirm({
         title: 'Unsaved Changes',
-        message: `You have unsaved changes in ${dirtyLabel}.\n\nSwitch tabs and leave without saving?`,
-        confirmText: 'Leave Tab',
+        message: `You have unsaved changes in ${dirtyLabel}.\n\nLeave tab and discard these unsaved changes?`,
+        confirmText: 'Discard & Leave',
         variant: 'amber'
       });
       if (!ok) return;
+      discardTabChanges(curTab);
     }
   }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -3470,14 +3483,23 @@ function updateBackupPortableVisibility() {
   if (grid) grid.style.gridTemplateColumns = showPull ? 'repeat(auto-fit, minmax(300px, 1fr))' : '1fr';
 }
 
-function populateProfileMetaForm(meta) {
+function populateProfileMetaForm(meta, force = false) {
   if (!meta) return;
-  const dn = document.getElementById('pmDisplayName');
-  const ce = document.getElementById('pmClusterEnabled');
-  const ci = document.getElementById('pmClusterId');
-  if (dn) dn.value = meta.displayName || meta.profileId || '';
-  if (ce) ce.checked = !!meta.clusterEnabled;
-  if (ci) ci.value = meta.clusterId || 'ArkManagerCluster';
+  if (force || !ssDirtyFlags.profile) {
+    const dn = document.getElementById('pmDisplayName');
+    const ce = document.getElementById('pmClusterEnabled');
+    const ci = document.getElementById('pmClusterId');
+    if (dn) dn.value = meta.displayName || meta.profileId || '';
+    if (ce) ce.checked = !!meta.clusterEnabled;
+    if (ci) ci.value = meta.clusterId || 'ArkManagerCluster';
+  }
+  if (force || !ssOrigProfile) {
+    ssOrigProfile = {
+      displayName: String(meta.displayName || meta.profileId || '').trim(),
+      clusterEnabled: !!meta.clusterEnabled,
+      clusterId: String(meta.clusterId || 'ArkManagerCluster').trim()
+    };
+  }
   backupModeState = getEffectiveBackupMode(meta);
   const cs = document.getElementById('schedCloudSync');
   const dl = document.getElementById('schedCloudDeleteLocal');
@@ -4939,14 +4961,203 @@ function downloadLogLines(kind) {
 }
 
 // --- UNIFIED SETTINGS (5 SUB-TABS + COLLAPSIBLE SECTIONS + PER-TAB PRESETS) ---
+const SS_CONFIG_MAP_KEYS = ['SESSION_NAME','MAX_PLAYERS','MAP_NAME','MAP_MOD_ID','ADMIN_PASSWORD','SERVER_PASSWORD'];
+const SS_CONFIG_PORT_KEYS = ['GAME_PORT','QUERY_PORT','ENABLE_RCON','RCON_PORT','USE_BATTLEYE','STEAM_BRANCH'];
+const SS_CONFIG_KEYS = [...SS_CONFIG_MAP_KEYS, ...SS_CONFIG_PORT_KEYS];
 let ssMode = 'visual';
 let activeSettingsTab = 'general';
 let ssDirtyFlags = { profile: false, config: false, launch: false };
+let ssOrigProfile = null;
+let ssOrigConfig = null;
+let ssOrigLaunch = null;
 let iniState = {
   gus: { entries: [], dirty: {} },
   game: { entries: [], dirty: {} },
   engine: { entries: [], dirty: {} }
 };
+
+function cloneLaunchState(st) {
+  const src = st || {};
+  return {
+    flags: JSON.parse(JSON.stringify(src.flags || {})),
+    urlParams: JSON.parse(JSON.stringify(src.urlParams || {})),
+    customFlags: JSON.parse(JSON.stringify(asArr(src.customFlags))),
+    customUrlParams: JSON.parse(JSON.stringify(asArr(src.customUrlParams)))
+  };
+}
+
+function getProfileDiffCount() {
+  if (!ssOrigProfile) return 0;
+  let cnt = 0;
+  const dn = document.getElementById('pmDisplayName');
+  const ce = document.getElementById('pmClusterEnabled');
+  const ci = document.getElementById('pmClusterId');
+  if (dn && dn.value.trim() !== ssOrigProfile.displayName) cnt++;
+  if (ce && !!ce.checked !== ssOrigProfile.clusterEnabled) cnt++;
+  if (ci && (ci.value.trim() || 'ArkManagerCluster') !== ssOrigProfile.clusterId) cnt++;
+  return cnt;
+}
+
+function getConfigDiffCount(keys = SS_CONFIG_KEYS) {
+  if (!ssOrigConfig) return 0;
+  let cnt = 0;
+  keys.forEach(k => {
+    const el = document.getElementById('cfg_' + k);
+    if (!el) return;
+    if (String(el.value ?? '').trim() !== String(ssOrigConfig[k] ?? '')) cnt++;
+  });
+  return cnt;
+}
+
+function isLaunchStdDirty(kind, key) {
+  if (!ssOrigLaunch) return false;
+  const bucketName = kind === 'url' ? 'urlParams' : 'flags';
+  const schemaList = kind === 'url' ? asArr(SCHEMA.launchUrlParams) : asArr(SCHEMA.launchFlags);
+  const def = schemaList.find(d => d.key === key);
+  const defVal = def && def.defaultVal !== undefined ? String(def.defaultVal) : '';
+  const o = (ssOrigLaunch[bucketName] || {})[key];
+  const c = (launchState[bucketName] || {})[key];
+  const origEn = !!(o && o.enabled);
+  const curEn = !!(c && c.enabled);
+  if (curEn !== origEn) return true;
+  if (!curEn) return false;
+  const origVal = String((o && o.value !== undefined) ? o.value : defVal).trim();
+  const curVal = String((c && c.value !== undefined) ? c.value : defVal).trim();
+  return curVal !== origVal;
+}
+
+function countCustomListDiff(curArr, origArr) {
+  const serialize = x => `${x && x.enabled ? 1 : 0}|${String((x && x.name) || '').trim()}|${String((x && x.value) || '').trim()}`;
+  const curMap = {};
+  const origMap = {};
+  asArr(curArr).forEach(x => { const k = serialize(x); curMap[k] = (curMap[k] || 0) + 1; });
+  asArr(origArr).forEach(x => { const k = serialize(x); origMap[k] = (origMap[k] || 0) + 1; });
+  const allKeys = new Set([...Object.keys(curMap), ...Object.keys(origMap)]);
+  let added = 0;
+  let removed = 0;
+  allKeys.forEach(k => {
+    const d = (curMap[k] || 0) - (origMap[k] || 0);
+    if (d > 0) added += d;
+    else if (d < 0) removed += -d;
+  });
+  return Math.max(added, removed);
+}
+
+function getLaunchDiffInfo() {
+  if (!ssOrigLaunch) return { total: 0, byCat: {} };
+  const byCat = {};
+  let total = 0;
+  const bump = (cat, n = 1) => {
+    if (!n) return;
+    byCat[cat] = (byCat[cat] || 0) + n;
+    total += n;
+  };
+  asArr(SCHEMA.launchFlags).forEach(def => {
+    if (isLaunchStdDirty('flag', def.key)) bump(def.category || 'Core & Performance');
+  });
+  asArr(SCHEMA.launchUrlParams).forEach(def => {
+    if (isLaunchStdDirty('url', def.key)) bump('URL Parameters');
+  });
+  const customDiff = countCustomListDiff(launchState.customFlags, ssOrigLaunch.customFlags)
+    + countCustomListDiff(launchState.customUrlParams, ssOrigLaunch.customUrlParams);
+  if (customDiff > 0) bump('Custom', customDiff);
+  return { total, byCat };
+}
+
+function isIniEntryDirty(e) {
+  const curEn = !!e.enabled;
+  const origEn = !!e.origEnabled;
+  if (curEn !== origEn) return true;
+  if (!curEn) return false;
+  return String(e.value ?? '') !== String(e.origValue ?? '');
+}
+
+function syncIniEntryDirty(file, e, rowEl) {
+  const st = iniState[file];
+  if (!st || !e) return false;
+  const dirty = isIniEntryDirty(e);
+  if (dirty) {
+    st.dirty[e.id] = { section: e.section, key: e.key, enabled: e.enabled, value: e.value };
+  } else {
+    delete st.dirty[e.id];
+  }
+  if (rowEl) rowEl.classList.toggle('dirty', dirty);
+  return dirty;
+}
+
+function setAccDirtyBadge(el, count) {
+  if (!el) return;
+  const n = Number(count) || 0;
+  el.classList.toggle('has-dirty', n > 0);
+  const pill = el.querySelector(':scope > summary .acc-dirty-pill');
+  if (pill) pill.textContent = n > 0 ? String(n) : '';
+}
+
+function updateAccordionDirtyIndicators(profCnt, cfgMapCnt, cfgPortCnt, launchByCat) {
+  setAccDirtyBadge(document.getElementById('acc-profile'), profCnt);
+  setAccDirtyBadge(document.getElementById('acc-config-map'), cfgMapCnt);
+  setAccDirtyBadge(document.getElementById('acc-config-ports'), cfgPortCnt);
+
+  const launchWrap = document.getElementById('launchOptionsContainer');
+  if (launchWrap) {
+    launchWrap.querySelectorAll('details.sub-acc[data-cat]').forEach(d => {
+      const cat = d.getAttribute('data-cat');
+      setAccDirtyBadge(d, (launchByCat && launchByCat[cat]) || 0);
+    });
+  }
+
+  ['gus', 'game', 'engine'].forEach(file => {
+    const wrap = document.getElementById('container-' + file);
+    if (!wrap || !iniState[file]) return;
+    const byCat = {};
+    asArr(iniState[file].entries).forEach(e => {
+      if (iniState[file].dirty[e.id]) {
+        byCat[e.category] = (byCat[e.category] || 0) + 1;
+      }
+    });
+    wrap.querySelectorAll('details.sub-acc[data-cat]').forEach(d => {
+      const cat = d.getAttribute('data-cat');
+      setAccDirtyBadge(d, byCat[cat] || 0);
+    });
+  });
+}
+
+function discardUnsavedSettings() {
+  if (ssOrigProfile) {
+    const dn = document.getElementById('pmDisplayName');
+    const ce = document.getElementById('pmClusterEnabled');
+    const ci = document.getElementById('pmClusterId');
+    if (dn) dn.value = ssOrigProfile.displayName;
+    if (ce) ce.checked = ssOrigProfile.clusterEnabled;
+    if (ci) ci.value = ssOrigProfile.clusterId;
+  }
+  if (ssOrigConfig) {
+    SS_CONFIG_KEYS.forEach(k => {
+      const el = document.getElementById('cfg_' + k);
+      if (el) el.value = ssOrigConfig[k] ?? '';
+    });
+    syncMapSelectFromValue('cfg', ssOrigConfig.MAP_NAME || 'TheIsland', ssOrigConfig.MAP_MOD_ID || '');
+  }
+  if (ssOrigLaunch) {
+    launchState = cloneLaunchState(ssOrigLaunch);
+  }
+  ['gus', 'game', 'engine'].forEach(file => {
+    const st = iniState[file];
+    if (!st) return;
+    st.entries = asArr(st.entries).filter(e => !e.isNewCustom);
+    st.entries.forEach(e => {
+      e.enabled = !!e.origEnabled;
+      e.value = String(e.origValue ?? '');
+    });
+    st.dirty = {};
+  });
+  ssDirtyFlags = { profile: false, config: false, launch: false };
+  renderLaunchOptions();
+  renderIniFileAccordion('gus');
+  renderIniFileAccordion('game');
+  renderIniFileAccordion('engine');
+  updatePendingSaveBadge();
+}
 
 function switchSettingsTab(tab) {
   activeSettingsTab = tab;
@@ -4982,15 +5193,24 @@ function expandAllSettings(open) {
   panel.querySelectorAll('details.settings-acc, details.sub-acc').forEach(d => { d.open = open; });
 }
 function markSettingsDirty(bucket) {
-  ssDirtyFlags[bucket] = true;
   updatePendingSaveBadge();
 }
 function updatePendingSaveBadge() {
-  const generalDirty = !!(ssDirtyFlags.profile || ssDirtyFlags.config);
-  const launchDirty = !!ssDirtyFlags.launch;
-  const gusDirty = Object.keys(iniState.gus.dirty).length > 0;
-  const gameDirty = Object.keys(iniState.game.dirty).length > 0;
-  const engineDirty = Object.keys(iniState.engine.dirty).length > 0;
+  const profCnt = getProfileDiffCount();
+  const cfgMapCnt = getConfigDiffCount(SS_CONFIG_MAP_KEYS);
+  const cfgPortCnt = getConfigDiffCount(SS_CONFIG_PORT_KEYS);
+  const genCnt = profCnt + cfgMapCnt + cfgPortCnt;
+  const launchInfo = getLaunchDiffInfo();
+  const launchCnt = launchInfo.total;
+  const gusCnt = Object.keys(iniState.gus.dirty).length;
+  const gameCnt = Object.keys(iniState.game.dirty).length;
+  const engCnt = Object.keys(iniState.engine.dirty).length;
+
+  ssDirtyFlags = {
+    profile: profCnt > 0,
+    config: (cfgMapCnt + cfgPortCnt) > 0,
+    launch: launchCnt > 0
+  };
 
   const setDot = (tab, isDirty, cnt) => {
     const btn = document.querySelector(`.ss-subtabs button[data-sstab="${tab}"]`);
@@ -5009,16 +5229,13 @@ function updatePendingSaveBadge() {
       badge.remove();
     }
   };
-  const gusCnt = Object.keys(iniState.gus.dirty).length;
-  const gameCnt = Object.keys(iniState.game.dirty).length;
-  const engCnt = Object.keys(iniState.engine.dirty).length;
-  const genCnt = (ssDirtyFlags.profile ? 1 : 0) + (ssDirtyFlags.config ? 1 : 0);
-  const launchCnt = ssDirtyFlags.launch ? 1 : 0;
-  setDot('general', generalDirty, genCnt);
-  setDot('launch', launchDirty, launchCnt);
-  setDot('gus', gusDirty, gusCnt);
-  setDot('game', gameDirty, gameCnt);
-  setDot('engine', engineDirty, engCnt);
+  setDot('general', genCnt > 0, genCnt);
+  setDot('launch', launchCnt > 0, launchCnt);
+  setDot('gus', gusCnt > 0, gusCnt);
+  setDot('game', gameCnt > 0, gameCnt);
+  setDot('engine', engCnt > 0, engCnt);
+
+  updateAccordionDirtyIndicators(profCnt, cfgMapCnt, cfgPortCnt, launchInfo.byCat);
 
   const count = genCnt + launchCnt + gusCnt + gameCnt + engCnt;
   window.getSettingsDirtyCount = () => count;
@@ -5045,7 +5262,7 @@ async function loadUnifiedSettings() {
     loadIniFileStructured('game'),
     loadIniFileStructured('engine')
   ]);
-  populateProfileMetaForm(activeProfileMetaState);
+  populateProfileMetaForm(activeProfileMetaState, true);
   updatePendingSaveBadge();
 }
 
@@ -5054,6 +5271,12 @@ async function loadConfig() {
   if (!data.ok) return;
   Object.keys(data.config).forEach(k => { const el = document.getElementById('cfg_' + k); if (el) el.value = data.config[k] ?? ''; });
   syncMapSelectFromValue('cfg', data.config.MAP_NAME || 'TheIsland', data.config.MAP_MOD_ID || '');
+  const snap = {};
+  SS_CONFIG_KEYS.forEach(k => {
+    const el = document.getElementById('cfg_' + k);
+    snap[k] = el ? String(el.value ?? '').trim() : String(data.config[k] ?? '').trim();
+  });
+  ssOrigConfig = snap;
 }
 
 function iniEntryId(section, key) { return section.toLowerCase() + '||' + key.toLowerCase(); }
@@ -5070,7 +5293,7 @@ async function loadIniFileStructured(file) {
   schemaList.forEach(def => {
     const id = iniEntryId(def.section, def.key);
     if (byId[id]) return;
-    const e = { id, section: def.section, key: def.key, label: def.label || def.key, category: def.category || def.section, type: def.type || 'text', defaultVal: def.defaultVal ?? '', desc: def.desc || '', enabled: false, value: def.defaultVal ?? '', isCustom: false };
+    const e = { id, section: def.section, key: def.key, label: def.label || def.key, category: def.category || def.section, type: def.type || 'text', defaultVal: def.defaultVal ?? '', desc: def.desc || '', enabled: false, value: def.defaultVal ?? '', origEnabled: false, origValue: String(def.defaultVal ?? ''), isCustom: false };
     byId[id] = e; entries.push(e);
   });
 
@@ -5081,11 +5304,11 @@ async function loadIniFileStructured(file) {
     Object.entries(kvObj).forEach(([k, v]) => {
       const id = iniEntryId(secName, k);
       const valStr = String(v ?? '');
-      if (byId[id]) { byId[id].enabled = true; byId[id].value = valStr; }
+      if (byId[id]) { byId[id].enabled = true; byId[id].value = valStr; byId[id].origEnabled = true; byId[id].origValue = valStr; }
       else {
         const lv = valStr.trim().toLowerCase();
         const inferred = (lv === 'true' || lv === 'false') ? 'bool' : (/^-?\d+(\.\d+)?$/.test(valStr.trim()) ? 'number' : 'text');
-        const e = { id, section: secName, key: k, label: k, category: `[${secName}] (Mod / Custom)`, type: inferred, defaultVal: valStr, desc: `Detected in [${secName}] on disk.`, enabled: true, value: valStr, isCustom: true };
+        const e = { id, section: secName, key: k, label: k, category: `[${secName}] (Mod / Custom)`, type: inferred, defaultVal: valStr, desc: `Detected in [${secName}] on disk.`, enabled: true, value: valStr, origEnabled: true, origValue: valStr, isCustom: true };
         byId[id] = e; entries.push(e);
       }
     });
@@ -5190,9 +5413,16 @@ function renderIniFileAccordion(file) {
         <div class="param-ctrl">${ctrl}</div>
       </div>`;
     }).join('');
-    return `<details class="sub-acc" data-cat="${escAttr(g)}"${autoOpen}><summary><span>${escHtml(g)}</span><span class="muted sub-acc-count" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${cards}</div></div></details>`;
+    return `<details class="sub-acc" data-cat="${escAttr(g)}"${autoOpen}><summary><span class="acc-title-wrap"><span>${escHtml(g)}</span><span class="acc-dirty-dot"></span><span class="acc-dirty-pill"></span></span><span class="muted sub-acc-count" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${cards}</div></div></details>`;
   }).join('');
   preserveSettingsScroll(() => { wrap.innerHTML = html; });
+  const byCat = {};
+  asArr(st.entries).forEach(e => {
+    if (st.dirty[e.id]) byCat[e.category] = (byCat[e.category] || 0) + 1;
+  });
+  wrap.querySelectorAll('details.sub-acc[data-cat]').forEach(d => {
+    setAccDirtyBadge(d, byCat[d.getAttribute('data-cat')] || 0);
+  });
 }
 
 function onIniToggle(file, id, checked) {
@@ -5200,9 +5430,9 @@ function onIniToggle(file, id, checked) {
   const e = st.entries.find(x => x.id === id);
   if (!e) return;
   e.enabled = checked;
-  st.dirty[id] = { section: e.section, key: e.key, enabled: checked, value: e.value };
   const row = document.getElementById(`inir_${file}_${id}`);
-  if (row) { row.classList.toggle('enabled', checked); row.classList.add('dirty'); updateSubAccActiveCount(row); }
+  syncIniEntryDirty(file, e, row);
+  if (row) { row.classList.toggle('enabled', checked); updateSubAccActiveCount(row); }
   updatePendingSaveBadge();
 }
 function onIniVal(file, id, val) {
@@ -5210,9 +5440,9 @@ function onIniVal(file, id, val) {
   const e = st.entries.find(x => x.id === id);
   if (!e) return;
   e.value = val; e.enabled = true;
-  st.dirty[id] = { section: e.section, key: e.key, enabled: true, value: val };
   const row = document.getElementById(`inir_${file}_${id}`);
-  if (row) { row.classList.add('enabled', 'dirty'); const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = true; updateSubAccActiveCount(row); }
+  syncIniEntryDirty(file, e, row);
+  if (row) { row.classList.add('enabled'); const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = true; updateSubAccActiveCount(row); }
   updatePendingSaveBadge();
 }
 function addCustomIniEntry(file) {
@@ -5224,8 +5454,8 @@ function addCustomIniEntry(file) {
   const id = iniEntryId(section, key);
   let e = st.entries.find(x => x.id === id);
   if (e) { e.enabled = true; e.value = value; }
-  else { e = { id, section, key, label: key, category: `[${section}] (Mod / Custom)`, type: 'text', defaultVal: value, desc: 'Added custom setting.', enabled: true, value, isCustom: true }; st.entries.unshift(e); }
-  st.dirty[id] = { section: e.section, key: e.key, enabled: true, value };
+  else { e = { id, section, key, label: key, category: `[${section}] (Mod / Custom)`, type: 'text', defaultVal: value, desc: 'Added custom setting.', enabled: true, value, origEnabled: false, origValue: '', isCustom: true, isNewCustom: true }; st.entries.unshift(e); }
+  syncIniEntryDirty(file, e, null);
   document.getElementById('customKey-' + file).value = '';
   document.getElementById('customVal-' + file).value = '';
   renderIniFileAccordion(file);
@@ -5248,8 +5478,8 @@ function applyIniPresetMap(file, section, kvMap) {
     let e = st.entries.find(x => x.id === id);
     const valStr = String(v);
     if (e) { e.enabled = true; e.value = valStr; }
-    else { e = { id, section, key: k, label: k, category: section, type: 'text', defaultVal: valStr, desc: '', enabled: true, value: valStr, isCustom: false }; st.entries.push(e); }
-    st.dirty[id] = { section: e.section, key: e.key, enabled: true, value: valStr };
+    else { e = { id, section, key: k, label: k, category: section, type: 'text', defaultVal: valStr, desc: '', enabled: true, value: valStr, origEnabled: false, origValue: '', isCustom: false, isNewCustom: true }; st.entries.push(e); }
+    syncIniEntryDirty(file, e, null);
   });
   renderIniFileAccordion(file);
 }
@@ -5286,7 +5516,6 @@ function applyLaunchPreset(name) {
   } else if (name === 'minimal') {
     setFlags(['-server', '-log'], ['-usecache', '-useallavailablecores', '-crossplay', '-servergamelog', '-servergamelogincludetribelogs', '-ServerRCONOutputTribeLogs', '-NoHangDetection']);
   }
-  ssDirtyFlags.launch = true;
   renderLaunchOptions();
   updatePendingSaveBadge();
   toast(`Applied Launch preset (${name.replace('_', ' ')}) — click Save All Changes.`, 'warn');
@@ -5412,6 +5641,7 @@ async function loadLaunchOptions() {
     customUrlParams: asArr(o.customUrlParams)
   };
   if (data.useCacheDeferred) launchUseCacheInfo = data.useCacheDeferred;
+  ssOrigLaunch = cloneLaunchState(launchState);
   document.getElementById('launchPreviewBox').textContent = data.preview || '(Preview unavailable)';
   renderLaunchOptions();
 }
@@ -5487,7 +5717,8 @@ function renderLaunchOptions() {
       ctrl = `<div class="param-ctrl"><input type="${def.type === 'number' ? 'number' : 'text'}" step="any" value="${escAttr(st.value ?? def.defaultVal ?? '')}" placeholder="${escAttr(def.defaultVal || 'value')}" ${st.enabled ? '' : 'disabled'} oninput="setLaunchVal('${kind}','${keyEsc}',this.value)"></div>`;
     }
     const isDeferredUseCache = (kind === 'flag' && def.key.toLowerCase() === '-usecache' && !!(launchUseCacheInfo && launchUseCacheInfo.deferred));
-    const rowCls = isDeferredUseCache ? 'deferred' : (st.enabled ? 'enabled' : '');
+    const rowDirtyCls = (!isDeferredUseCache && isLaunchStdDirty(kind, def.key)) ? ' dirty' : '';
+    const rowCls = (isDeferredUseCache ? 'deferred' : (st.enabled ? 'enabled' : '')) + rowDirtyCls;
     const chkAttr = isDeferredUseCache ? 'disabled' : (st.enabled ? 'checked' : '');
     const pillHtml = isDeferredUseCache
       ? `<span class="nav-pill" style="font-size:10px; background:var(--amber-bg); color:var(--amber);">AUTO NEXT LAUNCH</span>`
@@ -5495,7 +5726,7 @@ function renderLaunchOptions() {
     const deferredNote = isDeferredUseCache
       ? `<div style="font-size:11.5px; color:#fcd34d; margin-top:2px;">Fresh install (${launchUseCacheInfo.missingCount} mod(s) missing locally) &mdash; locked off for first launch; will automatically enable on your next launch.</div>`
       : '';
-    return `<div class="param-row ${rowCls}">
+    return `<div class="param-row ${rowCls}" data-launch-kind="${kind}" data-launch-key="${keyEsc}">
       <div class="param-head">
         <label><input type="checkbox" ${chkAttr} onchange="toggleLaunchOpt('${kind}','${keyEsc}',this.checked,this)"><span>${escHtml(def.label)}</span></label>
         ${pillHtml}
@@ -5513,9 +5744,13 @@ function renderLaunchOptions() {
     const act = items.filter(i => i.enabled).length;
     const isOpen = q ? true : (prev.hasExisting ? prev.openSet.has(cat) : ci === 0);
     const autoOpen = isOpen ? ' open' : '';
-    return `<details class="sub-acc" data-cat="${escAttr(cat)}"${autoOpen}><summary><span>${escHtml(cat)}</span><span class="muted sub-acc-count" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${items.map(renderCard).join('')}</div></div></details>`;
+    return `<details class="sub-acc" data-cat="${escAttr(cat)}"${autoOpen}><summary><span class="acc-title-wrap"><span>${escHtml(cat)}</span><span class="acc-dirty-dot"></span><span class="acc-dirty-pill"></span></span><span class="muted sub-acc-count" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${items.map(renderCard).join('')}</div></div></details>`;
   }).join('');
   preserveSettingsScroll(() => { wrap.innerHTML = html; });
+  const lInfo = getLaunchDiffInfo();
+  wrap.querySelectorAll('details.sub-acc[data-cat]').forEach(d => {
+    setAccDirtyBadge(d, lInfo.byCat[d.getAttribute('data-cat')] || 0);
+  });
 }
 
 function toggleLaunchOpt(kind, key, checked, cbEl) {
@@ -5530,24 +5765,27 @@ function toggleLaunchOpt(kind, key, checked, cbEl) {
   const def = schemaList.find(d => d.key === key);
   if (!bucket[key]) bucket[key] = { enabled: checked, value: def ? (def.defaultVal || '') : '' };
   else bucket[key].enabled = checked;
-  markSettingsDirty('launch');
   const activeOnly = !!(document.getElementById('ssActiveOnly') && document.getElementById('ssActiveOnly').checked);
   if (cbEl && !activeOnly) {
     const row = cbEl.closest('.param-row');
     if (row) {
       row.classList.toggle('enabled', !!checked);
+      row.classList.toggle('dirty', isLaunchStdDirty(kind, key));
       row.querySelectorAll('.param-ctrl input, .param-ctrl select').forEach(inp => { inp.disabled = !checked; });
       updateSubAccActiveCount(row);
     }
   } else {
     renderLaunchOptions();
   }
+  updatePendingSaveBadge();
 }
 function setLaunchVal(kind, key, val) {
   const bucket = kind === 'url' ? launchState.urlParams : launchState.flags;
   if (!bucket[key]) bucket[key] = { enabled: true, value: val };
   else bucket[key].value = val;
-  markSettingsDirty('launch');
+  const row = document.querySelector(`#launchOptionsContainer .param-row[data-launch-kind="${kind}"][data-launch-key="${key.replace(/"/g, '\\"')}"]`);
+  if (row) row.classList.toggle('dirty', isLaunchStdDirty(kind, key));
+  updatePendingSaveBadge();
 }
 function toggleCustomLaunch(kind, idx, checked, cbEl) {
   const arr = kind === 'customFlag' ? launchState.customFlags : launchState.customUrlParams;
