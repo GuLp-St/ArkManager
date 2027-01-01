@@ -564,7 +564,8 @@
         <div class="card mb">
           <div class="grid grid-4">
             <div style="grid-column: span 2;">
-              <div class="stat-label">Creature</div>
+              <div class="stat-label">Creature <span class="muted" id="dodoCreatureCount" style="font-weight:400;"></span></div>
+              <input id="dodoSearch" class="input" placeholder="Filter creatures (e.g. Moschops, Ovis, Ichthy, Otter)..." oninput="filterDodoSelect()" style="width:100%;margin-bottom:6px;">
               <select id="dodoCreature" class="input" style="width:100%;" onchange="renderDododex()"></select>
             </div>
             <div>
@@ -678,6 +679,7 @@
   <div class="toast-wrap" id="toastWrap"></div>
 
 <script src="/caballus-map-data.js"></script>
+<script src="/ark-creatures-extra.js"></script>
 <script src="/ark-data.js"></script>
 <script>
 const D = window.ARK_DATA;
@@ -2291,8 +2293,9 @@ function jumpToHeatmap(mode, id) {
 }
 function jumpToDododex(cid) {
   switchTab('dododex');
-  document.getElementById('dodoCreature').value = cid;
-  renderDododex();
+  const srch = document.getElementById('dodoSearch');
+  if (srch && srch.value) { srch.value = ''; filterDodoSelect(cid); }
+  else { document.getElementById('dodoCreature').value = cid; renderDododex(); }
 }
 function jumpToResource(rid) {
   jumpToHeatmap('resources', rid);
@@ -2519,11 +2522,35 @@ function drawHeatmap() {
 }
 
 // --- DODODEX CALCULATOR ---
-function populateDodoSelect() {
+function filterDodoSelect(preferredId) {
   const sel = document.getElementById('dodoCreature');
-  const sorted = [...D.CREATURES].sort((a,b) => a.name.localeCompare(b.name));
-  sel.innerHTML = sorted.map(c => `<option value="${c.id}">${c.name} (${c.tameType.toUpperCase()})</option>`).join('');
-  sel.value = 'core_rex';
+  const qEl = document.getElementById('dodoSearch');
+  const cntEl = document.getElementById('dodoCreatureCount');
+  const q = (qEl ? qEl.value : '').trim().toLowerCase();
+  const prev = preferredId || sel.value || 'core_rex';
+  const sorted = [...D.CREATURES].sort((a, b) => a.name.localeCompare(b.name));
+  const filtered = q
+    ? sorted.filter(c =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.bp || '').toLowerCase().includes(q) ||
+        (c.note || '').toLowerCase().includes(q)
+      )
+    : sorted;
+  if (cntEl) cntEl.textContent = q ? `(${filtered.length} / ${sorted.length})` : `(${sorted.length})`;
+  if (!filtered.length) {
+    sel.innerHTML = `<option value="">No matching creatures</option>`;
+    return;
+  }
+  sel.innerHTML = filtered.map(c => `<option value="${c.id}">${c.name} (${c.tameType.toUpperCase()})</option>`).join('');
+  if (filtered.some(c => c.id === prev)) {
+    sel.value = prev;
+  } else {
+    sel.value = filtered[0].id;
+  }
+  if (typeof renderDododex === 'function') renderDododex();
+}
+function populateDodoSelect() {
+  filterDodoSelect('core_rex');
 }
 function setDodoLvl(l) { document.getElementById('dodoLevel').value = l; renderDododex(); }
 function renderDododex() {

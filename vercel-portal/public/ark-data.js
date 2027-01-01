@@ -111,7 +111,17 @@
     corpse:        { name: 'Fresh Dino Corpses', aff: 300, food: 100, resId: null, img: 'https://ark.wiki.gg/images/thumb/Raw_Meat.png/64px-Raw_Meat.png' },
     spore:         { name: 'Aquatic Mushroom / Bio Toxin', aff: 150, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Aquatic_Mushroom.png/64px-Aquatic_Mushroom.png' },
     rotten:        { name: 'Spoiled Meat', aff: 100, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Spoiled_Meat.png/64px-Spoiled_Meat.png' },
-    egg_magma:     { name: 'Magmasaur Egg', aff: 450, food: 80, resId: null, img: 'https://ark.wiki.gg/images/thumb/Magmasaur_Egg.png/64px-Magmasaur_Egg.png' }
+    egg_magma:     { name: 'Magmasaur Egg', aff: 450, food: 80, resId: null, img: 'https://ark.wiki.gg/images/thumb/Magmasaur_Egg.png/64px-Magmasaur_Egg.png' },
+    veggie_cake:   { name: 'Sweet Vegetable Cake', aff: 600, food: 100, resId: null, img: 'https://ark.wiki.gg/images/thumb/Sweet_Vegetable_Cake.png/64px-Sweet_Vegetable_Cake.png' },
+    beer:          { name: 'Beer Jar', aff: 400, food: 80, resId: null, img: 'https://ark.wiki.gg/images/thumb/Beer_Jar.png/64px-Beer_Jar.png' },
+    broth:         { name: 'Broth of Enlightenment', aff: 500, food: 80, resId: null, img: 'https://ark.wiki.gg/images/thumb/Broth_of_Enlightenment.png/64px-Broth_of_Enlightenment.png' },
+    deathworm_horn:{ name: 'Deathworm Horn', aff: 400, food: 80, resId: 'res_horn', img: 'https://ark.wiki.gg/images/thumb/Deathworm_Horn.png/64px-Deathworm_Horn.png' },
+    sap:           { name: 'Sap', aff: 120, food: 30, resId: 'res_sap', img: 'https://ark.wiki.gg/images/thumb/Sap.png/64px-Sap.png' },
+    rare_mushroom: { name: 'Rare Mushroom', aff: 90, food: 25, resId: 'res_rareshroom', img: 'https://ark.wiki.gg/images/thumb/Rare_Mushroom.png/64px-Rare_Mushroom.png' },
+    angler_gel:    { name: 'AnglerGel', aff: 150, food: 30, resId: 'res_anglergel', img: 'https://ark.wiki.gg/images/thumb/AnglerGel.png/64px-AnglerGel.png' },
+    egg_any:       { name: 'Eggs (Giga/Quetz/Rex best)', aff: 300, food: 50, resId: null, img: 'https://ark.wiki.gg/images/thumb/Rex_Egg.png/64px-Rex_Egg.png' },
+    biotoxin_food: { name: 'Bio Toxin', aff: 180, food: 40, resId: 'res_biotoxin', img: 'https://ark.wiki.gg/images/thumb/Bio_Toxin.png/64px-Bio_Toxin.png' },
+    mutagen:       { name: 'Mutagen', aff: 450, food: 100, resId: 'res_mutagen', img: 'https://ark.wiki.gg/images/thumb/Mutagen.png/64px-Mutagen.png' }
   };
 
   // Narcotic items
@@ -1779,11 +1789,11 @@
 
   const CARRY_CARRIERS = {
     human:    { name: 'Human (Player)', cid: null, img: CARRY_EXTRA_IMGS.human, tag: 'Shoulder' },
-    kapro:    { name: 'Kaprosuchus',    cid: null, img: CARRY_EXTRA_IMGS.kapro, tag: 'Jaws' },
-    megalo:   { name: 'Megalosaurus',   cid: null, img: CARRY_EXTRA_IMGS.megalo, tag: 'Jaws' },
-    mammoth:  { name: 'Mammoth',        cid: null, img: CARRY_EXTRA_IMGS.mammoth, tag: 'Trunk' },
-    karkinos: { name: 'Karkinos',       cid: null, img: CARRY_EXTRA_IMGS.karkinos, tag: '2x Claws' },
-    tapejara: { name: 'Tapejara',       cid: null, img: CARRY_EXTRA_IMGS.tapejara },
+    kapro:    { name: 'Kaprosuchus',    cid: 'ase_kaprosuchus',  img: CARRY_EXTRA_IMGS.kapro, tag: 'Jaws' },
+    megalo:   { name: 'Megalosaurus',   cid: 'ase_megalosaurus', img: CARRY_EXTRA_IMGS.megalo, tag: 'Jaws' },
+    mammoth:  { name: 'Mammoth',        cid: 'ase_mammoth',      img: CARRY_EXTRA_IMGS.mammoth, tag: 'Trunk' },
+    karkinos: { name: 'Karkinos',       cid: 'ase_karkinos',     img: CARRY_EXTRA_IMGS.karkinos, tag: '2x Claws' },
+    tapejara: { name: 'Tapejara',       cid: 'ase_tapejara',     img: CARRY_EXTRA_IMGS.tapejara },
     pt:       { name: 'Pteranodon',     cid: 'core_pt' },
     griffin:  { name: 'Griffin',        cid: 'nat_griffin' },
     tropeo:   { name: 'Tropeognathus',  cid: 'dlc_tropeo' },
@@ -1866,7 +1876,7 @@
     const carriedBy = byKeys.map(k => {
       const meta = CARRY_CARRIERS[k];
       if (!meta) return null;
-      const img = meta.cid ? (IMAGES[meta.cid] || '') : (meta.img || '');
+      const img = (meta.cid && IMAGES[meta.cid]) ? IMAGES[meta.cid] : (meta.img || '');
       let tag = meta.tag || '';
       if (creature.id === 'nat_ferox' && k === 'human') tag = 'Shoulder (Small)';
       return { name: meta.name, cid: meta.cid || null, img, tag };
@@ -1892,7 +1902,48 @@
     };
   }
 
-  CREATURES.forEach(c => { c.img = IMAGES[c.id] || ''; c.photo = CREATURE_PHOTOS[c.id] || c.img; });
+  // Merge generated full ASE creature roster from ark-creatures-extra.js (non-destructive)
+  const EXTRA = window.ARK_EXTRA_CREATURES;
+  if (EXTRA && Array.isArray(EXTRA.creatures)) {
+    const existingIds = new Set(CREATURES.map(c => c.id));
+    EXTRA.creatures.forEach(c => {
+      if (!c || !c.id || existingIds.has(c.id)) return;
+      existingIds.add(c.id);
+      if (c.img && !IMAGES[c.id]) IMAGES[c.id] = c.img;
+      if (c.photo && !CREATURE_PHOTOS[c.id]) CREATURE_PHOTOS[c.id] = c.photo;
+      CREATURES.push(c);
+    });
+    if (EXTRA.saddles) Object.keys(EXTRA.saddles).forEach(k => { if (!SADDLES[k]) SADDLES[k] = EXTRA.saddles[k]; });
+    if (EXTRA.incubation) Object.keys(EXTRA.incubation).forEach(k => { if (!EGG_INCUBATION[k]) EGG_INCUBATION[k] = EXTRA.incubation[k]; });
+    if (EXTRA.dragWeights) Object.keys(EXTRA.dragWeights).forEach(k => { if (DRAG_WEIGHTS[k] === undefined) DRAG_WEIGHTS[k] = EXTRA.dragWeights[k]; });
+    if (EXTRA.carriedBy) Object.keys(EXTRA.carriedBy).forEach(k => { if (!CARRIED_BY_MAP[k]) CARRIED_BY_MAP[k] = EXTRA.carriedBy[k]; });
+    if (EXTRA.carrierCapabilities) Object.keys(EXTRA.carrierCapabilities).forEach(k => { if (!CARRIER_CAPABILITIES[k]) CARRIER_CAPABILITIES[k] = EXTRA.carrierCapabilities[k]; });
+  }
+
+  // Auto-link Kibble egg-layers & Resource topHarvesters to matching CREATURES entries
+  const creatureByLowerName = {};
+  CREATURES.forEach(c => { creatureByLowerName[String(c.name || '').toLowerCase()] = c.id; });
+  Object.keys(KIBBLE_RECIPES).forEach(k => {
+    const rec = KIBBLE_RECIPES[k];
+    if (!rec || !Array.isArray(rec.eggCreatures)) return;
+    rec.eggCreatures.forEach(item => {
+      if (item && !item.cid && item.name) {
+        const hit = creatureByLowerName[item.name.toLowerCase()];
+        if (hit) item.cid = hit;
+      }
+    });
+  });
+  RESOURCES.forEach(r => {
+    if (!r || !Array.isArray(r.topHarvesters)) return;
+    r.topHarvesters.forEach(h => {
+      if (h && !h.cid && h.name) {
+        const base = h.name.replace(/\s*\([^)]*\)\s*/g, '').trim().toLowerCase();
+        if (creatureByLowerName[base]) h.cid = creatureByLowerName[base];
+      }
+    });
+  });
+
+  CREATURES.forEach(c => { c.img = IMAGES[c.id] || c.img || ''; c.photo = CREATURE_PHOTOS[c.id] || c.photo || c.img; });
   RESOURCES.forEach(r => { r.img = IMAGES[r.id] || ''; });
 
   window.ARK_DATA = {
