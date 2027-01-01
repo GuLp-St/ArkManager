@@ -1278,19 +1278,6 @@ function Get-SaveHistory {
         }
         $profilesCount = @(Get-ChildItem -Path $SavesDir -Filter "*.arkprofile" -File -ErrorAction SilentlyContinue).Count
         $tribesCount = @(Get-ChildItem -Path $SavesDir -Filter "*.arktribe" -File -ErrorAction SilentlyContinue).Count
-
-        $snaps = @(Get-ChildItem -Path $SavesDir -File -ErrorAction SilentlyContinue | Where-Object {
-                ($_.Extension -eq ".bak") -or ($_.Extension -eq ".ark" -and $_.Name -ine ($mapName + ".ark"))
-            })
-        foreach ($sf in $snaps) {
-            $events.Add([PSCustomObject]@{
-                    type    = "snapshot"
-                    time    = $sf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
-                    sortKey = $sf.LastWriteTime.ToString("o")
-                    label   = $sf.Name
-                    detail  = ("{0:N2} MB (SavedArks)" -f ($sf.Length / 1MB))
-                })
-        }
     }
 
     $zipCount = 0
@@ -1305,7 +1292,7 @@ function Get-SaveHistory {
                 created = $zips[0].LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
             }
         }
-        foreach ($zf in ($zips | Select-Object -First 15)) {
+        foreach ($zf in $zips) {
             $events.Add([PSCustomObject]@{
                     type    = "zip_backup"
                     time    = $zf.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
@@ -1317,10 +1304,10 @@ function Get-SaveHistory {
     }
 
     if (Test-Path $LogsDir) {
-        $logFiles = @(Get-ChildItem -Path $LogsDir -Filter "ShooterGame*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 4)
+        $logFiles = @(Get-ChildItem -Path $LogsDir -Filter "ShooterGame*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 25)
         foreach ($lf in $logFiles) {
             try {
-                $matches = @(Select-String -Path $lf.FullName -Pattern '\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):\d+\].*World Save Complete\. Took ([0-9.]+)' -ErrorAction SilentlyContinue | Select-Object -Last 15)
+                $matches = @(Select-String -Path $lf.FullName -Pattern '\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):\d+\].*World Save Complete\. Took ([0-9.]+)' -ErrorAction SilentlyContinue)
                 foreach ($m in $matches) {
                     $g = $m.Matches[0].Groups
                     $utc = [DateTime]::new([int]$g[1].Value, [int]$g[2].Value, [int]$g[3].Value, [int]$g[4].Value, [int]$g[5].Value, [int]$g[6].Value, [DateTimeKind]::Utc)
@@ -1339,7 +1326,7 @@ function Get-SaveHistory {
         }
     }
 
-    $sorted = @($events | Sort-Object sortKey -Descending | Select-Object -First 25)
+    $sorted = @($events | Sort-Object sortKey -Descending | Select-Object -First 500)
     $lastSaveTime = $null
     $lastWorldEv = $sorted | Where-Object { $_.type -eq "world_save" } | Select-Object -First 1
     if ($lastWorldEv) {
@@ -1358,6 +1345,7 @@ function Get-SaveHistory {
         zipCount      = $zipCount
         lastZip       = $lastZip
         lastSaveTime  = $lastSaveTime
+        totalEvents   = $events.Count
         events        = @($sorted)
     }
 }

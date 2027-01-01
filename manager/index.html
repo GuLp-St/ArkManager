@@ -324,6 +324,7 @@
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <h3 style="margin:0;">Save History</h3>
             <span class="badge online" id="dashLastSaveBadge" style="display:none;"><span class="dot"></span>Last save: &mdash;</span>
+            <span class="muted mono" id="dashSaveHistoryCount" style="font-size:11.5px;"></span>
           </div>
           <div class="btn-row">
             <button class="btn btn-sm" onclick="loadSaveHistory()">Refresh</button>
@@ -347,10 +348,10 @@
             <div class="stat-sub" id="shLastZip">&mdash;</div>
           </div>
         </div>
-        <div style="max-height:280px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; background:#12151e;">
+        <div style="max-height:340px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; background:#12151e;">
           <table>
-            <thead><tr><th style="width:165px;">Time</th><th style="width:115px;">Type</th><th>Entry</th><th>Details</th><th style="width:95px;">Action</th></tr></thead>
-            <tbody id="saveHistoryBody"><tr><td colspan="4" class="muted">Loading save history...</td></tr></tbody>
+            <thead class="sticky-thead"><tr><th style="width:165px;">Time</th><th style="width:115px;">Type</th><th>Entry</th><th>Details</th><th style="width:95px;">Action</th></tr></thead>
+            <tbody id="saveHistoryBody"><tr><td colspan="5" class="muted">Loading save history...</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -5103,6 +5104,37 @@ async function loadIniFileStructured(file) {
   renderIniFileAccordion(file);
 }
 
+function captureOpenSubAccCats(wrap) {
+  const els = wrap ? wrap.querySelectorAll('details.sub-acc[data-cat]') : [];
+  const openSet = new Set();
+  els.forEach(d => { if (d.open) openSet.add(d.getAttribute('data-cat')); });
+  return { hasExisting: els.length > 0, openSet };
+}
+
+function preserveSettingsScroll(fn) {
+  const winX = window.scrollX;
+  const winY = window.scrollY;
+  const mainEl = document.querySelector('.main');
+  const mainTop = mainEl ? mainEl.scrollTop : 0;
+  fn();
+  window.scrollTo(winX, winY);
+  if (mainEl) mainEl.scrollTop = mainTop;
+  requestAnimationFrame(() => {
+    window.scrollTo(winX, winY);
+    if (mainEl) mainEl.scrollTop = mainTop;
+  });
+}
+
+function updateSubAccActiveCount(el) {
+  const acc = el && el.closest ? el.closest('details.sub-acc') : null;
+  if (!acc) return;
+  const cntEl = acc.querySelector('.sub-acc-count');
+  if (!cntEl) return;
+  const rows = acc.querySelectorAll('.param-row');
+  const act = acc.querySelectorAll('.param-row input[type="checkbox"]:checked').length;
+  cntEl.textContent = `${act} / ${rows.length} active`;
+}
+
 function renderIniFileAccordion(file) {
   const wrap = document.getElementById('container-' + file);
   if (!wrap) return;
@@ -5116,7 +5148,9 @@ function renderIniFileAccordion(file) {
   });
 
   if (filtered.length === 0) {
-    wrap.innerHTML = '<div class="muted" style="font-size:12px;">No settings match your filter.</div>';
+    preserveSettingsScroll(() => {
+      wrap.innerHTML = '<div class="muted" style="font-size:12px;">No settings match your filter.</div>';
+    });
     return;
   }
 
@@ -5126,10 +5160,12 @@ function renderIniFileAccordion(file) {
     groups[e.category].push(e);
   });
 
-  wrap.innerHTML = groupOrder.map((g, gi) => {
+  const prev = captureOpenSubAccCats(wrap);
+  const html = groupOrder.map((g, gi) => {
     const items = groups[g];
     const act = items.filter(i => i.enabled).length;
-    const autoOpen = (q || gi === 0) ? ' open' : '';
+    const isOpen = q ? true : (prev.hasExisting ? prev.openSet.has(g) : gi === 0);
+    const autoOpen = isOpen ? ' open' : '';
     const cards = items.map(e => {
       const idEsc = escAttr(e.id);
       const dirtyCls = st.dirty[e.id] ? ' dirty' : '';
@@ -5154,8 +5190,9 @@ function renderIniFileAccordion(file) {
         <div class="param-ctrl">${ctrl}</div>
       </div>`;
     }).join('');
-    return `<details class="sub-acc"${autoOpen}><summary><span>${escHtml(g)}</span><span class="muted" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${cards}</div></div></details>`;
+    return `<details class="sub-acc" data-cat="${escAttr(g)}"${autoOpen}><summary><span>${escHtml(g)}</span><span class="muted sub-acc-count" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${cards}</div></div></details>`;
   }).join('');
+  preserveSettingsScroll(() => { wrap.innerHTML = html; });
 }
 
 function onIniToggle(file, id, checked) {
@@ -5165,7 +5202,7 @@ function onIniToggle(file, id, checked) {
   e.enabled = checked;
   st.dirty[id] = { section: e.section, key: e.key, enabled: checked, value: e.value };
   const row = document.getElementById(`inir_${file}_${id}`);
-  if (row) { row.classList.toggle('enabled', checked); row.classList.add('dirty'); }
+  if (row) { row.classList.toggle('enabled', checked); row.classList.add('dirty'); updateSubAccActiveCount(row); }
   updatePendingSaveBadge();
 }
 function onIniVal(file, id, val) {
@@ -5175,7 +5212,7 @@ function onIniVal(file, id, val) {
   e.value = val; e.enabled = true;
   st.dirty[id] = { section: e.section, key: e.key, enabled: true, value: val };
   const row = document.getElementById(`inir_${file}_${id}`);
-  if (row) { row.classList.add('enabled', 'dirty'); const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = true; }
+  if (row) { row.classList.add('enabled', 'dirty'); const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = true; updateSubAccActiveCount(row); }
   updatePendingSaveBadge();
 }
 function addCustomIniEntry(file) {
@@ -5418,7 +5455,9 @@ function renderLaunchOptions() {
 
   const activeCats = [...catOrder.filter(c => groups[c] && groups[c].length > 0), ...Object.keys(groups).filter(c => !catOrder.includes(c))];
   if (activeCats.length === 0) {
-    wrap.innerHTML = '<div class="muted" style="font-size:12px;">No launch options match your filter.</div>';
+    preserveSettingsScroll(() => {
+      wrap.innerHTML = '<div class="muted" style="font-size:12px;">No launch options match your filter.</div>';
+    });
     return;
   }
 
@@ -5428,7 +5467,7 @@ function renderLaunchOptions() {
       const badge = r.kind === 'customFlag' ? 'Custom Flag' : 'Custom URL';
       return `<div class="param-row ${item.enabled ? 'enabled' : ''}">
         <div class="param-head">
-          <label><input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="toggleCustomLaunch('${r.kind}',${r.idx},this.checked)"><span>${escHtml(item.name)}</span></label>
+          <label><input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="toggleCustomLaunch('${r.kind}',${r.idx},this.checked,this)"><span>${escHtml(item.name)}</span></label>
           <button class="btn btn-sm btn-red" style="padding:2px 7px;font-size:11px;" onclick="removeCustomLaunch('${r.kind}',${r.idx})">×</button>
         </div>
         <div class="param-key">${badge}</div>
@@ -5458,7 +5497,7 @@ function renderLaunchOptions() {
       : '';
     return `<div class="param-row ${rowCls}">
       <div class="param-head">
-        <label><input type="checkbox" ${chkAttr} onchange="toggleLaunchOpt('${kind}','${keyEsc}',this.checked)"><span>${escHtml(def.label)}</span></label>
+        <label><input type="checkbox" ${chkAttr} onchange="toggleLaunchOpt('${kind}','${keyEsc}',this.checked,this)"><span>${escHtml(def.label)}</span></label>
         ${pillHtml}
       </div>
       <div class="param-key">${kind === 'url' ? '?' : ''}${escHtml(def.key)}</div>
@@ -5468,18 +5507,22 @@ function renderLaunchOptions() {
     </div>`;
   };
 
-  wrap.innerHTML = activeCats.map((cat, ci) => {
+  const prev = captureOpenSubAccCats(wrap);
+  const html = activeCats.map((cat, ci) => {
     const items = groups[cat];
     const act = items.filter(i => i.enabled).length;
-    const autoOpen = (q || ci === 0) ? ' open' : '';
-    return `<details class="sub-acc"${autoOpen}><summary><span>${escHtml(cat)}</span><span class="muted" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${items.map(renderCard).join('')}</div></div></details>`;
+    const isOpen = q ? true : (prev.hasExisting ? prev.openSet.has(cat) : ci === 0);
+    const autoOpen = isOpen ? ' open' : '';
+    return `<details class="sub-acc" data-cat="${escAttr(cat)}"${autoOpen}><summary><span>${escHtml(cat)}</span><span class="muted sub-acc-count" style="font-weight:500;font-size:11px;">${act} / ${items.length} active</span></summary><div class="sub-body"><div class="param-grid">${items.map(renderCard).join('')}</div></div></details>`;
   }).join('');
+  preserveSettingsScroll(() => { wrap.innerHTML = html; });
 }
 
-function toggleLaunchOpt(kind, key, checked) {
+function toggleLaunchOpt(kind, key, checked, cbEl) {
   if (kind === 'flag' && key.toLowerCase() === '-usecache' && launchUseCacheInfo && launchUseCacheInfo.deferred) {
     toast('Fresh install: -usecache cannot be enabled on first launch and will auto-enable on next launch.', 'warn');
-    renderLaunchOptions();
+    if (cbEl) cbEl.checked = false;
+    else renderLaunchOptions();
     return;
   }
   const bucket = kind === 'url' ? launchState.urlParams : launchState.flags;
@@ -5488,7 +5531,17 @@ function toggleLaunchOpt(kind, key, checked) {
   if (!bucket[key]) bucket[key] = { enabled: checked, value: def ? (def.defaultVal || '') : '' };
   else bucket[key].enabled = checked;
   markSettingsDirty('launch');
-  renderLaunchOptions();
+  const activeOnly = !!(document.getElementById('ssActiveOnly') && document.getElementById('ssActiveOnly').checked);
+  if (cbEl && !activeOnly) {
+    const row = cbEl.closest('.param-row');
+    if (row) {
+      row.classList.toggle('enabled', !!checked);
+      row.querySelectorAll('.param-ctrl input, .param-ctrl select').forEach(inp => { inp.disabled = !checked; });
+      updateSubAccActiveCount(row);
+    }
+  } else {
+    renderLaunchOptions();
+  }
 }
 function setLaunchVal(kind, key, val) {
   const bucket = kind === 'url' ? launchState.urlParams : launchState.flags;
@@ -5496,11 +5549,21 @@ function setLaunchVal(kind, key, val) {
   else bucket[key].value = val;
   markSettingsDirty('launch');
 }
-function toggleCustomLaunch(kind, idx, checked) {
+function toggleCustomLaunch(kind, idx, checked, cbEl) {
   const arr = kind === 'customFlag' ? launchState.customFlags : launchState.customUrlParams;
   if (arr[idx]) arr[idx].enabled = checked;
   markSettingsDirty('launch');
-  renderLaunchOptions();
+  const activeOnly = !!(document.getElementById('ssActiveOnly') && document.getElementById('ssActiveOnly').checked);
+  if (cbEl && !activeOnly) {
+    const row = cbEl.closest('.param-row');
+    if (row) {
+      row.classList.toggle('enabled', !!checked);
+      row.querySelectorAll('.param-ctrl input, .param-ctrl select').forEach(inp => { inp.disabled = !checked; });
+      updateSubAccActiveCount(row);
+    }
+  } else {
+    renderLaunchOptions();
+  }
 }
 function setCustomLaunchVal(kind, idx, val) {
   const arr = kind === 'customFlag' ? launchState.customFlags : launchState.customUrlParams;

@@ -1409,6 +1409,8 @@ async function loadSaveHistory() {
       b.style.display = 'none';
     }
     const events = asArr(data.events).filter(ev => ev && ev.type !== 'snapshot');
+    const cntEl = document.getElementById('dashSaveHistoryCount');
+    if (cntEl) cntEl.textContent = events.length > 0 ? `${events.length} entr${events.length === 1 ? 'y' : 'ies'}` : '';
     const tbody = document.getElementById('saveHistoryBody');
     if (events.length === 0) {
       tbody.innerHTML = '<tr><td colspan="5" class="muted">No backups found yet.</td></tr>';
