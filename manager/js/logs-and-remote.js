@@ -185,10 +185,8 @@ function syncVercelMasterUi() {
   const pOn = !!(document.getElementById('dashPortalToggle') || {}).checked;
   const rOn = !!(document.getElementById('rcEnabled') || {}).checked;
   const anyOn = pOn || rOn;
-  const mTog = document.getElementById('dashVercelMasterToggle');
   const mBadge = document.getElementById('dashVercelMasterBadge');
   const mSum = document.getElementById('dashVercelSummary');
-  if (mTog) mTog.checked = anyOn;
   if (mBadge) {
     mBadge.className = 'badge ' + (anyOn ? 'online' : 'warn');
     mBadge.innerHTML = `<span class="dot"></span>${anyOn ? 'ACTIVE' : 'OFF'}`;
@@ -199,22 +197,6 @@ function syncVercelMasterUi() {
     if (rOn) parts.push('Remote Manager ON');
     mSum.textContent = parts.length ? parts.join(' • ') : 'Turn on Player Portal or Remote Phone Manager below';
   }
-}
-
-async function onVercelMasterToggle(enabled) {
-  if (!enabled) {
-    const pOn = !!(document.getElementById('dashPortalToggle') || {}).checked;
-    const rOn = !!(document.getElementById('rcEnabled') || {}).checked;
-    if (pOn) await togglePortalSyncQuick(false);
-    if (rOn) {
-      const rEl = document.getElementById('rcEnabled');
-      if (rEl) rEl.checked = false;
-      await saveRemoteControlSettings();
-    }
-  } else {
-    await togglePortalSyncQuick(true);
-  }
-  syncVercelMasterUi();
 }
 
 function toggleVercelEditDrawer(which) {
