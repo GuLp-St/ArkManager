@@ -1,5 +1,5 @@
 // Minimal ArkManager PWA Service Worker (network-first for static shell only; never caches /api/)
-const CACHE_NAME = 'arkmgr-portal-v6';
+const CACHE_NAME = 'arkmgr-portal-v7';
 const SHELL_ASSETS = ['/', '/manifest.json', '/icon.png', '/remote-admin.js'];
 
 self.addEventListener('install', (event) => {

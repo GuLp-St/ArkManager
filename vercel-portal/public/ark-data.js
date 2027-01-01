@@ -1902,6 +1902,8 @@
     };
   }
 
+  const HARVESTERS_BY_RESOURCE = {};
+
   // Merge generated full ASE creature roster from ark-creatures-extra.js (non-destructive)
   const EXTRA = window.ARK_EXTRA_CREATURES;
   if (EXTRA && Array.isArray(EXTRA.creatures)) {
@@ -1918,6 +1920,7 @@
     if (EXTRA.dragWeights) Object.keys(EXTRA.dragWeights).forEach(k => { if (DRAG_WEIGHTS[k] === undefined) DRAG_WEIGHTS[k] = EXTRA.dragWeights[k]; });
     if (EXTRA.carriedBy) Object.keys(EXTRA.carriedBy).forEach(k => { if (!CARRIED_BY_MAP[k]) CARRIED_BY_MAP[k] = EXTRA.carriedBy[k]; });
     if (EXTRA.carrierCapabilities) Object.keys(EXTRA.carrierCapabilities).forEach(k => { if (!CARRIER_CAPABILITIES[k]) CARRIER_CAPABILITIES[k] = EXTRA.carrierCapabilities[k]; });
+    if (EXTRA.harvestersByResource) Object.keys(EXTRA.harvestersByResource).forEach(k => { HARVESTERS_BY_RESOURCE[k] = EXTRA.harvestersByResource[k]; });
   }
 
   // Auto-link Kibble egg-layers & Resource topHarvesters to matching CREATURES entries
@@ -1943,6 +1946,72 @@
     });
   });
 
+  function normHarvesterName(n) {
+    return String(n || '').replace(/\s*\([^)]*\)\s*/g, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function getAllHarvestersForResource(r) {
+    if (!r) return [];
+    const wikiList = Array.isArray(HARVESTERS_BY_RESOURCE[r.id]) ? HARVESTERS_BY_RESOURCE[r.id] : [];
+    const wikiByNorm = {};
+    wikiList.forEach(w => { wikiByNorm[normHarvesterName(w.name)] = w; });
+
+    const seen = new Set();
+    const out = [];
+
+    (Array.isArray(r.topHarvesters) ? r.topHarvesters : []).forEach(h => {
+      const key = normHarvesterName(h.name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const w = wikiByNorm[key];
+      const cid = h.cid || creatureByLowerName[String(h.name).replace(/\s*\([^)]*\)\s*/g, '').trim().toLowerCase()] || null;
+      const img = (cid && IMAGES[cid]) ? IMAGES[cid] : (HARVESTER_IMGS[h.name] || (w && w.img) || '');
+      out.push({
+        name: h.name,
+        cid,
+        stars: Number(h.stars || 0),
+        note: h.note || '',
+        wtRed: w ? Number(w.wtRed || 0) : 0,
+        auto: w ? !!w.auto : false,
+        isTool: w ? !!w.isTool : false,
+        hauler: false,
+        img
+      });
+    });
+
+    wikiList.forEach(w => {
+      const key = normHarvesterName(w.name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const baseLower = String(w.name || '').trim().toLowerCase();
+      const cid = creatureByLowerName[baseLower] || null;
+      const img = (cid && IMAGES[cid]) ? IMAGES[cid] : (HARVESTER_IMGS[w.name] || w.img || '');
+      let note = '';
+      if (w.hauler && w.wtRed > 0) {
+        note = `Weight-reduction hauler (-${w.wtRed}% carry weight for ${r.name}).`;
+      } else if (w.auto) {
+        note = `Gathers ${r.name} autonomously${w.wtRed > 0 ? ` (-${w.wtRed}% weight)` : ''}.`;
+      } else if (w.isTool) {
+        note = `Harvesting tool / equipment${w.wtRed > 0 ? ` (-${w.wtRed}% weight)` : ''}.`;
+      } else {
+        note = `Compatible harvester for ${r.name}${w.wtRed > 0 ? ` (-${w.wtRed}% carry weight)` : ''}.`;
+      }
+      out.push({
+        name: w.name,
+        cid,
+        stars: Number(w.stars || 0),
+        note,
+        wtRed: Number(w.wtRed || 0),
+        auto: !!w.auto,
+        isTool: !!w.isTool,
+        hauler: !!w.hauler,
+        img
+      });
+    });
+
+    return out;
+  }
+
   CREATURES.forEach(c => { c.img = IMAGES[c.id] || c.img || ''; c.photo = CREATURE_PHOTOS[c.id] || c.photo || c.img; });
   RESOURCES.forEach(r => { r.img = IMAGES[r.id] || ''; });
 
@@ -1950,7 +2019,7 @@
     BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
     CREATURES, RESOURCES, MAP_CATALOG, resolveMapKey, KIBBLE_RECIPES, SOUP_RECIPES, PLAYER_XP_TABLE, LEVELING_CRAFTS, LEVELING_TIPS, SADDLES,
     CREATURE_PHOTOS, getCreaturePhoto, EGG_INCUBATION, INCUBATION_IMGS, calcIncubation,
-    DRAG_WEIGHTS, getCarryInfoForCreature,
+    DRAG_WEIGHTS, getCarryInfoForCreature, getAllHarvestersForResource,
     formatDuration, calcKO, calcTame, calcBreeding, calcXpRange,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,

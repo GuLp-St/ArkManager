@@ -450,6 +450,10 @@ $incubOut     = [ordered]@{}
 $dwOut        = [ordered]@{}
 $carriedByOut = [ordered]@{}
 
+$allCreatureNorms = [System.Collections.Generic.HashSet[string]]::new()
+$asaOnlyNorms     = [System.Collections.Generic.HashSet[string]]::new()
+$creatureImgByNorm = @{}
+
 $cTbl = ([regex]::Matches($htmlCreatures, '(?s)<table[^>]*>(.*?)</table>'))[0].Groups[1].Value
 foreach ($row in [regex]::Matches($cTbl, '(?s)<tr[^>]*>(.*?)</tr>')) {
     $tds = [regex]::Matches($row.Groups[1].Value, '(?s)<td[^>]*>(.*?)</td>')
@@ -457,17 +461,34 @@ foreach ($row in [regex]::Matches($cTbl, '(?s)<tr[^>]*>(.*?)</tr>')) {
     $name = To-AsciiText (Strip-Html $tds[0].Groups[1].Value)
     if (-not $name) { continue }
     $norm = Normalize-WikiName $name
-    if ($existingNorms.Contains($norm)) { continue }
+    [void]$allCreatureNorms.Add($norm)
 
-    # Must be released in Steam ASE (not ASA-only, not unreleased mod)
+    # Icon URL from Wiki Creatures table (capture for all creatures, including existing 62)
+    $imgUrl = ""
+    $imgM = [regex]::Match($tds[0].Groups[1].Value, 'src="(/images/thumb/[^"]+/)\d+px-([^"?]+)')
+    if ($imgM.Success) {
+        $imgUrl = "https://ark.wiki.gg" + $imgM.Groups[1].Value + "128px-" + $imgM.Groups[2].Value
+        if (-not $creatureImgByNorm.ContainsKey($norm)) {
+            $creatureImgByNorm[$norm] = "https://ark.wiki.gg" + $imgM.Groups[1].Value + "64px-" + $imgM.Groups[2].Value
+        }
+    }
+
+    # Track ASA-only creatures so they are excluded from ASE harvester lists
     $aseCell = $tds[1].Groups[1].Value
-    if ($aseCell -notmatch 'Steam\.svg') { continue }
-    $yearMatch = [regex]::Match($aseCell, 'title="[^"]*?(\d{4})"[^>]*><img[^>]*Steam\.svg|Steam\.svg[^>]*title="[^"]*?(\d{4})"|<img[^>]*title="([^"]*\d{4})"[^>]*Steam\.svg')
-    # More reliable: grab alt/title right on the Steam img tag
     $steamImg = [regex]::Match($aseCell, '<img[^>]*Steam\.svg[^>]*>')
-    if (-not $steamImg.Success) { continue }
-    $steamYearM = [regex]::Match($steamImg.Value, '(\d{4})')
-    if ($steamYearM.Success -and [int]$steamYearM.Groups[1].Value -gt 2024) { continue }
+    $isAse = $false
+    if ($steamImg.Success) {
+        $steamYearM = [regex]::Match($steamImg.Value, '(\d{4})')
+        if (-not $steamYearM.Success -or [int]$steamYearM.Groups[1].Value -le 2024) {
+            $isAse = $true
+        }
+    }
+    if (-not $isAse) {
+        [void]$asaOnlyNorms.Add($norm)
+        continue
+    }
+
+    if ($existingNorms.Contains($norm)) { continue }
 
     $tameStr = Strip-Html $tds[5].Groups[1].Value
     if ($tameStr -notmatch '^Yes') { continue }
@@ -476,12 +497,6 @@ foreach ($row in [regex]::Matches($cTbl, '(?s)<tr[^>]*>(.*?)</tr>')) {
     $slug = Normalize-Slug $name
     $id = "ase_$slug"
 
-    # Icon URL from Wiki Creatures table
-    $imgUrl = ""
-    $imgM = [regex]::Match($tds[0].Groups[1].Value, 'src="(/images/thumb/[^"]+/)\d+px-([^"?]+)')
-    if ($imgM.Success) {
-        $imgUrl = "https://ark.wiki.gg" + $imgM.Groups[1].Value + "128px-" + $imgM.Groups[2].Value
-    }
     $photoUrl = "https://ark.wiki.gg/images/thumb/Dossier_$(($name -replace ' ','_')).png/320px-Dossier_$(($name -replace ' ','_')).png"
 
     $dietRaw = (Strip-Html $tds[3].Groups[1].Value).ToLowerInvariant()
@@ -595,6 +610,138 @@ $carrierCapsOut = [ordered]@{
     ase_gigantopithecus = @{ key = $null;     cap = 'Shoulder Throw (Tiny)'; extras = @('Throws players & tiny creatures forward') }
 }
 
+# 7. Fetch CargoQuery GatheringEfficiencies & WeightReductions for complete compatible harvester lists
+function Map-CargoResourceId {
+    param([string]$WikiRes)
+    $w = (To-AsciiText $WikiRes).ToLowerInvariant()
+    switch -Regex ($w) {
+        '^metal$'                    { return 'res_metal' }
+        'cementing paste|achatina paste' { return 'res_paste' }
+        '^crystal$'                  { return 'res_crystal' }
+        '^obsidian$'                 { return 'res_obsidian' }
+        '^oil$'                      { return 'res_oil' }
+        'silica pearl'               { return 'res_silica' }
+        'black pearl'                { return 'res_blackpearl' }
+        'organic polymer'            { return 'res_orgpoly' }
+        'chitin|keratin'             { return 'res_chitin' }
+        '^fungal wood$'              { return 'res_fungal' }
+        '^wood$'                     { return 'res_wood' }
+        '^thatch$'                   { return 'res_thatch' }
+        '^stone$'                    { return 'res_stone' }
+        '^flint$'                    { return 'res_flint' }
+        '^fiber$'                    { return 'res_fiber' }
+        'berr|amarberry|azulberry|mejoberry|narcoberry|stimberry|tintoberry' { return 'res_berries' }
+        '^hide$'                     { return 'res_hide' }
+        '^pelt$|^hair$|^wool$'       { return 'res_pelt' }
+        'raw prime fish'             { return 'res_fish' }
+        'raw fish meat'              { return 'res_fish' }
+        'raw prime meat'             { return 'res_prime' }
+        'raw mutton'                 { return 'res_mutton' }
+        '^raw meat$'                 { return 'res_meat' }
+        '^charcoal$'                 { return 'res_charcoal' }
+        'bio toxin'                  { return 'res_biotoxin' }
+        '^(green|blue|red) gem$'     { return 'res_gems' }
+        'element dust'               { return 'res_el_dust' }
+        '^element( shard| ore)?$'    { return 'res_element' }
+        '^sulfur$'                   { return 'res_sulfur' }
+        '^clay$'                     { return 'res_clay' }
+        'raw salt|^salt$'            { return 'res_salt' }
+        '^sand$'                     { return 'res_sand' }
+        '^cactus sap$'               { return 'res_cactus' }
+        '^sap$'                      { return 'res_sap' }
+        '^silk$'                     { return 'res_silk' }
+        'giant bee honey|^honey$'    { return 'res_honey' }
+        '^rare flower$'              { return 'res_rareflower' }
+        '^rare mushroom$'            { return 'res_rareshroom' }
+        '^anglergel$'                { return 'res_anglergel' }
+        '^leech blood$'              { return 'res_leechblood' }
+        '^ambergris$'                { return 'res_ambergris' }
+        default                      { return $null }
+    }
+}
+
+Write-Host "Fetching CargoQuery GatheringEfficiencies & WeightReductions..."
+$geRows = [System.Collections.Generic.List[object]]::new()
+for ($page = 0; $page -lt 10; $page++) {
+    $off = $page * 500
+    $uGe = "https://ark.wiki.gg/api.php?action=cargoquery&tables=GatheringEfficiencies&fields=_pageName=name,resource,efficiency,auto&limit=500&offset=$off&format=json"
+    $rGe = Invoke-RestMethod -Uri $uGe -Headers $Headers -TimeoutSec 15
+    $batch = @($rGe.cargoquery)
+    foreach ($it in $batch) { if ($it -and $it.title) { $geRows.Add($it.title) } }
+    if ($batch.Count -lt 500) { break }
+}
+$uWr = "https://ark.wiki.gg/api.php?action=cargoquery&tables=WeightReductions&fields=_pageName=name,resource,percentReduction&limit=500&offset=0&format=json"
+$rWr = Invoke-RestMethod -Uri $uWr -Headers $Headers -TimeoutSec 15
+$wrRows = @($rWr.cargoquery | ForEach-Object { if ($_ -and $_.title) { $_.title } })
+Write-Host "Parsed Cargo GatheringEfficiencies=$($geRows.Count) | WeightReductions=$($wrRows.Count)"
+
+$harvMapByRes = @{}
+function Ensure-HarvEntry {
+    param([string]$ResId, [string]$RawName)
+    $cleanName = To-AsciiText $RawName
+    if (-not $cleanName) { return $null }
+    if ($cleanName -match '^(Tek_Stryder|Resource_Harvester)$') { $cleanName = $cleanName -replace '_', ' ' }
+    $norm = Normalize-WikiName $cleanName
+    if ($asaOnlyNorms.Contains($norm)) { return $null }
+    if (-not $harvMapByRes.ContainsKey($ResId)) { $harvMapByRes[$ResId] = @{} }
+    $bucket = $harvMapByRes[$ResId]
+    if (-not $bucket.ContainsKey($norm)) {
+        $isTool = (-not $allCreatureNorms.Contains($norm))
+        $wikiFile = ($cleanName -replace ' ', '_') -replace '[:/]', '_'
+        $img = if ($creatureImgByNorm.ContainsKey($norm)) {
+            $creatureImgByNorm[$norm]
+        } else {
+            "https://ark.wiki.gg/images/thumb/$wikiFile.png/64px-$wikiFile.png"
+        }
+        $bucket[$norm] = [ordered]@{
+            name   = $cleanName
+            stars  = 0
+            auto   = $false
+            wtRed  = 0
+            isTool = $isTool
+            hauler = $false
+            img    = $img
+        }
+    }
+    return $bucket[$norm]
+}
+
+foreach ($row in $geRows) {
+    $resId = Map-CargoResourceId ([string]$row.resource)
+    if (-not $resId) { continue }
+    $ent = Ensure-HarvEntry -ResId $resId -RawName ([string]$row.name)
+    if (-not $ent) { continue }
+    $eff = 0
+    [void][int]::TryParse([string]$row.efficiency, [ref]$eff)
+    if ($eff -gt [int]$ent.stars) { $ent.stars = $eff }
+    if ([string]$row.auto -eq '1' -or ([string]$row.auto).ToLowerInvariant() -eq 'yes') { $ent.auto = $true }
+}
+
+foreach ($row in $wrRows) {
+    $resId = Map-CargoResourceId ([string]$row.resource)
+    if (-not $resId) { continue }
+    $pct = 0
+    [void][int]::TryParse(([string]$row.percentReduction -replace '[^0-9]', ''), [ref]$pct)
+    if ($pct -le 0) { continue }
+    $ent = Ensure-HarvEntry -ResId $resId -RawName ([string]$row.name)
+    if (-not $ent) { continue }
+    if ($pct -gt [int]$ent.wtRed) { $ent.wtRed = $pct }
+    if ([int]$ent.stars -eq 0) { $ent.hauler = $true }
+}
+
+$harvOut = [ordered]@{}
+foreach ($resId in ($harvMapByRes.Keys | Sort-Object)) {
+    $items = @($harvMapByRes[$resId].Values | Where-Object { [int]$_.stars -gt 0 -or [int]$_.wtRed -gt 0 })
+    if ($items.Count -eq 0) { continue }
+    $sorted = @($items | Sort-Object `
+        @{ Expression = { if ($_.hauler) { 1 } else { 0 } }; Ascending = $true }, `
+        @{ Expression = { [int]$_.stars }; Descending = $true }, `
+        @{ Expression = { [int]$_.wtRed }; Descending = $true }, `
+        @{ Expression = { if ($_.auto) { 1 } else { 0 } }; Descending = $true }, `
+        @{ Expression = { [string]$_.name }; Ascending = $true })
+    $harvOut[$resId] = $sorted
+}
+
 $payload = [ordered]@{
     creatures           = @($creaturesOut)
     saddles             = $saddlesOut
@@ -602,6 +749,7 @@ $payload = [ordered]@{
     dragWeights         = $dwOut
     carriedBy           = $carriedByOut
     carrierCapabilities = $carrierCapsOut
+    harvestersByResource = $harvOut
 }
 
 $json = $payload | ConvertTo-Json -Depth 8 -Compress
@@ -611,9 +759,10 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($OutPath, $js, $utf8NoBom)
 
 Write-Host "Wrote $OutPath"
-Write-Host "  Creatures added: $($creaturesOut.Count)"
-Write-Host "  Saddles added:   $($saddlesOut.Count)"
-Write-Host "  Incubation:      $($incubOut.Count)"
-Write-Host "  Drag weights:    $($dwOut.Count)"
-Write-Host "  Carryable by:    $($carriedByOut.Count)"
-Write-Host "  File size:       $([math]::Round((Get-Item $OutPath).Length / 1KB, 1)) KB"
+Write-Host "  Creatures added:     $($creaturesOut.Count)"
+Write-Host "  Saddles added:       $($saddlesOut.Count)"
+Write-Host "  Incubation:          $($incubOut.Count)"
+Write-Host "  Drag weights:        $($dwOut.Count)"
+Write-Host "  Carryable by:        $($carriedByOut.Count)"
+Write-Host "  Harvester resources: $($harvOut.Count)"
+Write-Host "  File size:           $([math]::Round((Get-Item $OutPath).Length / 1KB, 1)) KB"

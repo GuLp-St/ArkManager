@@ -323,6 +323,25 @@
     </div>
   </div>
 
+  <!-- COMPATIBLE HARVESTERS MODAL -->
+  <div class="modal-bg" id="harvestersModal" onclick="if(event.target===this) closeHarvestersModal()">
+    <div class="modal" style="max-width:640px; max-height:84vh; display:flex; flex-direction:column; padding:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+          <img id="hmHarvIcon" src="" alt="" class="ark-thumb-md" referrerpolicy="no-referrer" style="display:none;" onerror="this.style.display='none'">
+          <div style="min-width:0;">
+            <h3 id="hmHarvTitle" style="margin:0; font-size:17px;">Compatible Harvesters</h3>
+            <div id="hmHarvSub" class="muted" style="font-size:12px;">All creatures, tools &amp; weight-reduction haulers</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm icon-btn" onclick="closeHarvestersModal()" aria-label="Close" title="Close">&times;</button>
+      </div>
+      <input id="hmHarvSearch" class="input" placeholder="Search compatible harvesters..." oninput="renderHarvestersModalList()" style="width:100%; margin-bottom:8px;">
+      <div id="hmHarvFilters" class="chip-list" style="margin:0 0 10px;"></div>
+      <div id="hmHarvBody" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:6px; padding-right:2px;"></div>
+    </div>
+  </div>
+
   <!-- AUTHENTICATED PLAYER PORTAL -->
   <div class="shell" id="portalShell" style="display:none;">
     <header class="app-topbar">
@@ -934,7 +953,7 @@ function toggleRaDrawer() {
   if (d && d.classList.contains('open')) closeRaDrawer(); else openRaDrawer();
 }
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closePortalDrawer(); closeRaDrawer(); }
+  if (e.key === 'Escape') { closePortalDrawer(); closeRaDrawer(); if (typeof closeHarvestersModal === 'function') closeHarvestersModal(); }
 });
 window.addEventListener('resize', () => {
   if (window.innerWidth > 820) { closePortalDrawer(); closeRaDrawer(); }
@@ -3115,21 +3134,136 @@ function renderCodexFilters() {
     `<span class="chip ${codexFilter===k?'active':''}" onclick="codexFilter='${k}';renderCodexFilters();renderCodex();">${lbl}</span>`
   ).join('');
 }
+var harvModalRes = null;
+var harvModalList = [];
+var harvModalFilter = 'all';
+
+function openHarvestersModal(resId) {
+  const r = D.getResourceById(resId);
+  if (!r) return;
+  harvModalRes = r;
+  harvModalList = D.getAllHarvestersForResource ? D.getAllHarvestersForResource(r) : (r.topHarvesters || []);
+  harvModalFilter = 'all';
+  const iconEl = document.getElementById('hmHarvIcon');
+  if (iconEl) {
+    if (r.img) { iconEl.src = r.img; iconEl.alt = r.name; iconEl.style.display = ''; }
+    else { iconEl.style.display = 'none'; }
+  }
+  const titleEl = document.getElementById('hmHarvTitle');
+  if (titleEl) titleEl.textContent = `${r.name} — Compatible Harvesters`;
+  const subEl = document.getElementById('hmHarvSub');
+  if (subEl) {
+    const cCnt = harvModalList.filter(h => !h.isTool).length;
+    const tCnt = harvModalList.filter(h => h.isTool).length;
+    const wCnt = harvModalList.filter(h => h.wtRed > 0).length;
+    const parts = [`${harvModalList.length} total`];
+    if (cCnt) parts.push(`${cCnt} creature${cCnt === 1 ? '' : 's'}`);
+    if (tCnt) parts.push(`${tCnt} tool${tCnt === 1 ? '' : 's'}`);
+    if (wCnt) parts.push(`${wCnt} weight reduction`);
+    subEl.textContent = parts.join(' \u2022 ');
+  }
+  const srch = document.getElementById('hmHarvSearch');
+  if (srch) srch.value = '';
+  renderHarvestersModalFilters();
+  renderHarvestersModalList();
+  const modal = document.getElementById('harvestersModal');
+  if (modal) modal.classList.add('open');
+}
+
+function closeHarvestersModal() {
+  const modal = document.getElementById('harvestersModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function setHarvModalFilter(f) {
+  harvModalFilter = f;
+  renderHarvestersModalFilters();
+  renderHarvestersModalList();
+}
+
+function renderHarvestersModalFilters() {
+  const wrap = document.getElementById('hmHarvFilters');
+  if (!wrap) return;
+  const cCnt = harvModalList.filter(h => !h.isTool).length;
+  const tCnt = harvModalList.filter(h => h.isTool).length;
+  const wCnt = harvModalList.filter(h => h.wtRed > 0).length;
+  const items = [['all', `All (${harvModalList.length})`]];
+  if (cCnt) items.push(['creatures', `Creatures (${cCnt})`]);
+  if (tCnt) items.push(['tools', `Tools (${tCnt})`]);
+  if (wCnt) items.push(['weight', `Weight Reduction (${wCnt})`]);
+  wrap.innerHTML = items.map(([k, lbl]) =>
+    `<span class="chip ${harvModalFilter === k ? 'active' : ''}" onclick="setHarvModalFilter('${k}')">${lbl}</span>`
+  ).join('');
+}
+
+function renderHarvestersModalList() {
+  const body = document.getElementById('hmHarvBody');
+  if (!body) return;
+  const q = ((document.getElementById('hmHarvSearch') || {}).value || '').trim().toLowerCase();
+  const filtered = harvModalList.filter(h => {
+    if (harvModalFilter === 'creatures' && h.isTool) return false;
+    if (harvModalFilter === 'tools' && !h.isTool) return false;
+    if (harvModalFilter === 'weight' && !(h.wtRed > 0)) return false;
+    if (q && !(h.name || '').toLowerCase().includes(q) && !(h.note || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (!filtered.length) {
+    body.innerHTML = '<div class="muted" style="font-size:12.5px; padding:14px; text-align:center;">No matching harvesters.</div>';
+    return;
+  }
+  body.innerHTML = filtered.map(h => {
+    const clickable = !!(h.cid && D.getCreatureById(h.cid));
+    const starBadge = h.stars > 0
+      ? `<span style="color:#facc15;font-weight:700;white-space:nowrap;">&#9733; ${Number(h.stars).toFixed(1)}</span>`
+      : `<span class="pill ok" style="padding:1px 7px;font-size:10.5px;">Hauler</span>`;
+    const wtPill = h.wtRed > 0 ? `<span class="pill ok" style="padding:1px 7px;font-size:10.5px;">-${h.wtRed}% Weight</span>` : '';
+    const autoPill = h.auto ? `<span class="pill info" style="padding:1px 7px;font-size:10.5px;">Auto-Gathers</span>` : '';
+    const toolPill = h.isTool ? `<span class="pill" style="padding:1px 7px;font-size:10.5px;">Tool</span>` : '';
+    const dodoHint = clickable ? `<span class="muted" style="font-size:10.5px;margin-left:auto;white-space:nowrap;">Dododex &#8599;</span>` : '';
+    const clickAttr = clickable
+      ? `onclick="closeHarvestersModal(); jumpToDododex('${h.cid}')" style="cursor:pointer;display:flex;align-items:flex-start;gap:10px;background:#10141d;border:1px solid var(--border);border-radius:9px;padding:9px 11px;transition:border-color 0.14s;" onmouseenter="this.style.borderColor='var(--accent)'" onmouseleave="this.style.borderColor='var(--border)'"`
+      : `style="display:flex;align-items:flex-start;gap:10px;background:#10141d;border:1px solid var(--border);border-radius:9px;padding:9px 11px;"`;
+    return `<div ${clickAttr}>
+      ${h.img ? imgTag(h.img, 'ark-thumb', h.name, !h.isTool) : ''}
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          ${starBadge}
+          <strong style="font-size:13px;">${h.name}</strong>
+          ${wtPill}${autoPill}${toolPill}${dodoHint}
+        </div>
+        ${h.note ? `<div class="muted" style="font-size:11.5px;margin-top:3px;line-height:1.4;">${h.note}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
 function renderTopHarvestersHtml(r) {
-  const list = Array.isArray(r.topHarvesters) && r.topHarvesters.length ? r.topHarvesters : null;
-  if (list) {
-    const rows = list.map(h => {
-      const icon = D.getHarvesterImg ? D.getHarvesterImg(h) : '';
+  const all = D.getAllHarvestersForResource ? D.getAllHarvestersForResource(r) : (Array.isArray(r.topHarvesters) ? r.topHarvesters : []);
+  if (all.length) {
+    const shown = all.slice(0, 5);
+    const rows = shown.map(h => {
+      const icon = h.img || (D.getHarvesterImg ? D.getHarvesterImg(h) : '');
       const clickable = !!(h.cid && D.getCreatureById(h.cid));
       const clickAttr = clickable ? `onclick="jumpToDododex('${h.cid}')" style="cursor:pointer;display:flex;align-items:center;gap:7px;background:#10141d;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px;"` : `style="display:flex;align-items:center;gap:7px;background:#10141d;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11.5px;opacity:0.95;"`;
+      const ratingHtml = h.stars > 0
+        ? `<span style="color:#facc15;font-weight:700;white-space:nowrap;">&#9733; ${Number(h.stars).toFixed(1)}</span>`
+        : `<span class="pill ok" style="padding:0 5px;font-size:10px;">-${h.wtRed}%</span>`;
+      const wtChip = (h.stars > 0 && h.wtRed > 0) ? `<span style="color:#86efac;font-size:10.5px;white-space:nowrap;">-${h.wtRed}% wt</span>` : '';
       return `<div ${clickAttr} title="${clickable?'Open in Dododex Calculator':''}">
-        ${icon ? imgTag(icon,'ark-thumb-xs',h.name,true) : ''}
-        <span style="color:#facc15;font-weight:700;white-space:nowrap;">&#9733; ${Number(h.stars).toFixed(1)}</span>
+        ${icon ? imgTag(icon,'ark-thumb-xs',h.name,!h.isTool) : ''}
+        ${ratingHtml}
         <strong style="white-space:nowrap;">${h.name}</strong>
+        ${wtChip}
         <span class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">&mdash; ${h.note}</span>
       </div>`;
     }).join('');
-    return `<div style="margin-top:8px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:4px;">Best Farmers / Harvesters</div><div style="display:flex;flex-direction:column;gap:4px;">${rows}</div></div>`;
+    let moreBtn = '';
+    if (all.length > 5) {
+      moreBtn = `<button type="button" class="btn btn-sm" style="width:100%;justify-content:center;margin-top:5px;" onclick="openHarvestersModal('${r.id}')">Show all ${all.length} compatible harvesters (+${all.length - 5} more)</button>`;
+    } else if (all.some(h => h.wtRed > 0 || (h.note && h.note.length > 36))) {
+      moreBtn = `<button type="button" class="btn btn-sm" style="width:100%;justify-content:center;margin-top:5px;" onclick="openHarvestersModal('${r.id}')">Show full harvester details (${all.length})</button>`;
+    }
+    return `<div style="margin-top:8px;"><div class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:4px;">Best Farmers / Harvesters</div><div style="display:flex;flex-direction:column;gap:4px;">${rows}</div>${moreBtn}</div>`;
   }
   const hLinks = (r.harvesters || []).map(id => { const c = D.getCreatureById(id); return c ? `<span class="chip" onclick="jumpToDododex('${c.id}')">${imgTag(c.img,'ark-thumb-xs',c.name,true)}${c.name}</span>` : ''; }).join('');
   return hLinks ? `<div class="chip-list" style="margin-top:6px;"><span class="muted" style="font-size:11px;align-self:center;">Best Harvesters:</span>${hLinks}</div>` : '';
