@@ -986,27 +986,42 @@
   };
 
   const MAP_CATALOG = {
-    caballus:     { key: 'caballus',     label: 'Caballus (Mod)',  mapNames: ['caballus_p', 'caballus'], img: '/maps/caballus.jpg',     dataUrl: '/maps/caballus.json' },
-    theisland:    { key: 'theisland',    label: 'The Island',      mapNames: ['theisland'],              img: '/maps/theisland.jpg',    dataUrl: '/maps/theisland.json' },
-    ragnarok:     { key: 'ragnarok',     label: 'Ragnarok',        mapNames: ['ragnarok'],               img: '/maps/ragnarok.jpg',     dataUrl: '/maps/ragnarok.json' },
-    fjordur:      { key: 'fjordur',      label: 'Fjordur',         mapNames: ['fjordur'],                img: '/maps/fjordur.jpg',      dataUrl: '/maps/fjordur.json' },
-    valguero:     { key: 'valguero',     label: 'Valguero',        mapNames: ['valguero_p', 'valguero'], img: '/maps/valguero.jpg',     dataUrl: '/maps/valguero.json' },
-    crystalisles: { key: 'crystalisles', label: 'Crystal Isles',   mapNames: ['crystalisles'],           img: '/maps/crystalisles.jpg', dataUrl: '/maps/crystalisles.json' },
-    lostisland:   { key: 'lostisland',   label: 'Lost Island',     mapNames: ['lostisland'],             img: '/maps/lostisland.jpg',   dataUrl: '/maps/lostisland.json' }
+    caballus:      { key: 'caballus',      label: 'Caballus (Mod)',  mapNames: ['caballus_p', 'caballus'],                img: '/maps/caballus.jpg',      dataUrl: '/maps/caballus.json' },
+    theisland:     { key: 'theisland',     label: 'The Island',      mapNames: ['theisland'],                             img: '/maps/theisland.jpg',     dataUrl: '/maps/theisland.json' },
+    thecenter:     { key: 'thecenter',     label: 'The Center',      mapNames: ['thecenter'],                             img: '/maps/thecenter.jpg',     dataUrl: '/maps/thecenter.json' },
+    scorchedearth: { key: 'scorchedearth', label: 'Scorched Earth',  mapNames: ['scorchedearth_p', 'scorchedearth'],      img: '/maps/scorchedearth.jpg', dataUrl: '/maps/scorchedearth.json' },
+    ragnarok:      { key: 'ragnarok',      label: 'Ragnarok',        mapNames: ['ragnarok'],                              img: '/maps/ragnarok.jpg',      dataUrl: '/maps/ragnarok.json' },
+    aberration:    { key: 'aberration',    label: 'Aberration',      mapNames: ['aberration_p', 'aberration'],            img: '/maps/aberration.jpg',    dataUrl: '/maps/aberration.json' },
+    extinction:    { key: 'extinction',    label: 'Extinction',      mapNames: ['extinction'],                            img: '/maps/extinction.jpg',    dataUrl: '/maps/extinction.json' },
+    valguero:      { key: 'valguero',      label: 'Valguero',        mapNames: ['valguero_p', 'valguero'],                img: '/maps/valguero.jpg',      dataUrl: '/maps/valguero.json' },
+    genesis:       { key: 'genesis',       label: 'Genesis: Part 1', mapNames: ['genesis', 'gen1'],                       img: '/maps/genesis.jpg',       dataUrl: '/maps/genesis.json' },
+    crystalisles:  { key: 'crystalisles',  label: 'Crystal Isles',   mapNames: ['crystalisles'],                          img: '/maps/crystalisles.jpg',  dataUrl: '/maps/crystalisles.json' },
+    gen2:          { key: 'gen2',          label: 'Genesis: Part 2', mapNames: ['gen2', 'genesis2', 'genesis part 2'],    img: '/maps/gen2.jpg',          dataUrl: '/maps/gen2.json' },
+    lostisland:    { key: 'lostisland',    label: 'Lost Island',     mapNames: ['lostisland'],                            img: '/maps/lostisland.jpg',    dataUrl: '/maps/lostisland.json' },
+    fjordur:       { key: 'fjordur',       label: 'Fjordur',         mapNames: ['fjordur'],                               img: '/maps/fjordur.jpg',       dataUrl: '/maps/fjordur.json' }
   };
 
   function resolveMapKey(mapName) {
-    const n = String(mapName || '').trim().toLowerCase();
+    const raw = String(mapName || '').trim();
+    if (!raw) return 'theisland';
+    const n = raw.toLowerCase();
     for (const k of Object.keys(MAP_CATALOG)) {
       if (MAP_CATALOG[k].mapNames.includes(n)) return k;
     }
+    if (n.includes('caball')) return 'caballus';
     if (n.includes('fjord')) return 'fjordur';
     if (n.includes('rag')) return 'ragnarok';
     if (n.includes('val')) return 'valguero';
     if (n.includes('crystal')) return 'crystalisles';
     if (n.includes('lost')) return 'lostisland';
+    if (n.includes('center')) return 'thecenter';
+    if (n.includes('scorch')) return 'scorchedearth';
+    if (n.includes('aberr')) return 'aberration';
+    if (n.includes('extinct')) return 'extinction';
+    if (n.includes('gen2') || n.includes('genesis2') || n.includes('part 2') || n.includes('part2')) return 'gen2';
+    if (n.includes('genesis') || n.includes('gen1')) return 'genesis';
     if (n.includes('island')) return 'theisland';
-    return 'caballus';
+    return 'custom:' + raw;
   }
 
   const W64 = f => 'https://ark.wiki.gg/images/thumb/' + f + '/64px-' + f;

@@ -1406,11 +1406,314 @@ let hmMapKey = 'caballus';
 let hmMapData = window.CABALLUS_MAP_DATA || null;
 const hmMapDataCache = { caballus: window.CABALLUS_MAP_DATA || null };
 const hmMapImgCache = {};
+const hmCustomMeta = {};
+let hmProcCache = { key: '', canvas: null };
 const hmMapImg = new Image();
 let hmMapReady = false;
-hmMapImg.onload = () => { hmMapReady = true; drawHeatmap(); };
+hmMapImg.onload = () => { if (hmMapKey === 'caballus') { hmMapReady = true; drawHeatmap(); } };
 hmMapImg.src = '/maps/caballus.jpg';
 hmMapImgCache.caballus = hmMapImg;
+
+function getActiveMapData() {
+  return hmMapData || (hmMapKey === 'caballus' ? (window.CABALLUS_MAP_DATA || null) : null);
+}
+
+function cleanCustomMapLabel(rawName) {
+  return String(rawName || '')
+    .replace(/\.[a-z0-9]+$/i, '')
+    .replace(/(_P|_WP|_Map|_Mod|_ASA|_ASE)+$/i, '')
+    .replace(/[_\-]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim() || String(rawName || 'Custom Map');
+}
+
+const PROC_BIOME_COLORS = {
+  snow:       { fill: [216, 232, 245, 0.80], label: 'SNOW',       txt: '#e0f2fe' },
+  mountain:   { fill: [118, 124, 134, 0.72], label: 'MOUNTAIN',   txt: '#e2e8f0' },
+  volcano:    { fill: [120,  62,  52, 0.76], label: 'VOLCANO',    txt: '#fecaca' },
+  desert:     { fill: [194, 152,  92, 0.74], label: 'DESERT',     txt: '#fef3c7' },
+  redwood:    { fill: [ 74, 102,  58, 0.74], label: 'REDWOOD',    txt: '#dcfce7' },
+  swamp:      { fill: [ 68,  92,  66, 0.74], label: 'SWAMP',      txt: '#d1fae5' },
+  forest:     { fill: [ 48, 106,  64, 0.72], label: 'FOREST',     txt: '#bbf7d0' },
+  grassland:  { fill: [ 88, 134,  76, 0.70], label: 'GRASSLAND',  txt: '#ecfccb' },
+  beach:      { fill: [176, 156, 110, 0.68], label: 'COAST',      txt: '#fef9c3' },
+  aberration: { fill: [ 84,  68, 130, 0.72], label: 'BIOLUM',     txt: '#e9d5ff' },
+  land:       { fill: [ 64, 112,  82, 0.68], label: 'WILDERNESS', txt: '#dcfce7' }
+};
+
+function collectProceduralFootprints(md) {
+  const landBoxes = [];
+  const oceanBoxes = [];
+  const caveBoxes = [];
+  const byBiome = {};
+  const pushBiome = (biome, box) => {
+    if (!byBiome[biome]) byBiome[biome] = [];
+    byBiome[biome].push(box);
+  };
+
+  if (md && Array.isArray(md.containerZones) && md.containerZones.length) {
+    md.containerZones.forEach(z => {
+      const b = String(z && z.biome || 'land').toLowerCase();
+      (Array.isArray(z && z.boxes) ? z.boxes : []).forEach(bx => {
+        if (!Array.isArray(bx) || bx.length < 4) return;
+        const [x1, y1, x2, y2, u] = bx;
+        if (u) { caveBoxes.push([x1, y1, x2, y2]); return; }
+        if (b === 'ocean' || b === 'deep_ocean') { oceanBoxes.push([x1, y1, x2, y2]); return; }
+        if (b === 'cave') { caveBoxes.push([x1, y1, x2, y2]); return; }
+        landBoxes.push([x1, y1, x2, y2]);
+        pushBiome(PROC_BIOME_COLORS[b] ? b : 'land', [x1, y1, x2, y2]);
+      });
+    });
+  } else if (md && md.creatureBoxes) {
+    const OCEAN_C = new Set(['core_basilo', 'core_tuso', 'core_angler', 'nat_alpha_sea', 'dlc_megachelon']);
+    const SNOW_C = new Set(['core_yuty', 'nat_snowowl', 'nat_managarmr', 'nat_ferox']);
+    const DESERT_C = new Set(['nat_deathworm', 'nat_firewyvern', 'nat_phoenix', 'core_golem', 'nat_velonasaur']);
+    const ABER_C = new Set(['nat_rockdrake', 'nat_reaper', 'nat_basilisk', 'nat_seeker']);
+    const SWAMP_C = new Set(['nat_boa', 'core_bary', 'dlc_rhynio']);
+    const MTN_C = new Set(['core_argy', 'core_anky', 'core_giga', 'dlc_carcha', 'nat_griffin']);
+    const RW_C = new Set(['core_thyla']);
+    Object.entries(md.creatureBoxes).forEach(([cid, boxes]) => {
+      (Array.isArray(boxes) ? boxes : []).forEach(bx => {
+        if (!Array.isArray(bx) || bx.length < 4) return;
+        const [x1, y1, x2, y2, u] = bx;
+        if (u) { caveBoxes.push([x1, y1, x2, y2]); return; }
+        if (OCEAN_C.has(cid)) { oceanBoxes.push([x1, y1, x2, y2]); return; }
+        const b = SNOW_C.has(cid) ? 'snow'
+          : DESERT_C.has(cid) ? 'desert'
+          : ABER_C.has(cid) ? 'aberration'
+          : SWAMP_C.has(cid) ? 'swamp'
+          : MTN_C.has(cid) ? 'mountain'
+          : RW_C.has(cid) ? 'redwood'
+          : 'land';
+        landBoxes.push([x1, y1, x2, y2]);
+        pushBiome(b, [x1, y1, x2, y2]);
+      });
+    });
+  }
+
+  // Also reinforce landmass with surface resource nodes
+  if (md && md.resourceNodes) {
+    Object.entries(md.resourceNodes).forEach(([rid, pts]) => {
+      if (rid === 'res_oil' || rid === 'res_silica' || rid === 'res_blackpearl') return;
+      (Array.isArray(pts) ? pts : []).forEach(pt => {
+        if (!Array.isArray(pt) || pt.length < 4) return;
+        const [lon, lat, , u] = pt;
+        if (u) return;
+        const b = rid === 'res_cactus' || rid === 'res_salt' ? 'desert'
+          : rid === 'res_metal' || rid === 'res_obsidian' ? 'mountain'
+          : 'land';
+        const bx = [Math.max(0, lon - 2), Math.max(0, lat - 2), Math.min(100, lon + 2), Math.min(100, lat + 2)];
+        landBoxes.push(bx);
+        pushBiome(b, bx);
+      });
+    });
+  }
+  return { landBoxes, oceanBoxes, caveBoxes, byBiome };
+}
+
+function buildProceduralMapCanvas(W, H, md, key) {
+  const oc = document.createElement('canvas');
+  oc.width = W; oc.height = H;
+  const c = oc.getContext('2d');
+
+  // Deep ocean bathymetry background
+  const bg = c.createRadialGradient(W * 0.5, H * 0.5, W * 0.06, W * 0.5, H * 0.5, W * 0.72);
+  bg.addColorStop(0, '#0d2f4b');
+  bg.addColorStop(0.65, '#092238');
+  bg.addColorStop(1, '#061524');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+
+  const fp = collectProceduralFootprints(md);
+  const hasAny = fp.landBoxes.length > 0 || fp.oceanBoxes.length > 0 || fp.caveBoxes.length > 0;
+  const meta = hmCustomMeta[key] || null;
+  const dispName = (meta && meta.displayName) || (D.MAP_CATALOG && D.MAP_CATALOG[key] && D.MAP_CATALOG[key].label) || cleanCustomMapLabel(key.replace(/^custom:/, ''));
+
+  if (!hasAny) {
+    // Clean tactical GPS grid fallback when no wiki image or spawn data exists
+    c.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    c.lineWidth = 1;
+    for (let i = 10; i < 100; i += 10) {
+      const p = (i / 100) * W;
+      c.beginPath(); c.moveTo(p, 0); c.lineTo(p, H); c.stroke();
+      c.beginPath(); c.moveTo(0, p); c.lineTo(W, p); c.stroke();
+    }
+    c.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    for (let i = 5; i < 100; i += 10) {
+      const p = (i / 100) * W;
+      c.beginPath(); c.moveTo(p, 0); c.lineTo(p, H); c.stroke();
+      c.beginPath(); c.moveTo(0, p); c.lineTo(W, p); c.stroke();
+    }
+    c.save();
+    c.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+    c.lineWidth = 1.5;
+    c.beginPath(); c.arc(W * 0.5, H * 0.5, W * 0.14, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.arc(W * 0.5, H * 0.5, W * 0.26, 0, Math.PI * 2); c.stroke();
+    c.fillStyle = 'rgba(186, 230, 253, 0.38)';
+    c.font = 'bold 14px Segoe UI, sans-serif';
+    c.textAlign = 'center';
+    c.fillText('N', W * 0.5, H * 0.5 - W * 0.155);
+    c.fillText('S', W * 0.5, H * 0.5 + W * 0.175);
+    c.fillText('W', W * 0.5 - W * 0.165, H * 0.5 + 5);
+    c.fillText('E', W * 0.5 + W * 0.165, H * 0.5 + 5);
+    c.restore();
+
+    c.save();
+    c.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    c.fillRect(W * 0.08, H - 54, W * 0.84, 34);
+    c.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+    c.lineWidth = 1;
+    c.strokeRect(W * 0.08, H - 54, W * 0.84, 34);
+    c.fillStyle = '#bae6fd';
+    c.font = '600 12px Segoe UI, sans-serif';
+    c.textAlign = 'center';
+    c.fillText(`Custom Map (${dispName}) — No wiki image or spawn data found • Click anywhere for a GPS Scout Pin`, W * 0.5, H - 33);
+    c.restore();
+    return oc;
+  }
+
+  // Organic landmass silhouette from Gaussian-dilated container boxes on 150x150 grid
+  const G = HM_GRID;
+  const landGrid = new Float32Array(G * G);
+  const stampBox = (grid, bx, weight, sigma) => {
+    const [x1, y1, x2, y2] = bx;
+    const gx1 = (x1 / 100) * G, gy1 = (y1 / 100) * G;
+    const gx2 = (x2 / 100) * G, gy2 = (y2 / 100) * G;
+    const pad = Math.ceil(sigma * 2.4);
+    const inv2 = 1 / (2 * sigma * sigma);
+    const ix0 = Math.max(0, Math.floor(gx1 - pad)), ix1 = Math.min(G - 1, Math.ceil(gx2 + pad));
+    const iy0 = Math.max(0, Math.floor(gy1 - pad)), iy1 = Math.min(G - 1, Math.ceil(gy2 + pad));
+    for (let y = iy0; y <= iy1; y++) {
+      const dy = y < gy1 ? gy1 - y : (y > gy2 ? y - gy2 : 0);
+      const row = y * G;
+      for (let x = ix0; x <= ix1; x++) {
+        const dx = x < gx1 ? gx1 - x : (x > gx2 ? x - gx2 : 0);
+        const v = (dx === 0 && dy === 0) ? weight : weight * Math.exp(-(dx * dx + dy * dy) * inv2);
+        if (v > grid[row + x]) grid[row + x] = v;
+      }
+    }
+  };
+
+  fp.landBoxes.forEach(bx => stampBox(landGrid, bx, 1.0, 3.6));
+
+  const tCanvas = document.createElement('canvas');
+  tCanvas.width = G; tCanvas.height = G;
+  const tc = tCanvas.getContext('2d');
+  const img = tc.createImageData(G, G);
+  const d = img.data;
+  for (let i = 0; i < landGrid.length; i++) {
+    const v = landGrid[i];
+    const p = i * 4;
+    if (v > 0.72) {
+      d[p] = 29; d[p + 1] = 58; d[p + 2] = 52; d[p + 3] = 255;
+    } else if (v > 0.56) {
+      d[p] = 140; d[p + 1] = 128; d[p + 2] = 88; d[p + 3] = 225;
+    } else if (v > 0.28) {
+      d[p] = 20; d[p + 1] = 108; d[p + 2] = 138; d[p + 3] = 140;
+    }
+  }
+  tc.putImageData(img, 0, 0);
+  c.save();
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(tCanvas, 0, 0, W, H);
+  c.restore();
+
+  const biomeOrder = ['land', 'grassland', 'forest', 'beach', 'redwood', 'swamp', 'desert', 'mountain', 'volcano', 'snow', 'aberration'];
+  const labelCands = [];
+  biomeOrder.forEach(bName => {
+    const boxes = fp.byBiome[bName];
+    if (!boxes || !boxes.length) return;
+    const cfg = PROC_BIOME_COLORS[bName] || PROC_BIOME_COLORS.land;
+    const bgGrid = new Float32Array(G * G);
+    let sx = 0, sy = 0;
+    boxes.forEach(bx => {
+      stampBox(bgGrid, bx, 1.0, 3.0);
+      sx += (bx[0] + bx[2]) * 0.5;
+      sy += (bx[1] + bx[3]) * 0.5;
+    });
+    const biImg = tc.createImageData(G, G);
+    const bd = biImg.data;
+    const [cr, cg, cb, ca] = cfg.fill;
+    for (let i = 0; i < bgGrid.length; i++) {
+      const val = bgGrid[i];
+      if (val < 0.35 || landGrid[i] < 0.52) continue;
+      const p = i * 4;
+      bd[p] = cr; bd[p + 1] = cg; bd[p + 2] = cb;
+      bd[p + 3] = Math.round(Math.min(1, val) * ca * 255);
+    }
+    tc.putImageData(biImg, 0, 0);
+    c.save();
+    c.imageSmoothingEnabled = true;
+    c.drawImage(tCanvas, 0, 0, W, H);
+    c.restore();
+
+    if (bName !== 'land' && boxes.length >= 2) {
+      labelCands.push({
+        label: cfg.label,
+        color: cfg.txt,
+        lon: sx / boxes.length,
+        lat: sy / boxes.length,
+        weight: boxes.length
+      });
+    }
+  });
+
+  if (fp.caveBoxes.length) {
+    c.save();
+    c.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+    c.fillStyle = 'rgba(107, 33, 168, 0.14)';
+    c.lineWidth = 1.1;
+    c.setLineDash([4, 3]);
+    fp.caveBoxes.forEach(([x1, y1, x2, y2]) => {
+      const px = (x1 / 100) * W, py = (y1 / 100) * H;
+      const pw = Math.max(6, ((x2 - x1) / 100) * W);
+      const ph = Math.max(6, ((y2 - y1) / 100) * H);
+      c.fillRect(px, py, pw, ph);
+      c.strokeRect(px, py, pw, ph);
+    });
+    c.setLineDash([]);
+    c.restore();
+  }
+
+  const placed = [];
+  labelCands.sort((a, b) => b.weight - a.weight).forEach(lc => {
+    if (placed.some(p => Math.hypot(p.lon - lc.lon, p.lat - lc.lat) < 11)) return;
+    placed.push(lc);
+    const px = (lc.lon / 100) * W, py = (lc.lat / 100) * H;
+    c.font = 'bold 11px Segoe UI, sans-serif';
+    c.textAlign = 'center';
+    c.fillStyle = 'rgba(2, 6, 23, 0.8)';
+    c.fillText(lc.label, px + 1, py + 4);
+    c.fillStyle = lc.color;
+    c.fillText(lc.label, px, py + 3);
+  });
+
+  c.save();
+  const badgeTxt = 'SYNTHETIC TERRAIN • DRAWN FROM SPAWN CONTAINERS';
+  c.font = 'bold 10px Segoe UI, sans-serif';
+  const tw = c.measureText(badgeTxt).width;
+  c.fillStyle = 'rgba(15, 23, 42, 0.82)';
+  c.fillRect(10, H - 30, tw + 18, 21);
+  c.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  c.lineWidth = 1;
+  c.strokeRect(10, H - 30, tw + 18, 21);
+  c.fillStyle = '#7dd3fc';
+  c.textAlign = 'left';
+  c.fillText(badgeTxt, 19, H - 16);
+  c.restore();
+
+  return oc;
+}
+
+function drawProceduralContainerMap(ctx, W, H, md) {
+  const sig = hmMapKey + '|' + (md && md.source || '') + '|' + (md && md.containerZones ? md.containerZones.length : 0) + '|' + Object.keys((md && md.resourceNodes) || {}).length;
+  if (hmProcCache.key !== sig || !hmProcCache.canvas) {
+    hmProcCache = { key: sig, canvas: buildProceduralMapCanvas(W, H, md, hmMapKey) };
+  }
+  ctx.drawImage(hmProcCache.canvas, 0, 0, W, H);
+}
 
 const BASE_RES_COLORS = {
   res_metal: '#f97316',
@@ -1429,18 +1732,84 @@ const BASE_RES_COLORS = {
 };
 
 async function switchHeatmapMap(key) {
-  const cat = D.MAP_CATALOG && D.MAP_CATALOG[key];
-  if (!cat) return;
+  const isCustom = String(key || '').startsWith('custom:');
+  const cat = !isCustom && D.MAP_CATALOG ? D.MAP_CATALOG[key] : null;
+  if (!isCustom && !cat) return;
   hmMapKey = key;
   hmScoutPin = null;
   resetHmZoom();
   const selEl = document.getElementById('hmMapSelect');
   if (selEl && selEl.value !== key) selEl.value = key;
   const titleEl = document.getElementById('hmTitle');
+
+  if (isCustom) {
+    const rawName = key.slice(7);
+    const modId = (activeServer && activeServer.mapModId) || '';
+    const cleanLbl = cleanCustomMapLabel(rawName);
+    if (titleEl) titleEl.textContent = `${cleanLbl} — Loading map data...`;
+    hmMapReady = false;
+    hmMapData = hmMapDataCache[key] || null;
+
+    if (!hmCustomMeta[key]) {
+      try {
+        const r = await fetch(`/api/map-data?name=${encodeURIComponent(rawName)}&modId=${encodeURIComponent(modId)}`);
+        if (r.ok) {
+          const j = await r.json();
+          if (j && j.ok) {
+            hmCustomMeta[key] = j;
+            hmMapDataCache[key] = j.mapData || null;
+          }
+        }
+      } catch (e) { }
+    }
+    if (hmMapKey !== key) return;
+    const meta = hmCustomMeta[key];
+    hmMapData = hmMapDataCache[key] || null;
+    if (meta && meta.imgUrl) {
+      if (!hmMapImgCache[key]) {
+        const im = new Image();
+        im.onload = () => { if (hmMapKey === key) { hmMapReady = true; drawHeatmap(); } };
+        im.onerror = () => { if (hmMapKey === key) { hmMapReady = false; drawHeatmap(); } };
+        im.src = meta.imgUrl;
+        hmMapImgCache[key] = im;
+      }
+      hmMapReady = !!(hmMapImgCache[key] && hmMapImgCache[key].complete && hmMapImgCache[key].naturalWidth > 0);
+    } else {
+      hmMapReady = false;
+    }
+    const dispTitle = (meta && meta.displayName) || cleanLbl;
+    if (titleEl) {
+      titleEl.textContent = (meta && meta.hasImage)
+        ? `${dispTitle} Biome & Thermal Heatmap`
+        : `${dispTitle} — Container-Drawn Tactical Map`;
+    }
+    if (selEl) {
+      const opt = Array.from(selEl.options).find(o => o.value === key);
+      if (opt) opt.textContent = `Custom: ${dispTitle} (Server Map)`;
+    }
+    if (hmMode === 'bases') {
+      hmSelId = (hmMapData && hmMapData.baseSpots && hmMapData.baseSpots[0]) ? hmMapData.baseSpots[0].id : null;
+      renderHmList();
+      if (hmSelId) selectHmItem(hmSelId);
+    } else if (hmSelId) {
+      selectHmItem(hmSelId);
+    }
+    if ((!meta || !meta.foundWiki) && !hmSelId) {
+      const det = document.getElementById('hmDetail');
+      if (det) {
+        const wsLink = (meta && meta.workshopUrl) ? ` <a href="${meta.workshopUrl}" target="_blank" rel="noopener">Open Steam Workshop</a>` : '';
+        det.innerHTML = `<div style="font-size:12.5px;color:var(--muted);">No ark.wiki.gg map image or spawn dataset found for <strong>${dispTitle}</strong>. You can still click anywhere on the tactical GPS grid to drop a Scout Pin or switch to any Official DLC map above.${wsLink}</div>`;
+      }
+    }
+    drawHeatmap();
+    return;
+  }
+
   if (titleEl) titleEl.textContent = `${cat.label} Biome & Thermal Heatmap`;
   if (!hmMapImgCache[key]) {
     const im = new Image();
     im.onload = () => { if (hmMapKey === key) { hmMapReady = true; drawHeatmap(); } };
+    im.onerror = () => { if (hmMapKey === key) { hmMapReady = false; drawHeatmap(); } };
     im.src = cat.img;
     hmMapImgCache[key] = im;
   }
@@ -1580,6 +1949,14 @@ function initHeatmapCanvas() {
   }
   if (activeServer && activeServer.mapName && D.resolveMapKey) {
     const ak = D.resolveMapKey(activeServer.mapName);
+    if (ms && ak.startsWith('custom:')) {
+      if (!Array.from(ms.options).some(o => o.value === ak)) {
+        const opt = document.createElement('option');
+        opt.value = ak;
+        opt.textContent = `Custom: ${cleanCustomMapLabel(ak.slice(7))} (Server Map)`;
+        ms.insertBefore(opt, ms.firstChild);
+      }
+    }
     if (ms) ms.value = ak;
     if (ak !== hmMapKey) switchHeatmapMap(ak);
   }
@@ -1619,7 +1996,7 @@ function initHeatmapCanvas() {
     const { lon, lat } = clientToMapCoords(e, canvas);
     hmHover = { lat, lon };
     let hint = '';
-    const md = hmMapData || window.CABALLUS_MAP_DATA;
+    const md = getActiveMapData();
     if (md && md.obelisks) {
       for (const ob of md.obelisks) {
         if (Math.hypot(ob.lon - lon, ob.lat - lat) <= 3.0) { hint = ob.name; break; }
@@ -1656,7 +2033,7 @@ function initHeatmapCanvas() {
       return;
     }
     const { lon, lat } = clientToMapCoords(e, canvas);
-    const md = hmMapData || window.CABALLUS_MAP_DATA;
+    const md = getActiveMapData();
     if (md && md.baseSpots) {
       for (const bs of md.baseSpots) {
         if (Math.hypot(bs.lon - lon, bs.lat - lat) <= 4.0) {
@@ -1724,7 +2101,7 @@ function setHmMode(mode) {
   if (mb) mb.className = 'btn btn-sm ' + (mode === 'bases' ? 'btn-primary' : '');
   updateHmLegend();
   if (mode === 'bases') {
-    const md = hmMapData || window.CABALLUS_MAP_DATA;
+    const md = getActiveMapData();
     renderHmFilters(); renderHmList();
     if (md && md.baseSpots && md.baseSpots.length) {
       selectHmItem(md.baseSpots[0].id);
@@ -1751,7 +2128,7 @@ function renderHmList() {
   const q = (document.getElementById('hmSearch').value || '').toLowerCase().trim();
   const el = document.getElementById('hmList');
   if (hmMode === 'bases') {
-    const md = hmMapData || window.CABALLUS_MAP_DATA;
+    const md = getActiveMapData();
     const spots = (md && Array.isArray(md.baseSpots)) ? md.baseSpots : [];
     const items = spots.filter(bs => {
       if (hmFilter !== 'all' && bs.tier !== hmFilter) return false;
@@ -1798,7 +2175,7 @@ function renderHmList() {
 }
 function renderScoutDetail(pin, spotObj) {
   const box = document.getElementById('hmDetail');
-  const md = hmMapData || window.CABALLUS_MAP_DATA;
+  const md = getActiveMapData();
   const scout = D.scoutResourcesNear ? D.scoutResourcesNear(pin.lon, pin.lat, 12, md) : { surface: {}, underground: {}, score: 0, totalSurface: 0, totalUnderground: 0 };
   const mkChips = obj => Object.entries(obj || {}).sort((a,b) => b[1]-a[1]).map(([rid, cnt]) => {
     const r = D.getResourceById(rid);
@@ -1826,7 +2203,7 @@ function renderScoutDetail(pin, spotObj) {
 function selectHmItem(id) {
   hmSelId = id;
   const box = document.getElementById('hmDetail');
-  const md = hmMapData || window.CABALLUS_MAP_DATA;
+  const md = getActiveMapData();
   if (hmMode === 'bases') {
     const bs = (md && md.baseSpots || []).find(x => x.id === id);
     if (!bs) return;
@@ -1936,9 +2313,7 @@ function drawHeatmap() {
     ctx.fillStyle = 'rgba(8, 12, 20, 0.22)';
     ctx.fillRect(0, 0, W, H);
   } else {
-    const bg = ctx.createRadialGradient(W*0.5, H*0.5, W*0.1, W*0.5, H*0.5, W*0.7);
-    bg.addColorStop(0, '#164264'); bg.addColorStop(1, '#0b1e30');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    drawProceduralContainerMap(ctx, W, H, getActiveMapData());
   }
 
   ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
@@ -1953,7 +2328,7 @@ function drawHeatmap() {
   const showBoxesEl = document.getElementById('hmShowBoxes');
   const showBoxes = !!(showBoxesEl && showBoxesEl.checked);
   updateHmLegend();
-  const md = hmMapData || window.CABALLUS_MAP_DATA;
+  const md = getActiveMapData();
   const grid = new Float32Array(HM_GRID * HM_GRID);
   const activeLut = hmLayer === 'underground' ? HEAT_LUT_CAVE : HEAT_LUT;
 
@@ -2065,9 +2440,11 @@ function drawHeatmap() {
           } else {
             drawEmptyLayerBanner(`No ${hmLayer === 'underground' ? 'underground / cave' : 'surface'} spawns on this map`);
           }
-        } else {
+        } else if (hmMapKey === 'caballus') {
           sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
           renderDensityLayer(ctx, W, H, grid, activeLut);
+        } else {
+          drawEmptyLayerBanner(`No spawns found for ${sel.name} on this map`);
         }
       } else {
         const ov = D.getResourceMapOverlay ? D.getResourceMapOverlay(sel, hmMapData, hmLayer) : { mode:'fallback' };
@@ -2099,9 +2476,11 @@ function drawHeatmap() {
           } else {
             drawEmptyLayerBanner(`No ${hmLayer === 'underground' ? 'underground / cave' : 'surface'} dropper spawns`);
           }
-        } else {
+        } else if (hmMapKey === 'caballus') {
           sel.zones.forEach(zk => (D.ZONES[zk] || []).forEach(bl => addGaussianPoint(grid, bl.lon, bl.lat, bl.w, Math.max(5, bl.r * 0.65))));
           renderDensityLayer(ctx, W, H, grid, activeLut);
+        } else {
+          drawEmptyLayerBanner(`No spawns found for ${sel.name} on this map`);
         }
       }
     }
