@@ -437,10 +437,10 @@
                   <div><strong>3. Try direct in-game console (bypasses Steam query):</strong> Click Copy below, open ARK (or Single Player), press <strong>Tab</strong>, paste (<code>Ctrl+V</code>), and press <strong>Enter</strong>.</div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
                     <button type="button" class="btn btn-sm btn-primary" onclick="copyText('ovConsoleCmd')">Copy Console Command</button>
-                    <a class="btn btn-sm" id="ovSteamAltJoinBtn" href="#" onclick="onSteamJoinClick(event)" style="text-decoration:none;">Try Steam Game Info Dialog</a>
                   </div>
-                  <div><strong>4. Same Wi-Fi / Host PC?</strong> If you share the host's router and Public IP times out, connect using the host's <strong>LAN IP</strong> (<code>192.168.x.x</code>) or <code>127.0.0.1</code> (host PC) instead.</div>
-                  <div><strong>5. Router Ports:</strong> Ask the host to verify both <strong>Game UDP 7777&ndash;7778</strong> and <strong>Query UDP 27015</strong> are forwarded (Steam Master test checks 27015 only).</div>
+                  <div><strong>4. Password-protected server?</strong> Make sure <strong>"Include server password in Steam Join &amp; In-Game Console"</strong> below is checked before clicking <strong>Join Server via Steam</strong> so ARK passes the password on auto-join.</div>
+                  <div><strong>5. Same Wi-Fi / Host PC?</strong> If you share the host's router and Public IP times out, connect using the host's <strong>LAN IP</strong> (<code>192.168.x.x</code>) or <code>127.0.0.1</code> (host PC) instead.</div>
+                  <div><strong>6. Router Ports:</strong> Ask the host to verify both <strong>Game UDP 7777&ndash;7778</strong> and <strong>Query UDP 27015</strong> are forwarded (Steam Master test checks 27015 only).</div>
                 </div>
               </details>
               <div class="stat-label" id="ovJoinHostLabel">Steam Favorites (Server Address)</div>
@@ -465,8 +465,13 @@
             </div>
 
             <label id="ovAutoPwWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:10px;">
-              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Include server password in In-Game Console command (local only)
+              <input type="checkbox" id="ovAutoPw" checked onchange="updateJoinLinks()"> Include server password in Steam Join &amp; In-Game Console (local only)
             </label>
+            <div id="ovMissingPwWrap" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;background:#0e131d;border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:7px 10px;font-size:12px;">
+              <span style="color:#fcd34d;">Server password needed for 1-click Steam auto-join:</span>
+              <input type="password" id="ovInlinePwInput" placeholder="Enter server password" style="flex:1;min-width:140px;background:#12151e;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;" onkeydown="if(event.key==='Enter')saveInlineServerPw()">
+              <button type="button" class="btn btn-sm btn-primary" onclick="saveInlineServerPw()">Apply</button>
+            </div>
             <p class="muted" id="ovConnNote" style="font-size:12px; margin:10px 0 0;">Connection details auto-synced from the host's ARK Server Manager.</p>
             <div class="muted" id="ovJoinSteps" style="font-size:11.5px; margin:8px 0 0; line-height:1.5;">Add the address to <strong>Steam &rarr; View &rarr; Game Servers &rarr; Favorites</strong> (then join via <strong>Join ARK &rarr; Favorites</strong>), or press <strong>Tab</strong> in ARK and paste the console command.</div>
           </div>
@@ -960,6 +965,8 @@ function updateJoinLinks() {
   const showPwControls = !!(s.hasPassword && savedPw);
   const pwWrap = document.getElementById('ovAutoPwWrap');
   if (pwWrap) pwWrap.style.display = showPwControls ? 'flex' : 'none';
+  const missingPwWrap = document.getElementById('ovMissingPwWrap');
+  if (missingPwWrap) missingPwWrap.style.display = (s.hasPassword && !savedPw) ? 'flex' : 'none';
   const usePwInJoin = !!(document.getElementById('ovAutoPw')?.checked && savedPw);
 
   const modsCount = Array.isArray(s.mods) ? s.mods.length : 0;
@@ -996,10 +1003,9 @@ function updateJoinLinks() {
   // Build console command (shared for Steam fallback & Epic direct join)
   const consoleCmd = ipOnly ? (usePwInJoin ? `open ${ipOnly}:${gamePort}?password=${savedPw}` : `open ${ipOnly}:${gamePort}`) : '—';
 
-  // 1-Click Steam Join (native steam://connect handler), Pre-Join Mods step & Add to Favorites
+  // 1-Click Steam Join (steam://run/346110//+connect with optional +password), Pre-Join Mods step & Add to Favorites
   const subModsBtn = document.getElementById('ovSteamSubModsBtn');
   const steamBtn = document.getElementById('ovSteamJoinBtn');
-  const altSteamBtn = document.getElementById('ovSteamAltJoinBtn');
   const favBtn = document.getElementById('ovSteamFavBtn');
   const gs = s.gameState || (s.gameOnline ? 'online' : 'offline');
   const colId = String(s.modCollectionId || '').replace(/[^\d]/g, '');
@@ -1015,17 +1021,13 @@ function updateJoinLinks() {
   const joinLabelBase = colId ? '2. Join via Steam' : 'Join Server via Steam';
   if (steamBtn) {
     if (validHostPort) {
-      // Omit +password on steam://run/346110//+connect because Steam/ARK misparses inline +password
-      const steamUrl = `steam://run/346110//+connect%20${validHostPort}`;
-      const altUrl = usePwInJoin
-        ? `steam://connect/${validHostPort}/${encodeURIComponent(savedPw)}`
-        : `steam://connect/${validHostPort}`;
+      const pwArg = usePwInJoin
+        ? (/\s/.test(savedPw)
+            ? `%20+password%20%22${encodeURIComponent(savedPw)}%22`
+            : `%20+password%20${encodeURIComponent(savedPw)}`)
+        : '';
+      const steamUrl = `steam://run/346110//+connect%20${validHostPort}${pwArg}`;
       steamBtn.setAttribute('href', steamUrl);
-      if (altSteamBtn) {
-        altSteamBtn.setAttribute('href', altUrl);
-        altSteamBtn.style.pointerEvents = 'auto';
-        altSteamBtn.style.opacity = '1';
-      }
       steamBtn.style.opacity = gs === 'offline' ? '0.78' : '1';
       steamBtn.style.pointerEvents = 'auto';
       steamBtn.textContent = gs === 'offline'
@@ -1036,11 +1038,6 @@ function updateJoinLinks() {
       steamBtn.style.opacity = '0.5';
       steamBtn.style.pointerEvents = 'none';
       steamBtn.textContent = joinLabelBase;
-      if (altSteamBtn) {
-        altSteamBtn.setAttribute('href', '#');
-        altSteamBtn.style.pointerEvents = 'none';
-        altSteamBtn.style.opacity = '0.5';
-      }
     }
   }
   if (favBtn) favBtn.disabled = !validHostPort;
@@ -1118,6 +1115,19 @@ function updateJoinLinks() {
   }
 }
 
+function saveInlineServerPw() {
+  if (!activeServer) return;
+  const inp = document.getElementById('ovInlinePwInput');
+  const pw = inp ? inp.value.trim() : '';
+  if (!pw) return toast('Enter the server password first.', 'warn');
+  sessionStorage.setItem('ark_pw_' + activeServer.serverId, pw);
+  if (inp) inp.value = '';
+  const chk = document.getElementById('ovAutoPw');
+  if (chk) chk.checked = true;
+  updateJoinLinks();
+  toast('Password applied locally for 1-click Steam Join!', 'ok');
+}
+
 function onSteamJoinClick(e) {
   const hostPort = getJoinHostPort(activeServer);
   if (!activeServer || !/^[0-9a-zA-Z.\-]+:\d+$/.test(hostPort)) {
@@ -1140,7 +1150,12 @@ function onSteamJoinClick(e) {
   if (conText && conText.startsWith('open ')) {
     copyStringSafe(conText).catch(() => {});
   }
-  toast('Opening Steam to join (ARK must be closed for auto-connect). If ARK is already open, press Tab and paste the copied console command!', 'ok');
+  const hasActivePw = !!(document.getElementById('ovAutoPw')?.checked && sessionStorage.getItem('ark_pw_' + activeServer.serverId));
+  if (activeServer.hasPassword && !hasActivePw) {
+    toast('Tip: Enter & check the server password below so ARK doesn\'t time out on password-protected auto-join.', 'warn');
+  } else {
+    toast('Opening Steam to join (ARK must be closed for auto-connect). If ARK is already open, press Tab and paste the copied console command!', 'ok');
+  }
 }
 
 async function addToSteamFavorites() {
