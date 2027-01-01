@@ -1702,6 +1702,196 @@
     };
   }
 
+  const CARRY_EXTRA_IMGS = {
+    human:    'https://ark.wiki.gg/images/thumb/Human.png/64px-Human.png',
+    karkinos: 'https://ark.wiki.gg/images/thumb/Karkinos.png/64px-Karkinos.png',
+    mammoth:  'https://ark.wiki.gg/images/thumb/Mammoth.png/64px-Mammoth.png',
+    megalo:   'https://ark.wiki.gg/images/thumb/Megalosaurus.png/64px-Megalosaurus.png',
+    kapro:    'https://ark.wiki.gg/images/thumb/Kaprosuchus.png/64px-Kaprosuchus.png',
+    tapejara: 'https://ark.wiki.gg/images/thumb/Tapejara.png/64px-Tapejara.png'
+  };
+
+  // Official ARK Wiki Drag Weight values (ASE / ASA base adult)
+  const DRAG_WEIGHTS = {
+    dlc_maewing: 300,
+    dlc_andrewsarchus: 250,
+    dlc_sinomacrops: 60,
+    dlc_cw_trop: 416,
+    dlc_cw_blood: 416,
+    dlc_cw_ember: 416,
+    dlc_dinopithecus: 300,
+    dlc_fjordhawk: 70,
+    dlc_tropeo: 149,
+    dlc_rhynio: 500,
+    dlc_shadowmane: 350,
+    dlc_amargasaurus: 375,
+    dlc_carcha: 950,
+    dlc_voidwyrm: 555,
+    dlc_desmodus: 149,
+    dlc_noglin: 20,
+    dlc_megachelon: 3000,
+    dlc_astrocetus: 4000,
+    dlc_astrodelphis: 220,
+    dlc_enforcer: 35,
+    dlc_scout: 149,
+    nat_rockdrake: 425,
+    nat_reaper: 525,
+    nat_magmasaur: 550,
+    nat_managarmr: 250,
+    nat_snowowl: 250,
+    nat_velonasaur: 200,
+    nat_gacha: 350,
+    nat_gasbags: 300,
+    nat_bloodstalker: 300,
+    nat_ferox: 25,
+    nat_griffin: 200,
+    nat_deino: 85,
+    nat_firewyvern: 416,
+    nat_deathworm: 1000,
+    nat_phoenix: 35,
+    nat_basilisk: 425,
+    nat_seeker: 35,
+    nat_boa: 110,
+    nat_alphas: 550,
+    nat_alpha_sea: 1500,
+    core_rex: 550,
+    core_giga: 950,
+    core_argy: 150,
+    core_anky: 160,
+    core_doed: 160,
+    core_beaver: 120,
+    core_theri: 250,
+    core_thyla: 180,
+    core_bary: 210,
+    core_yuty: 500,
+    core_basilo: 12000,
+    core_angler: 250,
+    core_tuso: 1500,
+    core_pt: 149,
+    core_equus: 125,
+    core_spino: 550,
+    core_megatherium: 295,
+    core_golem: 1000,
+    core_quetzal: 500,
+    core_trike: 300,
+    core_stego: 250
+  };
+
+  const CARRY_CARRIERS = {
+    human:    { name: 'Human (Player)', cid: null, img: CARRY_EXTRA_IMGS.human, tag: 'Shoulder' },
+    kapro:    { name: 'Kaprosuchus',    cid: null, img: CARRY_EXTRA_IMGS.kapro, tag: 'Jaws' },
+    megalo:   { name: 'Megalosaurus',   cid: null, img: CARRY_EXTRA_IMGS.megalo, tag: 'Jaws' },
+    mammoth:  { name: 'Mammoth',        cid: null, img: CARRY_EXTRA_IMGS.mammoth, tag: 'Trunk' },
+    karkinos: { name: 'Karkinos',       cid: null, img: CARRY_EXTRA_IMGS.karkinos, tag: '2x Claws' },
+    tapejara: { name: 'Tapejara',       cid: null, img: CARRY_EXTRA_IMGS.tapejara },
+    pt:       { name: 'Pteranodon',     cid: 'core_pt' },
+    griffin:  { name: 'Griffin',        cid: 'nat_griffin' },
+    tropeo:   { name: 'Tropeognathus',  cid: 'dlc_tropeo' },
+    desmodus: { name: 'Desmodus',       cid: 'dlc_desmodus' },
+    argy:     { name: 'Argentavis',     cid: 'core_argy' },
+    cwyvern:  { name: 'Crystal Wyvern', cid: 'dlc_cw_trop' },
+    wyvern:   { name: 'Wyvern',         cid: 'nat_firewyvern' },
+    quetzal:  { name: 'Quetzal',        cid: 'core_quetzal' },
+    rhynio:   { name: 'Rhyniognatha',   cid: 'dlc_rhynio' },
+    tuso:     { name: 'Tusoteuthis',    cid: 'core_tuso', tag: 'Water' }
+  };
+
+  // Creatures that can be picked up / grabbed by other creatures (uncarryable omitted)
+  const CARRIED_BY_MAP = {
+    // Shoulder pets
+    dlc_sinomacrops:   ['human'],
+    dlc_fjordhawk:     ['human'],
+    dlc_noglin:        ['human'],
+    nat_ferox:         ['human'],
+    // Light land
+    dlc_enforcer:      ['tapejara','pt','griffin','tropeo','desmodus','argy','cwyvern','wyvern','quetzal','rhynio'],
+    nat_deino:         ['kapro','megalo','mammoth','karkinos','desmodus','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    nat_boa:           ['megalo','mammoth','karkinos','desmodus','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    core_beaver:       ['megalo','mammoth','karkinos','desmodus','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    core_equus:        ['megalo','mammoth','karkinos','desmodus','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    // Landed flyers grabbed by Megalosaurus
+    core_pt:           ['megalo'],
+    core_argy:         ['megalo'],
+    // Medium
+    core_anky:         ['karkinos','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    core_doed:         ['karkinos','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    core_thyla:        ['karkinos','argy','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    nat_velonasaur:    ['cwyvern','wyvern','quetzal','rhynio'],
+    core_bary:         ['karkinos','cwyvern','wyvern','quetzal','rhynio','tuso'],
+    // Heavy medium
+    core_stego:        ['karkinos','wyvern','quetzal','rhynio','tuso'],
+    core_theri:        ['karkinos','wyvern','quetzal','rhynio','tuso'],
+    dlc_andrewsarchus: ['karkinos','wyvern','quetzal','rhynio','tuso'],
+    core_angler:       ['tuso'],
+    core_megatherium:  ['wyvern','quetzal','rhynio','tuso'],
+    core_trike:        ['wyvern','quetzal','rhynio','tuso'],
+    nat_gasbags:       ['wyvern','quetzal','rhynio'],
+    dlc_dinopithecus:  ['wyvern','quetzal','rhynio','tuso'],
+    dlc_maewing:       ['wyvern','quetzal','rhynio'],
+    nat_bloodstalker:  ['wyvern','quetzal','rhynio'],
+    nat_gacha:         ['quetzal','rhynio'],
+    dlc_shadowmane:    ['quetzal','rhynio','tuso'],
+    // Extra-heavy (Rhynio / Tuso tier)
+    dlc_amargasaurus:  ['rhynio','tuso'],
+    nat_rockdrake:     ['rhynio','tuso'],
+    nat_basilisk:      ['rhynio'],
+    core_yuty:         ['rhynio','tuso'],
+    nat_reaper:        ['rhynio','tuso'],
+    core_rex:          ['rhynio','tuso'],
+    core_spino:        ['rhynio','tuso'],
+    nat_magmasaur:     ['rhynio']
+  };
+
+  const CARRIER_CAPABILITIES = {
+    core_pt:          { key: 'pt',       cap: '<= 75 DW',                    extras: ['Players', 'Small dinos (Dodo, Raptor, Ovis, etc.)'] },
+    nat_griffin:      { key: 'griffin',  cap: '<= 75 DW',                    extras: ['Players', 'Small dinos (Dodo, Raptor, Ovis, etc.)'] },
+    dlc_tropeo:       { key: 'tropeo',   cap: '<= 60 DW',                    extras: ['Players', 'Tiny dinos while jet-boosting'] },
+    dlc_desmodus:     { key: 'desmodus', cap: '<= 150 DW',                   extras: ['Players', 'Small-medium dinos (can fly in caves!)'] },
+    core_argy:        { key: 'argy',     cap: '<= 180 DW (Claws) + Tiny (Beak)', extras: ['Players', 'Tiny/shoulder pets in beak at the same time'] },
+    dlc_cw_trop:      { key: 'cwyvern',  cap: '<= 220 DW',                   extras: ['Players', 'Small-medium dinos'] },
+    dlc_cw_blood:     { key: 'cwyvern',  cap: '<= 220 DW',                   extras: ['Players', 'Small-medium dinos'] },
+    dlc_cw_ember:     { key: 'cwyvern',  cap: '<= 220 DW',                   extras: ['Players', 'Small-medium dinos'] },
+    nat_firewyvern:   { key: 'wyvern',   cap: '<= 300 DW',                   extras: ['Players', 'Small-large land dinos'] },
+    dlc_voidwyrm:     { key: 'wyvern',   cap: '<= 300 DW',                   extras: ['Players', 'Small-large land dinos'] },
+    core_quetzal:     { key: 'quetzal',  cap: '<= 350 DW',                   extras: ['Players', 'Most land tames up to 350 DW'] },
+    dlc_rhynio:       { key: 'rhynio',   cap: '<= 600 DW',                   extras: ['Players', 'Structures & Vaults (costs Resin)', 'Any non-platform land tame up to 600 DW'] },
+    dlc_maewing:      { key: null,       cap: 'Up to 4 Babies',              extras: ['Up to 4 Baby Creatures (in saddle baskets on land & gliding)'] },
+    nat_bloodstalker: { key: null,       cap: 'Web Reel (Small)',            extras: ['Players & small dinos (reels in with webbing)'] },
+    core_tuso:        { key: 'tuso',     cap: '<= 900 DW (Underwater)',      extras: ['Players', 'Most aquatic & swimming dinos (not Basilosaurus or Alphas)'] }
+  };
+
+  function getCarryInfoForCreature(creature) {
+    if (!creature || !creature.id) return null;
+    const byKeys = CARRIED_BY_MAP[creature.id] || [];
+    const carriedBy = byKeys.map(k => {
+      const meta = CARRY_CARRIERS[k];
+      if (!meta) return null;
+      const img = meta.cid ? (IMAGES[meta.cid] || '') : (meta.img || '');
+      let tag = meta.tag || '';
+      if (creature.id === 'nat_ferox' && k === 'human') tag = 'Shoulder (Small)';
+      return { name: meta.name, cid: meta.cid || null, img, tag };
+    }).filter(Boolean);
+
+    const capDef = CARRIER_CAPABILITIES[creature.id] || null;
+    let canCarry = null;
+    if (capDef) {
+      const list = capDef.key
+        ? CREATURES
+            .filter(other => other.id !== creature.id && (CARRIED_BY_MAP[other.id] || []).includes(capDef.key))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map(other => ({ cid: other.id, name: other.name, img: other.img || IMAGES[other.id] || '', dw: DRAG_WEIGHTS[other.id] || null }))
+        : [];
+      canCarry = { cap: capDef.cap, extras: capDef.extras || [], creatures: list };
+    }
+
+    if (carriedBy.length === 0 && !canCarry) return null;
+    return {
+      dragWeight: DRAG_WEIGHTS[creature.id] || null,
+      carriedBy,
+      canCarry
+    };
+  }
+
   CREATURES.forEach(c => { c.img = IMAGES[c.id] || ''; c.photo = CREATURE_PHOTOS[c.id] || c.img; });
   RESOURCES.forEach(r => { r.img = IMAGES[r.id] || ''; });
 
@@ -1709,6 +1899,7 @@
     BIOMES, ZONES, PINS, CONTAINER_TO_ZONE, WEAPONS, FOODS, NARCS,
     CREATURES, RESOURCES, MAP_CATALOG, resolveMapKey, KIBBLE_RECIPES, SOUP_RECIPES, PLAYER_XP_TABLE, LEVELING_CRAFTS, LEVELING_TIPS, SADDLES,
     CREATURE_PHOTOS, getCreaturePhoto, EGG_INCUBATION, INCUBATION_IMGS, calcIncubation,
+    DRAG_WEIGHTS, getCarryInfoForCreature,
     formatDuration, calcKO, calcTame, calcBreeding, calcXpRange,
     getCreatureById, getCreatureByBp, getResourceById,
     getSaddleForCreature, getKibbleRecipeForCreature,
