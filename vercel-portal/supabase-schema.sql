@@ -73,6 +73,7 @@ create table if not exists public.boot_benchmarks (
   host_hash text not null check (host_hash ~ '^[a-f0-9]{64}$'),
   profile_hash text not null check (profile_hash ~ '^[a-f0-9]{64}$'),
   boot_sec integer not null check (boot_sec between 8 and 1800),
+  boot_samples smallint not null default 1 check (boot_samples between 1 and 100),
   map_name text not null,
   map_mod_id text not null default '',
   mod_ids text[] not null default '{}',
@@ -85,17 +86,19 @@ create table if not exists public.boot_benchmarks (
   storage_type text not null default 'Unknown' check (storage_type in ('NVMe','SSD','HDD','Unknown')),
   use_cache boolean not null default false,
   use_all_cores boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint boot_benchmarks_host_profile_uniq unique (host_hash, profile_hash)
 );
 
 create index if not exists boot_benchmarks_created_at_idx
   on public.boot_benchmarks (created_at desc);
 
+create index if not exists boot_benchmarks_updated_at_idx
+  on public.boot_benchmarks (updated_at desc);
+
 create index if not exists boot_benchmarks_map_boot_idx
   on public.boot_benchmarks (map_name, boot_sec asc);
-
-create index if not exists boot_benchmarks_host_profile_idx
-  on public.boot_benchmarks (host_hash, profile_hash, created_at desc);
 
 alter table public.boot_benchmarks enable row level security;
 revoke all on table public.boot_benchmarks from anon, authenticated;

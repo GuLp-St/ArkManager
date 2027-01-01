@@ -132,6 +132,7 @@ export default async function handler(req, res) {
       if (bootSec < 8 || bootSec > 1800) {
         return res.status(400).json({ ok: false, error: 'bootSec must be between 8 and 1800.' });
       }
+      const bootSamples = clampInt(body.bootSamples, 1, 100, 1);
 
       const mapName = cleanStr(body.mapName, 64);
       if (!mapName) {
@@ -149,28 +150,24 @@ export default async function handler(req, res) {
       const useCache = !!body.useCache;
       const useAllCores = !!body.useAllCores;
 
-      // Anti-duplicate guard (identical run within last 2 minutes)
-      const sinceIso = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-      const { data: recent } = await sb
+      const { data: existing } = await sb
         .from('boot_benchmarks')
-        .select('id, boot_sec, map_name')
+        .select('id')
         .eq('host_hash', hostHash)
         .eq('profile_hash', profileHash)
-        .gte('created_at', sinceIso)
-        .order('created_at', { ascending: false })
-        .limit(1);
+        .maybeSingle();
 
-      if (recent && recent[0] && recent[0].boot_sec === bootSec && recent[0].map_name.toLowerCase() === mapName.toLowerCase()) {
-        return res.status(200).json({ ok: true, deduplicated: true, id: recent[0].id });
-      }
+      const overwritten = !!(existing && existing.id);
+      const nowIso = new Date().toISOString();
 
       await recordRateLimitHit(rlKey, 10 * 60 * 1000);
-      const { data: ins, error } = await sb
+      const { data: up, error } = await sb
         .from('boot_benchmarks')
-        .insert({
+        .upsert({
           host_hash: hostHash,
           profile_hash: profileHash,
           boot_sec: bootSec,
+          boot_samples: bootSamples,
           map_name: mapName,
           map_mod_id: mapModId,
           mod_ids: modIds,
@@ -182,15 +179,16 @@ export default async function handler(req, res) {
           ram_gb: ramGb,
           storage_type: storageType,
           use_cache: useCache,
-          use_all_cores: useAllCores
-        })
+          use_all_cores: useAllCores,
+          updated_at: nowIso
+        }, { onConflict: 'host_hash,profile_hash' })
         .select('id')
         .single();
 
       if (error) {
         return res.status(500).json({ ok: false, error: error.message });
       }
-      return res.status(200).json({ ok: true, id: ins && ins.id });
+      return res.status(200).json({ ok: true, id: up && up.id, overwritten, updatedAt: nowIso });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err?.message || 'Failed to record benchmark.' });
     }
@@ -224,49 +222,40 @@ export default async function handler(req, res) {
 
     const { data: rows, error } = await sb
       .from('boot_benchmarks')
-      .select('host_hash, profile_hash, boot_sec, map_name, map_mod_id, mod_ids, mod_count, cpu_model, cpu_cores, cpu_threads, cpu_ghz, ram_gb, storage_type, use_cache, use_all_cores, created_at')
-      .order('created_at', { ascending: false })
+      .select('host_hash, profile_hash, boot_sec, boot_samples, map_name, map_mod_id, mod_ids, mod_count, cpu_model, cpu_cores, cpu_threads, cpu_ghz, ram_gb, storage_type, use_cache, use_all_cores, created_at, updated_at')
+      .order('updated_at', { ascending: false })
       .limit(1000);
 
     if (error) {
       return res.status(500).json({ ok: false, error: error.message });
     }
 
-    const totalRuns = (rows || []).length;
-    const groups = new Map();
-    for (const r of (rows || [])) {
-      const key = `${r.host_hash}:${r.profile_hash}`;
-      if (!groups.has(key)) {
-        groups.set(key, {
-          key,
-          hostHash: r.host_hash,
-          profileHash: r.profile_hash,
-          tag: `Host #${String(r.host_hash || '').slice(0, 4).toUpperCase()}`,
-          mapName: r.map_name || '',
-          mapModId: r.map_mod_id || '',
-          modIds: Array.isArray(r.mod_ids) ? r.mod_ids : [],
-          modCount: Number(r.mod_count || 0),
-          cpuModel: r.cpu_model || '',
-          cpuCores: Number(r.cpu_cores || 0),
-          cpuThreads: Number(r.cpu_threads || 0),
-          cpuGhz: Number(r.cpu_ghz || 0),
-          ramGb: Number(r.ram_gb || 0),
-          storageType: r.storage_type || 'Unknown',
-          useCache: !!r.use_cache,
-          useAllCores: !!r.use_all_cores,
-          runs: []
-        });
-      }
-      const g = groups.get(key);
-      if (g.runs.length < 5) g.runs.push(Number(r.boot_sec));
-    }
-
-    const setups = Array.from(groups.values()).map(g => {
-      const sum = g.runs.reduce((a, b) => a + b, 0);
-      const avgBootSec = Math.round(sum / Math.max(1, g.runs.length));
-      const bestBootSec = Math.min(...g.runs);
-      return { ...g, avgBootSec, bestBootSec, samples: g.runs.length };
+    const setups = (rows || []).map(r => {
+      const bootSec = Number(r.boot_sec || 0);
+      return {
+        key: `${r.host_hash}:${r.profile_hash}`,
+        hostHash: r.host_hash,
+        profileHash: r.profile_hash,
+        tag: `Host #${String(r.host_hash || '').slice(0, 4).toUpperCase()}`,
+        mapName: r.map_name || '',
+        mapModId: r.map_mod_id || '',
+        modIds: Array.isArray(r.mod_ids) ? r.mod_ids : [],
+        modCount: Number(r.mod_count || 0),
+        cpuModel: r.cpu_model || '',
+        cpuCores: Number(r.cpu_cores || 0),
+        cpuThreads: Number(r.cpu_threads || 0),
+        cpuGhz: Number(r.cpu_ghz || 0),
+        ramGb: Number(r.ram_gb || 0),
+        storageType: r.storage_type || 'Unknown',
+        useCache: !!r.use_cache,
+        useAllCores: !!r.use_all_cores,
+        avgBootSec: bootSec,
+        bestBootSec: bootSec,
+        samples: Math.max(1, Number(r.boot_samples || 1)),
+        updatedAt: r.updated_at || r.created_at || null
+      };
     });
+    const totalRuns = setups.reduce((a, s) => a + s.samples, 0);
 
     const myKey = (myHostHash && myProfileHash) ? `${myHostHash}:${myProfileHash}` : '';
     const mySubmitted = myKey ? setups.find(s => s.key === myKey) : null;
@@ -480,6 +469,7 @@ export default async function handler(req, res) {
       similarPeerCount,
       myBootSec: effBootSec || null,
       mySubmitted: !!mySubmitted,
+      myUploadedAt: mySubmitted ? mySubmitted.updatedAt : null,
       tier,
       insights,
       heavyMods: heavyMods.slice(0, 5),
@@ -490,3 +480,4 @@ export default async function handler(req, res) {
     return res.status(500).json({ ok: false, error: err?.message || 'Failed to compute boot benchmark.' });
   }
 }
+

@@ -3317,21 +3317,10 @@ function Get-OnboardingStatus {
         }
         if ($method -eq "POST" -and $path -eq "/api/boot-benchmark/submit") {
             if (Get-Command -Name "Submit-GlobalBootBenchmark" -ErrorAction SilentlyContinue) {
-                $subRes = Submit-GlobalBootBenchmark -RootDir $RootDir -ProfileId $script:CurrentProfileId -Force
+                $subRes = Submit-GlobalBootBenchmark -RootDir $RootDir -ProfileId $script:CurrentProfileId
                 $rep = Get-GlobalBootBenchmarkReport -RootDir $RootDir -ProfileId $script:CurrentProfileId
                 $rep["submitResult"] = $subRes
                 Send-Json -Response $res -Data $rep
-            } else {
-                Send-Json -Response $res -Data @{ ok = $false; error = "Boot benchmark helper missing." } -StatusCode 500
-            }
-            continue
-        }
-        if ($method -eq "POST" -and $path -eq "/api/boot-benchmark/toggle") {
-            $body = Read-RequestJson -Request $req
-            $en = if ($body.ContainsKey("enabled")) { [bool]$body["enabled"] } else { $true }
-            if (Get-Command -Name "Set-BootBenchmarkShareEnabled" -ErrorAction SilentlyContinue) {
-                $saved = Set-BootBenchmarkShareEnabled -RootDir $RootDir -Enabled $en
-                Send-Json -Response $res -Data @{ ok = $true; shareEnabled = $saved }
             } else {
                 Send-Json -Response $res -Data @{ ok = $false; error = "Boot benchmark helper missing." } -StatusCode 500
             }

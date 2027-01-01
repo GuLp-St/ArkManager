@@ -179,9 +179,6 @@ function Record-ProfileBootDuration {
             $avgStr = Format-BootDurationShort -Seconds $avgSec
             Write-MgrLog -Category "server" -Level "ok" -ProfileId $ProfileId -Action "Server Ready" -Detail "Server became joinable in $durStr (local avg: $avgStr across $($samples.Count) boot(s), excluding updates)."
         }
-        try {
-            [void](Submit-GlobalBootBenchmark -RootDir $RootDir -ProfileId $ProfileId -BootSec $sec -Async)
-        } catch { }
         return $newStats
     } catch {
         return $null
@@ -702,30 +699,6 @@ function Get-BootBenchmarkPortalUrl {
     return $defaultUrl
 }
 
-function Get-BootBenchmarkShareEnabled {
-    param([string]$RootDir)
-    try {
-        if (Get-Command -Name "Read-ManagerState" -ErrorAction SilentlyContinue) {
-            $st = Read-ManagerState -RootDir $RootDir
-            if ($null -ne $st -and $st.ContainsKey("bootBenchmarkShare") -and $null -ne $st["bootBenchmarkShare"]) {
-                return [bool]$st["bootBenchmarkShare"]
-            }
-        }
-    } catch { }
-    return $true
-}
-
-function Set-BootBenchmarkShareEnabled {
-    param([string]$RootDir, [bool]$Enabled)
-    $st = if (Get-Command -Name "Read-ManagerState" -ErrorAction SilentlyContinue) { Read-ManagerState -RootDir $RootDir } else { @{} }
-    if ($null -eq $st) { $st = @{} }
-    $st["bootBenchmarkShare"] = $Enabled
-    if (Get-Command -Name "Write-ManagerState" -ErrorAction SilentlyContinue) {
-        [void](Write-ManagerState -RootDir $RootDir -State $st)
-    }
-    return $Enabled
-}
-
 function Get-ProfileBootBenchmarkContext {
     param([string]$RootDir, [string]$ProfileId)
     $hw = Get-HostHardwareSpecs -RootDir $RootDir
@@ -751,8 +724,11 @@ function Get-ProfileBootBenchmarkContext {
     }
 
     $localStats = Read-LocalBootStats -RootDir $RootDir -ProfileId $ProfileId
-    $profileHash = Get-BootSha256Hex -Text "$($hw.hostHash)|$ProfileId|$($fp.mapName)|$($fp.modSignature)"
+    # Key strictly by (hostHash, profileId) so re-uploading from this profile overwrites it,
+    # while uploading from a different profile creates its own separate entry.
+    $profileHash = Get-BootSha256Hex -Text "$($hw.hostHash)|$ProfileId|arkmgr-profile-v1"
     return @{
+        profileId   = $ProfileId
         hw          = $hw
         fp          = $fp
         mapModId    = $mapModId
@@ -803,25 +779,20 @@ function Resolve-LocalBootModTitleMap {
 function Submit-GlobalBootBenchmark {
     param(
         [string]$RootDir,
-        [string]$ProfileId,
-        [int]$BootSec = 0,
-        [switch]$Force,
-        [switch]$Async
+        [string]$ProfileId
     )
-    if (-not $Force -and -not (Get-BootBenchmarkShareEnabled -RootDir $RootDir)) {
-        return @{ ok = $false; skipped = $true; reason = "Sharing disabled" }
-    }
     $ctx = Get-ProfileBootBenchmarkContext -RootDir $RootDir -ProfileId $ProfileId
-    $secToSend = if ($BootSec -ge 8 -and $BootSec -le 1800) {
-        $BootSec
+    $secToSend = if ($ctx.localStats -and [int]$ctx.localStats.avgSec -ge 8) {
+        [int]$ctx.localStats.avgSec
     } elseif ($ctx.localStats -and [int]$ctx.localStats.lastSec -ge 8) {
         [int]$ctx.localStats.lastSec
     } else {
         0
     }
     if ($secToSend -lt 8 -or [string]::IsNullOrWhiteSpace($ctx.fp.mapName)) {
-        return @{ ok = $false; error = "No recorded boot time for current map/mod setup yet." }
+        return @{ ok = $false; error = "No recorded boot time for this profile yet. Start the server once to measure it." }
     }
+    $sampleCount = if ($ctx.localStats -and $ctx.localStats.samples) { [Math]::Max(1, @($ctx.localStats.samples).Count) } else { 1 }
 
     $portalUrl = Get-BootBenchmarkPortalUrl
     $endpoint = "$portalUrl/api/boot-benchmarks"
@@ -829,6 +800,7 @@ function Submit-GlobalBootBenchmark {
         hostHash    = $ctx.hw.hostHash
         profileHash = $ctx.profileHash
         bootSec     = $secToSend
+        bootSamples = $sampleCount
         mapName     = $ctx.fp.mapName
         mapModId    = $ctx.mapModId
         modIds      = @($ctx.modIds)
@@ -843,25 +815,9 @@ function Submit-GlobalBootBenchmark {
     }
     $jsonBody = $payload | ConvertTo-Json -Depth 4 -Compress
 
-    if ($Async) {
-        try {
-            $ps = [PowerShell]::Create()
-            [void]$ps.AddScript({
-                param($url, $body)
-                try {
-                    Invoke-RestMethod -Uri $url -Method Post -ContentType "application/json" -Body $body -TimeoutSec 6 | Out-Null
-                } catch { }
-            }).AddArgument($endpoint).AddArgument($jsonBody)
-            [void]$ps.BeginInvoke()
-            return @{ ok = $true; async = $true }
-        } catch {
-            return @{ ok = $false; error = $_.Exception.Message }
-        }
-    }
-
     try {
         $resp = Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body $jsonBody -TimeoutSec 8
-        return @{ ok = [bool]$resp.ok; id = $resp.id; deduplicated = [bool]$resp.deduplicated; error = $resp.error }
+        return @{ ok = [bool]$resp.ok; id = $resp.id; overwritten = [bool]$resp.overwritten; updatedAt = $resp.updatedAt; error = $resp.error }
     } catch {
         return @{ ok = $false; error = $_.Exception.Message }
     }
@@ -872,7 +828,6 @@ function Get-GlobalBootBenchmarkReport {
         [string]$RootDir,
         [string]$ProfileId
     )
-    $shareEnabled = Get-BootBenchmarkShareEnabled -RootDir $RootDir
     $portalUrl = Get-BootBenchmarkPortalUrl
     $ctx = Get-ProfileBootBenchmarkContext -RootDir $RootDir -ProfileId $ProfileId
     $localBootSec = if ($ctx.localStats -and [int]$ctx.localStats.avgSec -gt 0) { [int]$ctx.localStats.avgSec } else { 0 }
@@ -895,6 +850,14 @@ function Get-GlobalBootBenchmarkReport {
     ) -join "&"
 
     $titleMap = Resolve-LocalBootModTitleMap -RootDir $RootDir
+    $resolvedMods = [System.Collections.Generic.List[object]]::new()
+    foreach ($mid in @($ctx.modIds)) {
+        $resolvedMods.Add(@{
+            id   = [string]$mid
+            name = $(if ($titleMap.ContainsKey([string]$mid)) { $titleMap[[string]$mid] } else { "Mod $mid" })
+        })
+    }
+
     $remote = $null
     $remoteErr = ""
     try {
@@ -933,7 +896,7 @@ function Get-GlobalBootBenchmarkReport {
         ok           = $true
         online       = ($null -ne $remote)
         error        = $remoteErr
-        shareEnabled = $shareEnabled
+        profileId    = $ProfileId
         portalUrl    = $portalUrl
         specs        = @{
             cpuModel    = $ctx.hw.cpuModel
@@ -945,7 +908,9 @@ function Get-GlobalBootBenchmarkReport {
             useCache    = [bool]$ctx.useCache
             useAllCores = [bool]$ctx.useAllCores
             mapName     = $ctx.fp.mapName
+            mapModId    = $ctx.mapModId
             modCount    = [int]$ctx.modIds.Count
+            mods        = @($resolvedMods)
         }
         localBoot    = @{
             avgSec  = $localBootSec
@@ -967,6 +932,7 @@ function Get-GlobalBootBenchmarkReport {
                 similarPeerCount   = [int]$remote.similarPeerCount
                 myBootSec          = $remote.myBootSec
                 mySubmitted        = [bool]$remote.mySubmitted
+                myUploadedAt       = $remote.myUploadedAt
                 tier               = $remote.tier
                 insights           = @($insights)
                 heavyMods          = @($heavyMods)

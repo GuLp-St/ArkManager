@@ -203,10 +203,7 @@
             <span class="badge warn" id="bbTierBadge" style="display:none; padding:2px 9px; font-size:11px;">&mdash;</span>
           </div>
           <div class="btn-row">
-            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--muted); cursor:pointer;" title="Anonymously share CPU/RAM/storage type, map, mod IDs, and boot time (no IPs, names, or passwords)">
-              <input type="checkbox" id="bbShareToggle" checked onchange="toggleBootBenchmarkShare(this.checked)" style="accent-color:var(--accent);"> Share Stats
-            </label>
-            <button type="button" class="btn btn-sm btn-primary" id="bbSubmitBtn" onclick="submitBootBenchmarkNow()" style="display:none;">Submit Boot</button>
+            <button type="button" class="btn btn-sm btn-primary" id="bbUploadBtn" onclick="openBootBenchUploadModal()" disabled title="Boot your server once first to record a local boot time">Upload Boot Data</button>
             <button type="button" class="btn btn-sm" onclick="loadBootBenchmark(true)">Refresh</button>
           </div>
         </div>
@@ -5940,8 +5937,6 @@ function setBootBenchScope(scope) {
 
 function renderBootBenchmarkCard(data) {
   if (!data) return;
-  const shareEl = document.getElementById('bbShareToggle');
-  if (shareEl && typeof data.shareEnabled === 'boolean') shareEl.checked = data.shareEnabled;
 
   const sp = data.specs || {};
   const lb = data.localBoot || {};
@@ -5955,7 +5950,7 @@ function renderBootBenchmarkCard(data) {
   const specsSub = document.getElementById('bbSpecsSub');
   const rankBadge = document.getElementById('bbRankBadge');
   const tierBadge = document.getElementById('bbTierBadge');
-  const subBtn = document.getElementById('bbSubmitBtn');
+  const uploadBtn = document.getElementById('bbUploadBtn');
   const insBox = document.getElementById('bbInsightsBox');
   const poolSum = document.getElementById('bbPoolSummary');
   const leaderBody = document.getElementById('bbLeaderBody');
@@ -5976,12 +5971,26 @@ function renderBootBenchmarkCard(data) {
   const hasLocal = Number(lb.avgSec || 0) > 0;
   if (myBootEl) myBootEl.textContent = hasLocal ? fmtBbSec(lb.avgSec) : 'No boot yet';
   if (myBootSub) {
+    const upNote = (bm && bm.mySubmitted) ? ' • Uploaded' : '';
     myBootSub.textContent = hasLocal
-      ? `${sp.mapName || '—'} • ${sp.modCount || 0} mod(s) • ${lb.samples || 1} local run(s)`
+      ? `${sp.mapName || '—'} • ${sp.modCount || 0} mod(s) • ${lb.samples || 1} local run(s)${upNote}`
       : `${sp.mapName || '—'} • ${sp.modCount || 0} mod(s) • start server to measure`;
   }
-  if (subBtn) {
-    subBtn.style.display = (hasLocal && (!bm || !bm.mySubmitted)) ? 'inline-flex' : 'none';
+  if (uploadBtn) {
+    uploadBtn.disabled = !hasLocal;
+    if (!hasLocal) {
+      uploadBtn.textContent = 'Upload Boot Data';
+      uploadBtn.className = 'btn btn-sm btn-primary';
+      uploadBtn.title = 'Boot your server once first to record a local boot time';
+    } else if (bm && bm.mySubmitted) {
+      uploadBtn.textContent = 'Update Uploaded Data';
+      uploadBtn.className = 'btn btn-sm';
+      uploadBtn.title = 'Overwrite this profile\'s uploaded benchmark with latest specs, mods & boot time';
+    } else {
+      uploadBtn.textContent = 'Upload Boot Data';
+      uploadBtn.className = 'btn btn-sm btn-primary';
+      uploadBtn.title = 'Review extracted specs, mods, map & boot time before uploading';
+    }
   }
 
   if (!bm) {
@@ -6093,27 +6102,106 @@ async function loadBootBenchmark(force = false) {
   } catch (e) { }
 }
 
+async function openBootBenchUploadModal() {
+  const modal = document.getElementById('bootBenchUploadModal');
+  if (!modal) return;
+  modal.classList.add('open');
+  const body = document.getElementById('bbModalBody');
+  const titleEl = document.getElementById('bbModalTitle');
+  const confirmBtn = document.getElementById('bbModalConfirmBtn');
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (body) body.innerHTML = '<div class="muted" style="font-size:12.5px; padding:12px 0;">Extracting hardware specs, map, mods &amp; local boot time...</div>';
+
+  // Fetch freshest extracted snapshot for current profile
+  try {
+    const { data } = await api('/api/boot-benchmark');
+    if (data && data.ok) {
+      bbLastData = data;
+      renderBootBenchmarkCard(data);
+    }
+  } catch (e) { }
+
+  const d = bbLastData;
+  if (!d) {
+    if (body) body.innerHTML = '<div class="alert err" style="margin:0;">Could not extract local benchmark data.</div>';
+    return;
+  }
+  const sp = d.specs || {};
+  const lb = d.localBoot || {};
+  const bm = d.benchmark || null;
+  const isOverwrite = !!(bm && bm.mySubmitted);
+  const hasLocal = Number(lb.avgSec || 0) > 0;
+  const profId = d.profileId || activeProfileIdState || 'current';
+  const mods = asArr(sp.mods);
+
+  if (titleEl) titleEl.textContent = isOverwrite ? 'Update Uploaded Boot Data' : 'Upload Boot Benchmark Data';
+  if (confirmBtn) {
+    confirmBtn.textContent = isOverwrite ? 'Confirm & Overwrite' : 'Confirm & Upload';
+    confirmBtn.disabled = !hasLocal;
+  }
+
+  const modHtml = mods.length
+    ? mods.map(m => `<span class="chip" style="cursor:default; font-size:11px;">${escHtml(m.name)} <span class="mono muted">${escHtml(m.id)}</span></span>`).join('')
+    : '<span class="muted" style="font-size:12px;">None (Vanilla)</span>';
+
+  const row = (lbl, val) => `
+    <div style="display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid var(--border); font-size:12.5px;">
+      <span class="muted" style="flex-shrink:0;">${lbl}</span>
+      <span style="text-align:right; color:var(--text); word-break:break-word;">${val}</span>
+    </div>`;
+
+  if (body) {
+    body.innerHTML = `
+      ${isOverwrite ? `<div class="alert warn" style="margin:0 0 10px; padding:8px 11px; font-size:12px;">This profile already has an uploaded entry. Confirming will <strong>overwrite</strong> it (other profiles keep their own separate entries).</div>` : ''}
+      ${!hasLocal ? `<div class="alert err" style="margin:0 0 10px; padding:8px 11px; font-size:12px;">No recorded local boot time found yet. Start this profile once until it reaches ONLINE first.</div>` : ''}
+      <div style="background:#0d1018; border:1px solid var(--border); border-radius:9px; padding:6px 12px; margin-bottom:10px;">
+        ${row('Profile Key', `<strong class="mono">${escHtml(profId)}</strong> <span class="muted" style="font-size:11px;">(sent as SHA-256 hash)</span>`)}
+        ${row('Boot Time', hasLocal ? `<strong>${fmtBbSec(lb.avgSec)}</strong> avg (${lb.samples || 1} run${(lb.samples || 1) === 1 ? '' : 's'}, latest ${fmtBbSec(lb.lastSec)})` : '—')}
+        ${row('Map', `<strong>${escHtml(sp.mapName || '—')}</strong>${sp.mapModId ? ` <span class="mono muted">(Mod ${escHtml(sp.mapModId)})</span>` : ''}`)}
+        ${row('CPU', `${escHtml(sp.cpuModel || 'Unknown')} <span class="muted">(${sp.cpuCores || 0}C/${sp.cpuThreads || 0}T • ${sp.cpuGhz || 0} GHz)</span>`)}
+        ${row('RAM / Storage', `${sp.ramGb || 0} GB RAM &bull; <strong>${escHtml(sp.storageType || 'Unknown')}</strong>`)}
+        <div style="display:flex; justify-content:space-between; gap:12px; padding:7px 0; font-size:12.5px;">
+          <span class="muted">Launch Flags</span>
+          <span><code>-usecache</code>: <strong>${sp.useCache ? 'ON' : 'OFF'}</strong> &bull; <code>-useallavailablecores</code>: <strong>${sp.useAllCores ? 'ON' : 'OFF'}</strong></span>
+        </div>
+      </div>
+      <div>
+        <div class="stat-label" style="margin-bottom:5px;">Active Mods Included (${mods.length})</div>
+        <div class="chip-list" style="margin-top:0; max-height:110px; overflow-y:auto; padding:6px; background:#0d1018; border:1px solid var(--border); border-radius:8px;">${modHtml}</div>
+      </div>
+    `;
+  }
+}
+
+function closeBootBenchUploadModal() {
+  const modal = document.getElementById('bootBenchUploadModal');
+  if (modal) modal.classList.remove('open');
+}
+
 async function submitBootBenchmarkNow() {
-  const btn = document.getElementById('bbSubmitBtn');
-  if (btn) btn.disabled = true;
+  const confirmBtn = document.getElementById('bbModalConfirmBtn');
+  if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Uploading...'; }
   try {
     const { data } = await api('/api/boot-benchmark/submit', 'POST', {});
     if (data && data.ok) {
       bbLastData = data;
       renderBootBenchmarkCard(data);
       const sr = data.submitResult || {};
-      if (sr.ok) toast(sr.deduplicated ? 'Already synced to global ranking!' : 'Boot time submitted to Global Ranking!', 'ok');
-      else toast(sr.error || 'Could not submit boot time.', 'warn');
+      if (sr.ok) {
+        closeBootBenchUploadModal();
+        toast(sr.overwritten ? 'Updated uploaded boot data for this profile!' : 'Boot data uploaded to Global Ranking!', 'ok');
+      } else {
+        toast(sr.error || 'Could not upload boot data.', 'err');
+      }
+    } else {
+      toast((data && data.error) || 'Upload failed.', 'err');
     }
   } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function toggleBootBenchmarkShare(enabled) {
-  const { data } = await api('/api/boot-benchmark/toggle', 'POST', { enabled: !!enabled });
-  if (data && data.ok) {
-    toast(enabled ? 'Anonymous boot benchmark sharing ON.' : 'Boot benchmark sharing OFF.', 'ok');
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      const isOv = !!(bbLastData && bbLastData.benchmark && bbLastData.benchmark.mySubmitted);
+      confirmBtn.textContent = isOv ? 'Confirm & Overwrite' : 'Confirm & Upload';
+    }
   }
 }
 
@@ -6131,5 +6219,19 @@ setInterval(() => {
   if (document.getElementById('tab-manager-logs').classList.contains('active') && document.getElementById('mlAutoRefresh').checked) loadManagerLogs(true);
 }, 5000);
 </script>
+<div id="bootBenchUploadModal" class="bkp-modal-backdrop" onclick="if(event.target===this)closeBootBenchUploadModal()">
+  <div class="ui-dialog-card" role="dialog" aria-modal="true" aria-labelledby="bbModalTitle" style="max-width:560px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+      <h3 style="margin:0; font-size:16px;" id="bbModalTitle">Upload Boot Benchmark Data</h3>
+      <button type="button" class="btn btn-sm" onclick="closeBootBenchUploadModal()" style="padding:2px 8px;">&times;</button>
+    </div>
+    <div class="muted" style="font-size:12px; margin-bottom:12px;">Review the exact extracted data below before uploading. No IPs, hostnames, server names, or passwords are ever sent.</div>
+    <div id="bbModalBody" style="margin-bottom:14px;"></div>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-sm" onclick="closeBootBenchUploadModal()">Cancel</button>
+      <button type="button" class="btn btn-sm btn-primary" id="bbModalConfirmBtn" onclick="submitBootBenchmarkNow()">Confirm &amp; Upload</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>
